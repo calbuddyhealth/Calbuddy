@@ -2,14 +2,14 @@ import { morphology } from "./owner-pet-brain.mjs";
 (() => {
   "use strict";
   const el=id=>document.getElementById(id);
-  let pet=null,serverOffset=0,busy=false,frame=0,paused=matchMedia("(prefers-reduced-motion: reduce)").matches,alive=false;
+  let pet=null,serverOffset=0,busy=false,frame=0,lastPaint=0,paused=matchMedia("(prefers-reduced-motion: reduce)").matches,alive=false;
   const ctx=el("shape").getContext("2d");
   const controls=[el("adopt"),el("pet"),el("explore"),el("mutate"),el("name"),el("rename").querySelector("button")];
   function message(text){el("status").textContent=text;}
   function deny(){alive=false;pet=null;cancelAnimationFrame(frame);el("habitat").hidden=true;message("Owner access unavailable.");}
   async function request(body){
     const headers=await window.CalBuddy.getOwnerRequestHeaders();
-    const res=await fetch("/api/ari-owner-pet",{method:body?"POST":"GET",headers:{...headers,"Content-Type":"application/json"},cache:"no-store",...(body?{body:JSON.stringify(body)}:{})});
+    const res=await fetch("/api/secure-ai-gateway?route=owner_pet",{method:body?"POST":"GET",headers:{...headers,"Content-Type":"application/json"},cache:"no-store",...(body?{body:JSON.stringify(body)}:{})});
     const data=await res.json().catch(()=>({}));
     if(res.status===401||res.status===403){deny();throw new Error("Owner access unavailable.");}
     if(!res.ok)throw new Error(data.error||"Storage unavailable");
@@ -23,10 +23,11 @@ import { morphology } from "./owner-pet-brain.mjs";
     el("interactions").textContent=pet.interactions;el("mutations").textContent=pet.mutations;
     el("history").replaceChildren();
     for(const event of [...pet.history].reverse()){const li=document.createElement("li");li.textContent=event.action+" · "+new Date(event.at).toLocaleString();el("history").append(li);}
-    cancelAnimationFrame(frame);draw();
+    cancelAnimationFrame(frame);lastPaint=0;draw();
   }
   function draw(){
     if(!alive||!pet||document.hidden)return;
+    const now=performance.now();if(!paused&&lastPaint&&now-lastPaint<40){frame=requestAnimationFrame(draw);return;}lastPaint=now;
     const m=morphology(pet,Date.now()+serverOffset),age=m.age,days=m.day;
     el("learning").textContent=m.learningSteps;el("preference").textContent=["Orbital","Branching","Organic","Crystalline","Network"][m.preference];
     el("age").textContent=Math.floor(age/3600)<24?Math.floor(age/60)+" min":Math.floor(days)+" days";
@@ -68,7 +69,7 @@ import { morphology } from "./owner-pet-brain.mjs";
   el("rename").onsubmit=e=>{e.preventDefault();act("rename",el("name").value);};
   el("pause").textContent=paused?"Resume motion":"Pause motion";
   el("pause").onclick=()=>{paused=!paused;el("pause").textContent=paused?"Resume motion":"Pause motion";cancelAnimationFrame(frame);if(!paused)draw();};
-  document.addEventListener("visibilitychange",async()=>{cancelAnimationFrame(frame);if(!document.hidden&&alive){try{apply(await request());}catch(e){deny();}}});
+  document.addEventListener("visibilitychange",async()=>{cancelAnimationFrame(frame);if(!document.hidden&&alive&&!busy){busy=true;controls.forEach(b=>b.disabled=true);try{apply(await request());}catch(e){deny();}finally{busy=false;controls.forEach(b=>b.disabled=false);}}});
   window.addEventListener("pagehide",()=>{cancelAnimationFrame(frame);alive=false;pet=null;el("habitat").hidden=true;});
   window.addEventListener("pageshow",e=>{if(e.persisted)location.reload();});
   async function init(){

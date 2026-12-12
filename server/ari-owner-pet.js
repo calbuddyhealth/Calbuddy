@@ -1,6 +1,6 @@
 import { createBrain, evolve } from "../js/owner-pet-brain.mjs";
 import { randomInt } from "node:crypto";
-import { verifyOwnerRequest, setOwnerSecurityHeaders, sendOwnerAuthorizationError } from "../server/ari-owner-auth.js";
+import { verifyOwnerRequest, setOwnerSecurityHeaders, sendOwnerAuthorizationError } from "./ari-owner-auth.js";
 
 export default async function handler(req,res) {
   setOwnerSecurityHeaders(res);
@@ -24,7 +24,9 @@ export default async function handler(req,res) {
   try {
     let [pet] = await db(filter+"&limit=1");
     if(req.method==="GET") return res.status(200).json({pet:pet||null,serverTime:Date.now()});
-    const body = typeof req.body==="string"?JSON.parse(req.body):req.body||{};
+    let body;
+    try { body = typeof req.body==="string"?JSON.parse(req.body):req.body; } catch { return res.status(400).json({error:"Invalid JSON"}); }
+    if(!body||typeof body!=="object"||Array.isArray(body))return res.status(400).json({error:"Invalid request"});
     if(!["adopt","pet","explore","mutate","rename"].includes(body.action))return res.status(400).json({error:"Unknown action"});
     if(body.action==="adopt"){
       if(!pet){

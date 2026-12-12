@@ -27,6 +27,11 @@ export default async function handler(req, res) {
 
   const route = clean(req?.query?.route, 40).toLowerCase();
 
+  if (route === "owner_pet") {
+    const { default: ownerPetHandler } = await import("../server/ari-owner-pet.js");
+    return await ownerPetHandler(req, res);
+  }
+
   if (route === "ask") {
     if (!(await allowRoute(req, res, ROUTE_LIMITS.ask))) return;
     return await askCalbuddyHandler(req, res);
