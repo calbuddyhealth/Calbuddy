@@ -9,6 +9,7 @@ create table if not exists public.ari_owner_pet (
   interactions integer not null default 0 check (interactions >= 0),
   mutations integer not null default 0 check (mutations >= 0),
   revision integer not null default 0 check (revision >= 0),
+  brain jsonb not null default '{}'::jsonb check (jsonb_typeof(brain) = 'object' and octet_length(brain::text) <= 8192),
   history jsonb not null default '[]'::jsonb check (jsonb_typeof(history) = 'array' and jsonb_array_length(history) <= 30)
 );
 alter table public.ari_owner_pet enable row level security;

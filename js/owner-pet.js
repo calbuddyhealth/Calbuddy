@@ -1,9 +1,10 @@
+import { morphology } from "./owner-pet-brain.mjs";
 (() => {
   "use strict";
   const el=id=>document.getElementById(id);
   let pet=null,serverOffset=0,busy=false,frame=0,paused=matchMedia("(prefers-reduced-motion: reduce)").matches,alive=false;
   const ctx=el("shape").getContext("2d");
-  const controls=[el("adopt"),el("pet"),el("mutate"),el("name"),el("rename").querySelector("button")];
+  const controls=[el("adopt"),el("pet"),el("explore"),el("mutate"),el("name"),el("rename").querySelector("button")];
   function message(text){el("status").textContent=text;}
   function deny(){alive=false;pet=null;cancelAnimationFrame(frame);el("habitat").hidden=true;message("Owner access unavailable.");}
   async function request(body){
@@ -26,16 +27,35 @@
   }
   function draw(){
     if(!alive||!pet||document.hidden)return;
-    const age=Math.max(0,(Date.now()+serverOffset-Date.parse(pet.born_at))/1000),days=age/86400;
+    const m=morphology(pet,Date.now()+serverOffset),age=m.age,days=m.day;
+    el("learning").textContent=m.learningSteps;el("preference").textContent=["Orbital","Branching","Organic","Crystalline","Network"][m.preference];
     el("age").textContent=Math.floor(age/3600)<24?Math.floor(age/60)+" min":Math.floor(days)+" days";
     el("generation").textContent=1+Math.floor(days)+pet.mutations;
     const c=el("shape"),w=c.clientWidth||320,h=c.clientHeight||340,d=Math.min(devicePixelRatio||1,2);
     if(c.width!==Math.round(w*d)||c.height!==Math.round(h*d)){c.width=Math.round(w*d);c.height=Math.round(h*d);}
     ctx.setTransform(d,0,0,d,0,0);ctx.globalCompositeOperation="source-over";ctx.fillStyle="#050711";ctx.fillRect(0,0,w,h);
-    const t=age*.5,s=pet.seed%997+pet.mutations*1.618, hue=(s+days*13+pet.interactions*.8)%360,R=Math.min(w,h)*.28;
+    const t=age*.5,s=pet.seed%997+m.genome[0]*12,hue=m.hue,R=Math.min(w,h)*.28;
+    const [orb,branch,organic,crystal,network]=m.weights,g=m.genome;
     const glow=ctx.createRadialGradient(w/2,h/2,0,w/2,h/2,R*1.9);glow.addColorStop(0,"hsla("+hue+",85%,22%,.65)");glow.addColorStop(1,"transparent");ctx.fillStyle=glow;ctx.fillRect(0,0,w,h);
     ctx.globalCompositeOperation="lighter";
-    for(let j=0;j<30;j++){const z=j/29;ctx.beginPath();for(let i=0;i<=200;i++){const a=i*Math.PI/100,b=a+.18*Math.sin(t*.1+z*4+s),r=R*(.28+z*.8)*(1+.22*Math.sin(a*3+t*.43+s+z*2)+.16*Math.cos(a*5-t*.21+z*3+days)+.10*Math.sin(a*(7+Math.floor(days)%5)+t*.17+s+z));const x=w/2+Math.cos(b)*r,y=h/2+Math.sin(b)*r;if(i===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);}ctx.closePath();ctx.strokeStyle="hsla("+((hue+j*3.5)%360)+",90%,65%,"+(.08+z*.25)+")";ctx.lineWidth=.8;ctx.stroke();}
+    const layers=20+Math.floor(m.complexity*16),samples=180;
+    for(let j=0;j<layers;j++){
+      const z=j/(layers-1);ctx.beginPath();
+      for(let i=0;i<=samples;i++){
+        const a=i*Math.PI*2/samples,b=a+.22*Math.sin(t*.1+z*4+s);
+        const radial=1+orb*.24*Math.cos(a*3+t*.3+z)+branch*.9*Math.pow(Math.abs(Math.cos(a*(3+Math.round(g[3]*4))+z)),7)+organic*.55*Math.sin(a*5-t*.35+z*5)+crystal*.52*(1-Math.abs(Math.sin(a*4)))-network*.35*Math.cos(a*9+t*.18+z*4);
+        const r=R*(.24+z*.83)*radial;
+        const x=w/2+Math.cos(b)*r+organic*R*.15*Math.sin(z*6+t*.22),y=h/2+Math.sin(b)*r*(.72+g[4]*.5)+organic*R*.2*Math.cos(a*2-t*.2);
+        if(i===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);
+      }
+      ctx.closePath();ctx.strokeStyle="hsla("+((hue+j*3.5)%360)+",90%,65%,"+(.08+z*.25)+")";ctx.lineWidth=.8;ctx.stroke();
+    }
+    for(let j=0;j<12;j++){
+      const a=j*Math.PI/6+t*.02,r=R*(.8+branch*.9+network*.4);
+      ctx.beginPath();ctx.moveTo(w/2+Math.cos(a)*R*.3,h/2+Math.sin(a)*R*.3);
+      ctx.quadraticCurveTo(w/2+Math.cos(a+.4*Math.sin(t*.1+j))*r*.8,h/2+Math.sin(a+.4*Math.sin(t*.1+j))*r*.8,w/2+Math.cos(a)*r,h/2+Math.sin(a)*r);
+      ctx.strokeStyle="hsla("+((hue+j*7)%360)+",95%,75%,"+(.08+branch*.4+network*.25)+")";ctx.stroke();
+    }
     ctx.globalCompositeOperation="source-over";if(!paused)frame=requestAnimationFrame(draw);
   }
   async function act(action,name){
@@ -44,11 +64,11 @@
     catch(e){message(e.message);}
     finally{busy=false;controls.forEach(b=>b.disabled=false);}
   }
-  el("adopt").onclick=()=>act("adopt");el("pet").onclick=()=>act("pet");el("mutate").onclick=()=>act("mutate");
+  el("adopt").onclick=()=>act("adopt");el("pet").onclick=()=>act("pet");el("mutate").onclick=()=>act("mutate");el("explore").onclick=()=>act("explore");
   el("rename").onsubmit=e=>{e.preventDefault();act("rename",el("name").value);};
   el("pause").textContent=paused?"Resume motion":"Pause motion";
   el("pause").onclick=()=>{paused=!paused;el("pause").textContent=paused?"Resume motion":"Pause motion";cancelAnimationFrame(frame);if(!paused)draw();};
-  document.addEventListener("visibilitychange",()=>{cancelAnimationFrame(frame);if(!document.hidden&&alive)draw();});
+  document.addEventListener("visibilitychange",async()=>{cancelAnimationFrame(frame);if(!document.hidden&&alive){try{apply(await request());}catch(e){deny();}}});
   window.addEventListener("pagehide",()=>{cancelAnimationFrame(frame);alive=false;pet=null;el("habitat").hidden=true;});
   window.addEventListener("pageshow",e=>{if(e.persisted)location.reload();});
   async function init(){

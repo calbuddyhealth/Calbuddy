@@ -1,3 +1,4 @@
+import { createBrain, evolve } from "../js/owner-pet-brain.mjs";
 import { randomInt } from "node:crypto";
 import { verifyOwnerRequest, setOwnerSecurityHeaders, sendOwnerAuthorizationError } from "../server/ari-owner-auth.js";
 
@@ -24,10 +25,11 @@ export default async function handler(req,res) {
     let [pet] = await db(filter+"&limit=1");
     if(req.method==="GET") return res.status(200).json({pet:pet||null,serverTime:Date.now()});
     const body = typeof req.body==="string"?JSON.parse(req.body):req.body||{};
-    if(!["adopt","pet","mutate","rename"].includes(body.action))return res.status(400).json({error:"Unknown action"});
+    if(!["adopt","pet","explore","mutate","rename"].includes(body.action))return res.status(400).json({error:"Unknown action"});
     if(body.action==="adopt"){
       if(!pet){
-        await db("?on_conflict=user_id",{method:"POST",headers:{Prefer:"resolution=ignore-duplicates,return=representation"},body:JSON.stringify({user_id:auth.user.id,seed:randomInt(1,2147483647)})});
+        const seed=randomInt(1,2147483647);
+        await db("?on_conflict=user_id",{method:"POST",headers:{Prefer:"resolution=ignore-duplicates,return=representation"},body:JSON.stringify({user_id:auth.user.id,seed,brain:createBrain(seed)})});
         [pet]=await db(filter+"&limit=1");
       }
       return res.status(200).json({pet,serverTime:Date.now()});
@@ -42,7 +44,8 @@ export default async function handler(req,res) {
       patch.name=name;
     }
     if(body.action==="pet")patch.interactions=pet.interactions+1;
-    if(body.action==="mutate")patch.mutations=pet.mutations+1;
+    if(body.action==="mutate"||body.action==="explore")patch.mutations=pet.mutations+1;
+    if(["pet","mutate","explore"].includes(body.action))patch.brain=evolve(pet,body.action,Date.now());
     patch.history=[...history,{action:body.action,at:patch.updated_at}];
     const [saved]=await db(filter+"&revision=eq."+pet.revision,{method:"PATCH",headers:{Prefer:"return=representation"},body:JSON.stringify(patch)});
     if(!saved)return res.status(409).json({error:"State changed. Reopen habitat to refresh."});
