@@ -5,7 +5,7 @@ import fs from "node:fs";
 const home = fs.readFileSync("home.html", "utf8");
 const css = fs.readFileSync("assets/css/home.css", "utf8");
 
-test("home quick actions are horizontal icon-only orbs ordered meal, Circle, Train", () => {
+test("home quick actions keep public order and add an initially hidden owner pet", () => {
   const start = home.indexOf('class="ari-home-quick-actions"');
   const end = home.indexOf("</nav>", start);
   assert.ok(start > 0 && end > start, "quick action nav should exist");
@@ -17,10 +17,12 @@ test("home quick actions are horizontal icon-only orbs ordered meal, Circle, Tra
 
   assert.ok(meal >= 0, "Log Meal action should be present");
   assert.ok(circle > meal, "Circle should be in the middle");
-  assert.ok(train > circle, "Train should be last");
+  assert.ok(train > circle, "Train should follow Circle");
+  assert.ok(quick.indexOf('aria-label="Open Digital Pet"') > train, "Owner pet should follow public actions");
+  assert.match(quick, /href="owner-pet\.html"[^>]*data-ari-owner-only hidden aria-hidden="true"/i);
   assert.match(css, /\.ari-home-quick-actions\s*\{[\s\S]*display:\s*flex/i);
   assert.match(css, /\.ari-home-quick-orb\s*\{[\s\S]*aspect-ratio:\s*1[\s\S]*border-radius:\s*50%/i);
-  assert.equal((quick.match(/class="ari-home-quick-orb"/g) || []).length, 3);
+  assert.equal((quick.match(/class="ari-home-quick-orb"/g) || []).length, 4);
   assert.doesNotMatch(quick, /ari-home-quick-label/i);
   assert.doesNotMatch(quick, />\s*(?:Log Meal|Circle|Train)\s*</i);
 });
