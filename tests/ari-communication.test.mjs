@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import "../js/ari-life-engine.js";
 import "../js/ari-mechanogenesis.js";
+import "../js/ari-organogenesis.js";
 import "../js/ari-morphogenesis.js";
 import "../js/ari-communication.js";
 import "../js/ari-semiogenesis.js";

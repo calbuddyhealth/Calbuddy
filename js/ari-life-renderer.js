@@ -6,19 +6,19 @@
 
   // Membranes and junctions reflect the persisted physical contact network.
   function drawMorphology(ctx,w,h,s,phase,activity,pulse,signalTime=0){
-    const m=root.AriMorphogenesis,b=s.live.body,{g,p,e,net}=m.geometry(b),mechanics=root.AriMechanogenesis;
+    const m=root.AriMorphogenesis,b=s.live.body,{g,p,e,organ,net}=m.geometry(b),mechanics=root.AriMechanogenesis;
     const occupied=net.ids, xs=occupied.map(i=>p[i][0]),ys=occupied.map(i=>p[i][1]);
     const x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);
     const scale=Math.min(Math.min(w,h)*.23,Math.min(w*.77/(x1-x0+1.8),h*.76/(y1-y0+1.8)));
     const seq=root.AriCommunication?.sequence(s.live.comm)||[],code=seq.length?(seq.length>1&&signalTime%2>1.8?0:seq[Math.floor(signalTime/2)%seq.length]):0, colors=[0,188,268,43,217];
     const cycle=signalTime%1.8;
     const wave=code===1?.5+.5*Math.sin(signalTime*Math.PI*1.25):code===2?Math.max(Math.exp(-((cycle-.22)**2)/.028),Math.exp(-((cycle-.68)**2)/.028)):code===3?.5+.5*Math.sin(signalTime*Math.PI):code===4?.5+.5*Math.sin(signalTime*Math.PI*.9):0;
-    const hues=[0,197,181,258,211,282], loc={};
+    const hues=[0,197,181,258,211,282,43,332], loc={};
     const displacement=code===3?Math.sin(signalTime*2.4)*Math.min(w,h)*.035:0, expansion=code===4?1+wave*.075:1;
     for(const i of occupied){
       const x=(p[i][0]-(x0+x1)/2)*scale, y=(p[i][1]-(y0+y1)/2)*scale;
       const offset=root.AriLife.noise(s.seed,i,97)*tau;
-      loc[i]=[w/2+x*expansion+displacement+Math.sin(phase*1.1+offset)*scale*.022,h/2+y*expansion+Math.cos(phase*.9+offset)*scale*.022];
+      loc[i]=[w/2+organ.h[0]*Math.min(w,h)*.008+x*expansion+displacement+Math.sin(phase*1.1+offset)*scale*.022,h/2+organ.h[1]*Math.min(w,h)*.008+y*expansion+Math.cos(phase*.9+offset)*scale*.022];
     }
     ctx.save();ctx.lineCap="round";ctx.lineJoin="round";
     if(code){
@@ -43,14 +43,28 @@
       glow.addColorStop(0,`hsla(${hue},94%,62%,${inhibited?.09:.25+q*.12})`);glow.addColorStop(1,`hsla(${hue},82%,55%,0)`);
       ctx.fillStyle=glow;ctx.fillRect(x-r*1.8,y-r*1.8,r*3.6,r*3.6);
       const membrane=ctx.createRadialGradient(x-r*.25,y-r*.25,r*.04,x,y,r*1.15);
-      membrane.addColorStop(0,`hsla(${hue},91%,${inhibited?67:79}%,.94)`);
-      membrane.addColorStop(.38,`hsla(${hue},84%,66%,.88)`);
-      membrane.addColorStop(.86,`hsla(${hue+9},73%,51%,${inhibited?.40:.91})`);membrane.addColorStop(1,`hsla(${hue},83%,62%,.75)`);
+      membrane.addColorStop(0,`hsla(${hue},${k===6?25:91}%,${k===6?91:inhibited?67:79}%,.94)`);
+      membrane.addColorStop(.38,`hsla(${hue},${k===6?26:84}%,${k===6?81:66}%,.88)`);
+      membrane.addColorStop(.86,`hsla(${hue+9},${k===6?24:73}%,${k===6?60:51}%,${inhibited?.40:.91})`);membrane.addColorStop(1,`hsla(${hue},${k===6?30:83}%,62%,.75)`);
       ctx.beginPath();for(let j=0;j<=28;j++){const a=j/28*tau;let rr=r*(1+.035*Math.sin(a*3+phase+i*.9));for(const other of net.adj[i]){const dx=loc[other][0]-x,dy=loc[other][1]-y,d=Math.hypot(dx,dy),cos=(dx*Math.cos(a)+dy*Math.sin(a))/Math.max(1e-6,d);if(cos>.15)rr=Math.min(rr,(d*.51+scale*.021)/cos);}const xx=x+Math.cos(a)*rr,yy=y+Math.sin(a)*rr;if(j===0)ctx.moveTo(xx,yy);else ctx.lineTo(xx,yy);}ctx.closePath();
       ctx.fillStyle=membrane;ctx.fill();ctx.lineWidth=Math.max(.7,scale*.035);ctx.strokeStyle=`hsla(${hue},94%,72%,.88)`;ctx.stroke();
       ctx.beginPath();ctx.arc(x-r*.12,y-r*.12,Math.max(1.1,r*.18),0,tau);ctx.fillStyle=`rgba(231,253,255,${inhibited?.20:.55+.32*q+.1*activity})`;ctx.fill();
       // Small stems have a nucleus; mature sensory cells flash with activity.
       if(k===4&&!inhibited){ctx.beginPath();ctx.arc(x,y,r*.67,0,tau);ctx.lineWidth=Math.max(.5,r*.075);ctx.strokeStyle=`rgba(207,231,255,${.22+.36*activity})`;ctx.stroke();}
+    }
+    // The visible tracts correspond only to actual neighboring specialist cells.
+    for(const i of occupied)for(const j of net.adj[i])if(j>i){
+      const ki=m.kind(g[i]),kj=m.kind(g[j]),a=loc[i],b2=loc[j];
+      if(ki===6&&kj===6){
+        const stiffness=(organ.stiff[i]+organ.stiff[j])/2;
+        ctx.beginPath();ctx.moveTo(...a);ctx.lineTo(...b2);ctx.lineWidth=scale*(.12+.24*stiffness);ctx.strokeStyle=`rgba(234,226,199,${.45+.48*stiffness})`;ctx.stroke();
+        ctx.lineWidth=scale*.045;ctx.strokeStyle="rgba(126,112,90,.60)";ctx.stroke();
+      }else if(ki===7&&kj===7||ki===7&&kj===6||ki===6&&kj===7){
+        const excitation=(organ.exc[i]+organ.exc[j])/2;
+        ctx.beginPath();ctx.moveTo(...a);ctx.lineTo(...b2);ctx.lineWidth=scale*(.09+.11*excitation);ctx.strokeStyle=`rgba(197,48,112,${.45+.45*excitation})`;ctx.stroke();
+      }else if(ki===3&&kj===3){
+        ctx.beginPath();ctx.moveTo(...a);ctx.lineTo(...b2);ctx.lineWidth=scale*.07;ctx.strokeStyle="rgba(220,205,255,.63)";ctx.stroke();
+      }
     }
     ctx.restore();
   }
