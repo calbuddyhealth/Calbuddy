@@ -1,0 +1,164 @@
+// Persistent runtime for the actual account companion. Synthetic resources only; no model calls.
+// Keeps the version-1 snapshot envelope for the existing RLS-protected table.
+(function(root){
+  "use strict";
+  const base=root.AriLife, VERSION=2, STEP_MS=base.STEP_MS, RESERVE_MAX=.35, I=7,H=6,A=5,N=H*(I+1)+A*(H+1);
+  const clamp=base.clamp, round=x=>Math.round(x*10000)/10000, unit=(x,f=0)=>clamp(Number.isFinite(x)?x:f);
+  const bounded=(x,min,max,f)=>Number.isFinite(x)?clamp(x,min,max):f;
+  const integer=(x,max=10000000)=>Math.floor(bounded(x,0,max,0));
+  const seedWeights=seed=>Array.from({length:N},(_,i)=>round((base.noise(seed,i,51)-.5)*.45));
+  const ENV=["stable","shift","scarcity"];
+  function initial(s){
+    return {v:VERSION,lastCycleAt:s.updatedAt,reserve:.18,fatigue:.22,weights:seedWeights(s.seed),pred:Array.from({length:4},()=>[1,0]),updates:0,
+      thinkingCycles:0,thinkingSignals:0,activeCycles:0,dormantCycles:0,restCycles:0,forageCycles:0,
+      drive:0,forecastError:.2,lastChoice:4,activation:Array(H).fill(0),
+      // Inherited appearance traits remain individual; morphology plastically follows lived activity.
+      traits:Array.from({length:3},(_,i)=>round(.35+.3*base.noise(s.seed,i,63))),
+      morphology:.12,adaptation:{generation:0,accepted:0,rejected:0,phase:"baseline",count:0,sum:0,baseline:0,parent:null},challenge:"stable",remaining:0,observations:[],lastAmbient:0,lastHarvest:0,lastCost:0};
+  }
+  function hydrate(raw,seed,now=Date.now()){
+    const s=base.hydrate(raw,seed,now),fresh=initial(s),v=raw?.seed===s.seed&&raw?.live?.v===VERSION?raw.live:null;
+    if(!v)return {...s,live:{...fresh,morphology:s.growth}};
+    const clean={...fresh};
+    clean.lastCycleAt=bounded(v.lastCycleAt,0,now,s.updatedAt);
+    for(const k of ["fatigue","drive","forecastError","morphology","lastAmbient","lastHarvest","lastCost"])clean[k]=unit(v[k],fresh[k]);
+    clean.reserve=bounded(v.reserve,0,RESERVE_MAX,fresh.reserve);
+    for(const k of ["updates","thinkingCycles","thinkingSignals","activeCycles","dormantCycles","restCycles","forageCycles"])clean[k]=integer(v[k]);
+    clean.lastChoice=integer(v.lastChoice,4);clean.challenge=ENV.includes(v.challenge)?v.challenge:"stable";clean.remaining=integer(v.remaining,24);
+    if(!clean.remaining||clean.challenge==="stable"){clean.challenge="stable";clean.remaining=0;}
+    if(Array.isArray(v.weights)&&v.weights.length===N)clean.weights=v.weights.map((x,i)=>bounded(x,-2,2,fresh.weights[i]));
+    if(Array.isArray(v.pred))clean.pred=fresh.pred.map((p,i)=>[bounded(v.pred[i]?.[0],0,1.5,p[0]),bounded(v.pred[i]?.[1],-.5,.5,p[1])]);
+    if(Array.isArray(v.activation))clean.activation=fresh.activation.map((x,i)=>bounded(v.activation[i],-1,1,x));
+    if(Array.isArray(v.traits))clean.traits=fresh.traits.map((x,i)=>bounded(v.traits[i],.25,.75,x));
+    const a=v.adaptation;
+    if(a&&typeof a==="object"){
+      const parent=Array.isArray(a.parent)&&a.parent.length===3?a.parent.map((x,i)=>bounded(x,.25,.75,clean.traits[i])):null;
+      clean.adaptation={generation:integer(a.generation),accepted:integer(a.accepted),rejected:integer(a.rejected),
+        phase:a.phase==="variant"&&parent?"variant":"baseline",count:integer(a.count,23),sum:bounded(a.sum,0,24,0),baseline:unit(a.baseline),parent};
+    }
+    clean.observations=Array.isArray(v.observations)?v.observations.slice(-16).filter(x=>Array.isArray(x)&&x.length===7&&x.every(Number.isFinite)).map(x=>[integer(x[0]),unit(x[1]),bounded(x[2],0,RESERVE_MAX,0),unit(x[3]),integer(x[4],4),integer(x[5],2),integer(x[6],1)]):[];
+    return {...s,live:clean};
+  }
+  function create(seed,now=Date.now()){return hydrate(base.create(seed,now),seed,now);}
+  function field(s,t,environment,sector){
+    const epoch=Math.floor(t/(environment==="shift"?12:60)),favored=(s.seed+epoch)%4;
+    return clamp(((sector===favored?.83:.12+.13*base.noise(s.seed,epoch,sector+11))+.12*base.noise(s.seed,t,sector))*(environment==="scarcity"?.48:1));
+  }
+  function senses(s,t,environment){
+    const cues=Array.from({length:4},(_,i)=>clamp(field(s,t,environment,i)+(base.noise(s.seed,t,i+21)-.5)*.22*(1.2-.4*s.live.traits[2])));
+    return {cues,features:[s.energy,s.live.reserve/RESERVE_MAX,s.live.fatigue,...cues]};
+  }
+  function forward(w,x){
+    const h=Array(H).fill(0),q=Array(A).fill(0),offset=H*(I+1);
+    for(let j=0;j<H;j++){let y=w[j*(I+1)+I];for(let i=0;i<I;i++)y+=w[j*(I+1)+i]*x[i];h[j]=Math.tanh(y);}
+    for(let a=0;a<A;a++){let y=w[offset+a*(H+1)+H];for(let j=0;j<H;j++)y+=w[offset+a*(H+1)+j]*h[j];q[a]=y;}
+    return {h,q};
+  }
+  function train(w,x,action,reward,next){
+    const result=forward(w,x),target=reward+.85*Math.max(...forward(w,next).q),delta=clamp(target-result.q[action],-.8,.8),rate=.035;
+    const o=H*(I+1)+action*(H+1),out=w.slice();
+    for(let j=0;j<H;j++){
+      const g=delta*w[o+j]*(1-result.h[j]**2);
+      for(let i=0;i<I;i++){const p=j*(I+1)+i;out[p]=round(clamp(w[p]+rate*g*x[i],-2,2));}
+      const b=j*(I+1)+I;out[b]=round(clamp(w[b]+rate*g,-2,2));
+      out[o+j]=round(clamp(w[o+j]+rate*delta*result.h[j],-2,2));
+    }
+    out[o+H]=round(clamp(w[o+H]+rate*delta,-2,2));return out;
+  }
+  // Food and ambient resources supply energy; resting reduces expenditure, not free energy.
+  function physiology(s,action,resource,environment,thinking,t){
+    const rest=action===4, scarcity=environment==="scarcity",l=s.live;
+    const ambient=(.019+.007*base.noise(s.seed,t,31))*(scarcity?.32:1);
+    const harvest=rest?0:resource*(.077+(l.traits[0]-.5)*.01);
+    const cost=(rest?.010:.034+.006*l.fatigue)+(thinking?.009:0);
+    let energy=clamp(s.energy+ambient+harvest-cost),reserve=l.reserve;
+    if(energy>.82){const stored=Math.min(energy-.82,RESERVE_MAX-reserve,.045);energy-=stored;reserve+=stored;}
+    if(energy<.48){const released=Math.min(.48-energy,reserve,.045);energy+=released;reserve-=released;}
+    const fatigue=clamp(l.fatigue+(rest?-(.078+.028*(l.traits[1]-.5)):.032)+(thinking?.013:0));
+    return {energy:round(energy),reserve:round(reserve),fatigue:round(fatigue),ambient:round(ambient),harvest:round(harvest),cost:round(cost)};
+  }
+  function drive(energy,reserve,fatigue){
+    return Math.min(1,Math.max(0,.74-energy)**2+0.34*Math.max(0,.20-reserve)**2+.24*fatigue**2);
+  }
+  function act(s,sens,env,thinking,t){
+    const l=s.live,neural=forward(l.weights,sens.features),before=drive(s.energy,l.reserve,l.fatigue);
+    const forecasts=sens.cues.map((cue,i)=>clamp(l.pred[i][0]*cue+l.pred[i][1]));
+    const candidates=Array.from({length:5},(_,a)=>{
+      const predicted=physiology(s,a,a===4?0:forecasts[a],env,thinking,t);
+      const reduction=before-drive(predicted.energy,predicted.reserve,predicted.fatigue);
+      const novelty=a===4?0:Math.min(.013,.005*Math.sqrt(Math.log(t+2)/(s.visits[a]+1)))*s.curiosity;
+      // Separate energy/recovery, novelty and learned-value signals; the safety floor has precedence.
+      const score=4*reduction + (a===4?0:.032*forecasts[a])+novelty+.025*clamp(neural.q[a],-1,1);
+      return {a,score,predicted};
+    });
+    const critical=s.energy+l.reserve<.24;
+    candidates.sort((x,y)=>critical
+      ? (y.predicted.energy+y.predicted.reserve)-(x.predicted.energy+x.predicted.reserve)||y.score-x.score||x.a-y.a
+      : y.score-x.score||x.a-y.a);
+    return {action:candidates[0].a,forecasts,activation:neural.h.map(round)};
+  }
+  // Small inherited trait variants are tried on actual lived cycles, not copied simulations.
+  // This is bounded within-individual parameter selection, not population reproduction.
+  function adaptTraits(l,seed,imbalance){
+    const previous=l.adaptation;
+    const a={...previous,count:previous.count+1,sum:previous.sum+imbalance};
+    let traits=l.traits.slice();
+    if(a.count===24){
+      const average=a.sum/a.count;
+      if(a.phase==="baseline"){
+        const which=a.generation%3,direction=base.noise(seed,a.generation,78)<.5?-1:1;
+        a.parent=traits.slice();a.baseline=round(average);
+        traits[which]=round(clamp(traits[which]+direction*.04,.25,.75));
+        a.phase="variant";
+      }else{
+        if(average<=a.baseline-.001)a.accepted++;
+        else{traits=a.parent.slice();a.rejected++;}
+        a.generation++;a.phase="baseline";a.parent=null;
+      }
+      a.count=0;a.sum=0;
+    }
+    return {traits,adaptation:{...a,sum:round(a.sum)}};
+  }
+  function step(s,{now=s.live.lastCycleAt+STEP_MS,dormant=false,thinking=false}={}){
+    const l=s.live,t=s.tick+1,env=l.remaining>0?l.challenge:"stable",environment=dormant?"stable":env;
+    const sensed=senses(s,t,environment),choice=dormant?{action:4,forecasts:sensed.cues,activation:l.activation}:act(s,sensed,environment,thinking,t);
+    const a=choice.action,rest=a===4,actual=rest?0:field(s,t,environment,a),p=physiology(s,a,actual,environment,!dormant&&thinking,t);
+    const before=drive(s.energy,l.reserve,l.fatigue),after=drive(p.energy,p.reserve,p.fatigue);
+    const memory=s.memory.slice(),visits=s.visits.slice(),pred=l.pred.map(x=>x.slice());
+    let error=l.forecastError,discoveries=s.discoveries;
+    if(!rest){
+      const e=actual-choice.forecasts[a];error=round(.9*error+.1*Math.abs(e));
+      pred[a][0]=round(clamp(pred[a][0]+.09*e*sensed.cues[a],0,1.5));
+      pred[a][1]=round(clamp(pred[a][1]+.045*e,-.5,.5));
+      memory[a]=round(clamp(memory[a]+.24*(actual-memory[a])));discoveries+=visits[a]===0?1:0;visits[a]++;
+    }
+    const live={...l,lastCycleAt:now,reserve:p.reserve,fatigue:p.fatigue,drive:round(after),forecastError:error,
+      activation:choice.activation,pred,lastChoice:a,lastAmbient:p.ambient,lastHarvest:p.harvest,lastCost:p.cost,
+      dormantCycles:l.dormantCycles+(dormant?1:0),activeCycles:l.activeCycles+(dormant?0:1),thinkingCycles:l.thinkingCycles+(!dormant&&thinking?1:0),
+      restCycles:l.restCycles+(!dormant&&rest?1:0),forageCycles:l.forageCycles+(!dormant&&!rest?1:0),remaining:dormant?l.remaining:Math.max(0,l.remaining-1)};
+    if(!live.remaining)live.challenge="stable";
+    const next={...s,energy:p.energy,tick:t,updatedAt:Math.max(s.updatedAt+1,now),live,memory,visits,discoveries,direction:rest?s.direction:a,lastAction:rest?"rest":"explore",
+      reward:round(actual),predictionError:error,stability:round(clamp(1-after)),curiosity:round(clamp(s.curiosity+(rest?.006:-.005))),
+      growth:round(clamp(s.growth+(rest?0:actual*.0007)))};
+    if(!dormant){
+      const nextSense=senses(next,t+1,live.remaining?live.challenge:"stable");
+      live.weights=train(l.weights,sensed.features,a,clamp(3*(before-after)+.015*actual-(p.energy<=0?.8:0),-1,1),nextSense.features);
+      live.updates=l.updates+1;
+      if(env==="stable"&&!thinking)Object.assign(live,adaptTraits(l,s.seed,after));
+      live.morphology=round(clamp(l.morphology+.013*(clamp(.5*next.growth+.3*(1-live.fatigue)+.2*(1-error))-l.morphology)));
+      if(live.activeCycles%4===0)live.observations=[...l.observations,[t,p.energy,p.reserve,p.fatigue,a,ENV.indexOf(env),thinking?1:0]].slice(-16);
+    }
+    return next;
+  }
+  function catchUp(s,now=Date.now()){
+    const elapsed=Math.max(0,Math.min(60,Math.floor((now-s.live.lastCycleAt)/STEP_MS)));
+    if(!elapsed)return s;let next=s;for(let i=0;i<elapsed;i++)next=step(next,{dormant:true});return {...next,updatedAt:Math.max(s.updatedAt+1,now),live:{...next.live,lastCycleAt:now}};
+  }
+  function touch(s,now=Date.now()){return {...base.touch(s,now),live:{...s.live,fatigue:round(clamp(s.live.fatigue-.025))}};}
+  function thinkingSignal(s,now=Date.now()){return {...s,updatedAt:now,live:{...s.live,thinkingSignals:s.live.thinkingSignals+1}};}
+  function challenge(s,kind,now=Date.now()){
+    if(!ENV.includes(kind))return s;
+    return {...s,updatedAt:now,live:{...s.live,challenge:kind,remaining:kind==="stable"?0:12}};
+  }
+  root.AriLifeRuntime=Object.freeze({VERSION,STEP_MS,RESERVE_MAX,create,hydrate,step,catchUp,touch,thinkingSignal,challenge,drive,senses,physiology});
+})(globalThis);
