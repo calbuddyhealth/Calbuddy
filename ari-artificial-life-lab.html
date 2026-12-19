@@ -30,6 +30,9 @@
       <p class="lab-note">Cells spend matter and energy to divide. Local resource signals and unmet internal needs drive differentiation. There are no age-based shape stages.</p>
       <div class="lab-metrics"><div><span>Living cells</span><strong id="liveCells">—</strong></div><div><span>Tissue-like clusters</span><strong id="liveTissues">—</strong></div><div><span>Material reserve</span><strong id="liveMatter">—</strong></div><div><span>Cell births / losses</span><strong id="liveBirths">—</strong></div><div><span>Specialization events</span><strong id="liveSpecialized">—</strong></div><div><span>Development energy cost</span><strong id="liveGrowthCost">—</strong></div></div>
       <p id="liveCellTypes" class="lab-note"></p><p id="liveNeeds" class="lab-note"></p><p id="liveFunctions" class="lab-note"></p>
+      <h3>Cell mechanics</h3>
+      <p class="lab-note">Cells move off-grid, adhere, repel under compression, and form local supporting matrix. Actual contacts determine delivery and differentiation. Growth is limited by space, energy and matter.</p>
+      <div class="lab-metrics"><div><span>Physical contacts</span><strong id="liveContacts">—</strong></div><div><span>Compression index</span><strong id="livePressure">—</strong></div><div><span>Matrix coverage</span><strong id="liveMatrix">—</strong></div><div><span>Remodeling / cycle</span><strong id="liveMovement">—</strong></div></div>
       <h3>Functional isolation</h3>
       <p class="lab-note">Temporarily suppress a cell type's actual physiological contribution without deleting cells. Compare its energy, delivery, forecast error or fatigue. Restores after 12 active cycles.</p>
       <div class="lab-actions"><button id="liveIsolateMetabolism" type="button" disabled>Metabolic</button><button id="liveIsolateTransport" type="button" disabled>Transport</button><button id="liveIsolateSensing" type="button" disabled>Sensory</button><button id="liveIsolateRepair" type="button" disabled>Repair</button><button id="liveRestoreFunction" type="button" class="lab-secondary" disabled>Restore function</button></div>
@@ -115,14 +118,15 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="supabase-config.js"></script>
 <script src="js/ari-life-engine.js?v=1.0.0"></script>
-<script src="js/ari-morphogenesis.js?v=1.0.0"></script>
+<script src="js/ari-mechanogenesis.js?v=1.0.0"></script>
+<script src="js/ari-morphogenesis.js?v=1.1.0"></script>
 <script src="js/ari-communication.js?v=1.1.0"></script>
 <script src="js/ari-semiogenesis.js?v=1.0.0"></script>
-<script src="js/ari-life-renderer.js?v=1.4.0"></script>
+<script src="js/ari-life-renderer.js?v=1.5.0"></script>
 <script src="js/ari-genesis-lab.js?v=1.0.0"></script>
-<script src="js/ari-life-runtime.js?v=1.3.0"></script>
-<script src="js/ari-life-session.js?v=1.3.0"></script>
+<script src="js/ari-life-runtime.js?v=1.4.0"></script>
+<script src="js/ari-life-session.js?v=1.4.0"></script>
 <script src="js/ari-semi-ui.js?v=1.0.0"></script>
-<script src="js/ari-live-lab.js?v=1.3.0"></script>
+<script src="js/ari-live-lab.js?v=1.4.0"></script>
 <script src="js/ari-life-lab.js?v=1.2.0"></script>
 </body></html>

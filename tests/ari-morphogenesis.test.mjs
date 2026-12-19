@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import "../js/ari-life-engine.js";
+import "../js/ari-mechanogenesis.js";
 import "../js/ari-morphogenesis.js";
 import "../js/ari-communication.js";
 import "../js/ari-semiogenesis.js";
@@ -11,7 +12,7 @@ const tick=(s,n,thinking=false)=>{for(let i=0;i<n;i++)s=l.step(s,{thinking});ret
 test("born from a single cell; resource- and need-driven development produces distinct persistent bodies",()=>{
   const a=l.create("owner",0);assert.equal(m.inspect(a.live.body).n,1);
   const adult=tick(a,150),same=tick(a,150),other=tick(l.create("other",0),150),busy=tick(a,150,true);
-  assert.deepEqual(adult,same);assert.notEqual(adult.live.body.grid,other.live.body.grid);assert.notEqual(adult.live.body.grid,busy.live.body.grid);
+  assert.deepEqual(adult,same);assert.notDeepEqual(adult.live.body.mech,other.live.body.mech);assert.notDeepEqual(adult.live.body.mech,busy.live.body.mech);
   const f=m.inspect(adult.live.body);assert.ok(f.n>20&&f.n<=m.MAX&&f.tissues>0&&f.metabolism>0&&f.sensing>0&&f.transport>0&&f.repair>0);
   assert.equal(f.n,1+adult.live.body.births-adult.live.body.losses);
   assert.deepEqual(l.hydrate(JSON.parse(JSON.stringify(adult)),"owner",adult.updatedAt),adult);
