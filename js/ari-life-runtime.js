@@ -15,6 +15,55 @@
     const atlas=typeof raw.atlas==="string"&&raw.atlas.length===16&&[...raw.atlas].every(x=>NAV_ALPHABET.includes(x))?raw.atlas:n.atlas;
     return {...n,q:n.q.map((_,i)=>round(bounded(raw.q?.[i],-1,1,0))),n:n.n.map((_,i)=>integer(raw.n?.[i])),gait:Number.isInteger(raw.gait)&&raw.gait>=0&&raw.gait<3?raw.gait:-1,seen:integer(raw.seen,65535),sampled:integer(raw.sampled,65535),blocked:integer(raw.blocked,65535),atlas,distance:round(bounded(raw.distance,0,1e6,0)),progress:round(bounded(raw.progress,-1e6,1e6,0)),lastProgress:round(bounded(raw.lastProgress,-.42,.42,0)),lastThrust:round(bounded(raw.lastThrust,0,.33,0)),attempt:round(bounded(raw.attempt,0,.42,0))};
   }
+  // Completed chat episodes arrive as bounded numeric observations only. No text, topic,
+  // inferred emotion, account identity or provider credentials enter organism storage.
+  const cxSeed=()=>({v:1,q:[0,0,0],n:0,m:0,c:0,e:0,h:""});
+  function hydrateCx(raw){
+    const fresh=cxSeed();if(raw?.v!==1)return fresh;
+    return {...fresh,q:fresh.q.map((_,i)=>integer(raw.q?.[i],100)),n:integer(raw.n),m:Math.min(integer(raw.m),integer(raw.n)),c:integer(raw.c),e:integer(raw.e,1e9),
+      h:typeof raw.h==="string"&&/^(?:[0-9a-z]{7}){0,8}$/.test(raw.h)?raw.h:""};
+  }
+  const tokenCount=v=>Number.isSafeInteger(v)&&v>=0?Math.min(v,1000000):0;
+  function conversationEvidence(result){
+    if(result?.success!==true||result?.ready!==true||result?.idempotency?.replayed===true)return null;
+    const u=result.provider?.usage,output=tokenCount(u?.output_tokens??u?.completion_tokens),
+      reasoning=tokenCount(u?.output_tokens_details?.reasoning_tokens??u?.completion_tokens_details?.reasoning_tokens),
+      missing=Array.isArray(result.metacognition?.missingEvidence)?Math.min(5,result.metacognition.missingEvidence.filter(x=>typeof x==="string"&&x.length).length):0,
+      memory=result.durableMemoryStored===true||(result.memoryAction?.verified===true&&tokenCount(result.memoryAction?.storedCount)>0);
+    // Output/explicit reasoning tokens measure provider work, NOT semantic difficulty, sentiment or awareness.
+    // Evidence gaps are runtime coverage indicators, not a claim about the model's subjective confidence.
+    if(!output&&!reasoning&&!missing&&!memory)return null;
+    const work=clamp(.38*Math.log2(1+output)/11+.62*Math.log2(1+reasoning)/12);
+    return {work:Math.min(100,Math.round(work*100)),gap:Math.min(100,missing*20),memory:memory?1:0};
+  }
+  function receipt(id){
+    if(typeof id!=="string"||!id.length||id.length>200)return null;
+    let h=2166136261;for(let i=0;i<id.length;i++)h=Math.imul(h^id.charCodeAt(i),16777619);
+    return (h>>>0).toString(36).padStart(7,"0");
+  }
+  function recordConversation(s,e,id,now=Date.now()){
+    const stamp=receipt(id),valid=e&&Number.isInteger(e.work)&&e.work>=0&&e.work<=100&&Number.isInteger(e.gap)&&e.gap>=0&&e.gap<=100&&[0,1].includes(e.memory);
+    if(!stamp||!valid||(!e.work&&!e.gap&&!e.memory))return s;
+    const c=hydrateCx(s.live.cx),prior=c.h.match(/.{7}/g)||[];
+    if(prior.includes(stamp))return s;
+    const cx={...c,q:[Math.min(100,c.q[0]+Math.ceil(.72*e.work)),Math.min(100,c.q[1]+Math.ceil(.65*e.gap)),Math.min(100,c.q[2]+35*e.memory)],n:Math.min(1e7,c.n+1),m:Math.min(1e7,c.m+e.memory),h:[...prior,stamp].slice(-8).join("")};
+    return {...s,updatedAt:Math.max(s.updatedAt+1,now),live:{...s.live,cx}};
+  }
+  function cognitiveDemand(s,active=true){
+    if(!active)return {work:0,gap:0,memory:0,cost:0,fatigue:0};
+    const q=s.live.cx?.q||[0,0,0],work=q[0]/100,gap=q[1]/100,memory=q[2]/100,f=body.capabilities(s.live.body);
+    const cost=round(.006*work*(1-.35*f.sensing)+.0015*gap+.002*memory*(1-.4*f.transport));
+    return {work,gap,memory,cost,fatigue:round(.008*work+.003*gap+.002*memory)};
+  }
+  function advanceCx(raw,demand,dormant){
+    const c=hydrateCx(raw),q=c.q.map(x=>Math.max(0,Math.floor(x*(dormant?.65:.86))-1));
+    const affected=!dormant&&c.q.some(Boolean);
+    return {...c,q,c:Math.min(1e7,c.c+(affected?1:0)),e:Math.min(1e9,c.e+(affected?Math.round(demand.cost*10000):0))};
+  }
+  function cognitiveSummary(s){
+    const c=hydrateCx(s.live.cx);
+    return {work:c.q[0]/100,evidenceGap:c.q[1]/100,memoryDemand:c.q[2]/100,turns:c.n,memoryWrites:c.m,affectedCycles:c.c,extraEnergy:round(c.e/10000)};
+  }
   function selectGait(s,t){
     const nav=s.live.nav||navSeed(),count=nav.n.reduce((a,b)=>a+b,0);
     if(base.noise(s.seed,t,177)<.16)return Math.floor(base.noise(s.seed,t,178)*3);
@@ -37,7 +86,7 @@
     return {...nav,q,n,gait:action===4?-1:gait,seen:nav.seen|bit|(1<<destination),sampled:action===4?nav.sampled:nav.sampled|bit,blocked:attempted>distance+.015?nav.blocked|(1<<destination):nav.blocked,atlas,distance:round(Math.min(1e6,nav.distance+distance)),progress:round(clamp(nav.progress+progress,-1e6,1e6)),lastProgress:progress,lastThrust:thrust,attempt:attempted};
   }
   function initial(s){
-    return {v:VERSION,nav:navSeed(),body:body.seed(),comm:communication.seed(),semi:signs.seed(),lastCycleAt:s.updatedAt,reserve:.18,fatigue:.22,weights:seedWeights(s.seed),pred:Array.from({length:4},()=>[1,0]),updates:0,
+    return {v:VERSION,nav:navSeed(),cx:cxSeed(),body:body.seed(),comm:communication.seed(),semi:signs.seed(),lastCycleAt:s.updatedAt,reserve:.18,fatigue:.22,weights:seedWeights(s.seed),pred:Array.from({length:4},()=>[1,0]),updates:0,
       thinkingCycles:0,thinkingSignals:0,activeCycles:0,dormantCycles:0,restCycles:0,forageCycles:0,
       drive:0,forecastError:.2,lastChoice:4,languageEffects:[0,0],activation:Array(H).fill(0),
       // Inherited appearance traits remain individual; morphology plastically follows lived activity.
@@ -47,7 +96,7 @@
   function hydrate(raw,seed,now=Date.now()){
     const s=base.hydrate(raw,seed,now),fresh=initial(s),v=raw?.seed===s.seed&&raw?.live?.v===VERSION?raw.live:null;
     if(!v)return {...s,live:{...fresh,morphology:s.growth}};
-    const clean={...fresh,nav:hydrateNav(v.nav),body:body.hydrate(v.body),comm:communication.hydrate(v.comm),semi:signs.hydrate(v.semi)};
+    const clean={...fresh,nav:hydrateNav(v.nav),cx:hydrateCx(v.cx),body:body.hydrate(v.body),comm:communication.hydrate(v.comm),semi:signs.hydrate(v.semi)};
     clean.lastCycleAt=bounded(v.lastCycleAt,0,now,s.updatedAt);
     for(const k of ["fatigue","drive","forecastError","morphology","lastAmbient","lastHarvest","lastCost"])clean[k]=unit(v[k],fresh[k]);
     clean.reserve=bounded(v.reserve,0,RESERVE_MAX,fresh.reserve);
@@ -99,17 +148,18 @@
     out[o+H]=round(clamp(w[o+H]+rate*delta,-2,2));return out;
   }
   // Food and ambient resources supply energy; resting reduces expenditure, not free energy.
-  function physiology(s,action,resource,environment,thinking,t){
+  function physiology(s,action,resource,environment,thinking,t,cognitiveActive=true){
     const rest=action===4, scarcity=environment==="scarcity",l=s.live,f=body.capabilities(l.body);
     const habitat=root.AriOrganogenesis.habitat({h:[f.x,f.y,0,0,0,0,0,0,0,0,f.z]},action);
     const ambient=(.019+.007*base.noise(s.seed,t,31))*(scarcity?.32:1);
     const harvest=rest?0:resource*(.077+(l.traits[0]-.5)*.01)*(1+.30*f.metabolism)*habitat.access;
-    const cost=(rest?.010:.034+.006*l.fatigue)+(thinking?.009:0)+.000045*f.n+.003*f.waste;
+    const cognitive=cognitiveDemand(s,cognitiveActive);
+    const cost=(rest?.010:.034+.006*l.fatigue)+(thinking?.009:0)+.000045*f.n+.003*f.waste+cognitive.cost;
     let energy=clamp(s.energy+ambient+harvest-cost),reserve=l.reserve;
     if(energy>.82){const stored=Math.min(energy-.82,RESERVE_MAX-reserve,.045+.025*f.transport);energy-=stored;reserve+=stored;}
     if(energy<.48){const released=Math.min(.48-energy,reserve,.045+.025*f.transport);energy+=released;reserve-=released;}
-    const fatigue=clamp(l.fatigue+(rest?-(.078+.028*(l.traits[1]-.5)+.025*f.repair):.032)+(thinking?.013:0)+.006*f.waste);
-    return {energy:round(energy),reserve:round(reserve),fatigue:round(fatigue),ambient:round(ambient),harvest:round(harvest),cost:round(cost)};
+    const fatigue=clamp(l.fatigue+(rest?-(.078+.028*(l.traits[1]-.5)+.025*f.repair):.032)+(thinking?.013:0)+.006*f.waste+cognitive.fatigue);
+    return {energy:round(energy),reserve:round(reserve),fatigue:round(fatigue),ambient:round(ambient),harvest:round(harvest),cost:round(cost),cognitive};
   }
   function drive(energy,reserve,fatigue){
     return Math.min(1,Math.max(0,.74-energy)**2+0.34*Math.max(0,.20-reserve)**2+.24*fatigue**2);
@@ -173,7 +223,7 @@
   function step(s,{now=s.live.lastCycleAt+STEP_MS,dormant=false,thinking=false,signalAvailable=true}={}){
     const l=s.live,t=s.tick+1,env=l.remaining>0?l.challenge:"stable",environment=dormant?"stable":env;
     const sensed=senses(s,t,environment),decisionState=signalAvailable&&!thinking?s:{...s,live:{...l,semi:{...l.semi,h:null,p:null}}},choice=dormant?{action:4,forecasts:sensed.cues,activation:l.activation}:act(decisionState,sensed,environment,thinking,t);
-    const a=choice.action,rest=a===4,actual=rest?0:field(s,t,environment,a),p=physiology(s,a,actual,environment,!dormant&&thinking,t);
+    const a=choice.action,rest=a===4,actual=rest?0:field(s,t,environment,a),p=physiology(s,a,actual,environment,!dormant&&thinking,t,!dormant);
     const comm=communication.step(s,t,{dormant,thinking:thinking||!signalAvailable});
     if(comm.cost){p.energy=round(clamp(p.energy-comm.cost));p.cost=round(p.cost+comm.cost);}
     const gait=selectGait(s,t),development=dormant?null:body.develop(s,p,sensed.cues,environment,thinking,t,a,gait);
@@ -187,7 +237,7 @@
       pred[a][1]=round(clamp(pred[a][1]+.045*e,-.5,.5));
       memory[a]=round(clamp(memory[a]+.24*(actual-memory[a])));discoveries+=visits[a]===0?1:0;visits[a]++;
     }
-    const live={...l,nav:development?updateNav(s,development,gait,a,p.harvest):l.nav,body:development?.body??l.body,comm:comm.comm,languageEffects:choice.languageEligible?[Math.min(1e7,l.languageEffects[0]+1),Math.min(1e7,l.languageEffects[1]+(choice.languageChanged?1:0))]:l.languageEffects,semi:signs.step(l.semi,s.seed,t,{dormant,available:signalAvailable&&!thinking}),lastCycleAt:now,reserve:p.reserve,fatigue:p.fatigue,drive:round(after),forecastError:error,
+    const live={...l,cx:advanceCx(l.cx,p.cognitive,dormant),nav:development?updateNav(s,development,gait,a,p.harvest):l.nav,body:development?.body??l.body,comm:comm.comm,languageEffects:choice.languageEligible?[Math.min(1e7,l.languageEffects[0]+1),Math.min(1e7,l.languageEffects[1]+(choice.languageChanged?1:0))]:l.languageEffects,semi:signs.step(l.semi,s.seed,t,{dormant,available:signalAvailable&&!thinking}),lastCycleAt:now,reserve:p.reserve,fatigue:p.fatigue,drive:round(after),forecastError:error,
       activation:choice.activation,pred,lastChoice:a,lastAmbient:p.ambient,lastHarvest:p.harvest,lastCost:p.cost,
       dormantCycles:l.dormantCycles+(dormant?1:0),activeCycles:l.activeCycles+(dormant?0:1),thinkingCycles:l.thinkingCycles+(!dormant&&thinking?1:0),
       restCycles:l.restCycles+(!dormant&&rest?1:0),forageCycles:l.forageCycles+(!dormant&&!rest?1:0),remaining:dormant?l.remaining:Math.max(0,l.remaining-1)};
@@ -199,7 +249,7 @@
       const nextSense=senses(next,t+1,live.remaining?live.challenge:"stable");
       live.weights=train(l.weights,sensed.features,a,clamp(3*(before-after)+.015*actual-(p.energy<=0?.8:0),-1,1),nextSense.features);
       live.updates=l.updates+1;
-      if(env==="stable"&&!thinking)Object.assign(live,adaptTraits(l,s.seed,fitness(next)));
+      if(env==="stable"&&!thinking&&!p.cognitive.work&&!p.cognitive.gap&&!p.cognitive.memory)Object.assign(live,adaptTraits(l,s.seed,fitness(next)));
       live.morphology=round(clamp(l.morphology+.013*(clamp(.5*next.growth+.3*(1-live.fatigue)+.2*(1-error))-l.morphology)));
       if(live.activeCycles%4===0)live.observations=[...l.observations,[t,p.energy,p.reserve,p.fatigue,a,ENV.indexOf(env),thinking?1:0]].slice(-10);
     }
@@ -257,5 +307,5 @@
       return {label,available:true,enabled:baseline[key],suppressed:isolated.get(role)[key]};
     });
   }
-  root.AriLifeRuntime=Object.freeze({setCapacity,organProbe,field,selectGait,region,receiveSign,revealSign,respond,communicationTrial,suspendCommunication,isolate,VERSION,STEP_MS,RESERVE_MAX,create,hydrate,step,catchUp,touch,thinkingSignal,challenge,drive,senses,physiology});
+  root.AriLifeRuntime=Object.freeze({conversationEvidence,recordConversation,cognitiveSummary,cognitiveDemand,setCapacity,organProbe,field,selectGait,region,receiveSign,revealSign,respond,communicationTrial,suspendCommunication,isolate,VERSION,STEP_MS,RESERVE_MAX,create,hydrate,step,catchUp,touch,thinkingSignal,challenge,drive,senses,physiology});
 })(globalThis);

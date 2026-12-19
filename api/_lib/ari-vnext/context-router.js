@@ -9,7 +9,7 @@ import { developerResumeCheckpoint } from "./developer-checkpoint.js";
 import conversationMode from "../../../ari/vnext/ari-conversation-mode.js";
 import bodyPerception from "../../../js/ari-body-perception.js";
 
-export const CONTEXT_ROUTER_VERSION = "1.30.1";
+export const CONTEXT_ROUTER_VERSION = "1.30.2";
 
 const PATTERNS = {
   nutrition: /\b(calorie|calories|macro|macros|protein|carb|carbs|fat|meal|food|eat|ate|nutrition|breakfast|lunch|dinner|snack|diet|fuel|fueling|hungry|hunger)\b/i,
@@ -161,6 +161,9 @@ export function buildRelevantContext(turn = {}, route = {}) {
 
   if (!route.creativeConversation && bodyPerception.relevant(turn.message, turn.history)) {
     selected.bodyPerception = bodyPerception.normalize(source.bodyPerception) || bodyPerception.unavailable();
+  } else if (!route.creativeConversation) {
+    const feedback = bodyPerception.normalizeFeedback(source.bodyFeedback);
+    if (feedback && (feedback.work || feedback.evidenceGap || feedback.memoryDemand)) selected.bodyFeedback = feedback;
   }
   // Persistent memory is protected conversational context. If retrieval or a
   // verified memory action supplied it, keep it model-facing regardless of
@@ -310,6 +313,7 @@ function buildProtectedContext(context = {}) {
   }
 
   if (context.bodyPerception) output.bodyPerception = context.bodyPerception;
+  if (context.bodyFeedback) output.bodyFeedback = context.bodyFeedback;
   if (context.user !== undefined) output.user = compactContextField("user", context.user);
   if (context.surface !== undefined) output.surface = context.surface;
   if (context.accountEntitlements !== undefined) {
@@ -341,6 +345,7 @@ function buildSupplementalContextText(context = {}, maxChars = 0) {
   const protectedKeys = new Set([
     "relevantMemory",
     "bodyPerception",
+    "bodyFeedback",
     "memoryCapability",
     "user",
     "surface",
@@ -442,6 +447,7 @@ function summarizePromptState(value) {
 function cognitiveContextRules(context = {}) {
   const lines = [];
   if (context.bodyPerception) lines.push(bodyPerception.rules);
+  if (context.bodyFeedback || context.bodyPerception?.cognitive) lines.push(bodyPerception.feedbackRules);
   const conversationInstruction = advancedConversationInstruction(context?.intelligenceEntitlement);
 
   if (conversationInstruction) {

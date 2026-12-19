@@ -82,5 +82,14 @@
     if(!current)return P.unavailable();
     try{const snapshot=P.observe(current,priorBodyObservation);if(snapshot.status==="available")priorBodyObservation=snapshot;return snapshot;}catch{return P.unavailable();}
   }
-  root.AriLifeHome=Object.freeze({setup,activate,deactivate,getBodyPerception,setMode(value){mode=value==="thinking"?"thinking":"idle";if(mode==="thinking")panel(false);session?.setMode(mode);}});
+  function recordConversation(accountId,turnId,result){
+    if(!session||!accountId||session.id!==accountId)return false;
+    try{const evidence=life.conversationEvidence(result);return evidence?session.recordConversation(evidence,turnId):false;}catch{return false;}
+  }
+  function getBodyFeedback(accountId){
+    if(!session||!accountId||session.id!==accountId)return null;
+    const s=session.getPerceptionState?.();if(!s)return null;
+    try{return root.AriBodyPerception?.feedback(s)||null;}catch{return null;}
+  }
+  root.AriLifeHome=Object.freeze({setup,activate,deactivate,getBodyPerception,recordConversation,getBodyFeedback,setMode(value){mode=value==="thinking"?"thinking":"idle";if(mode==="thinking")panel(false);session?.setMode(mode);}});
 })(globalThis);

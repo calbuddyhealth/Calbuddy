@@ -52,6 +52,7 @@
       energy:rounded(s.energy),reserve:rounded(l.reserve),fatigue:rounded(l.fatigue),imbalance:rounded(l.drive),needs:C.needs(s).map(rounded),cellNeeds:b.needs.map(rounded),
       position:pos.map(rounded),lastDistance:rounded(f.lastDistance),totalDistance:rounded(l.nav.distance),contraction:rounded(f.contraction),action:s.lastAction,
       material:rounded(b.material),births:b.births,losses:b.losses,activeCycles:l.activeCycles,environment,patches,obstacleDistance:rounded(Math.min(...obstruction)),signal,projections};
+    const cognitive=feedback(s,now);if(cognitive)packet.cognitive=cognitive;
     if(previous?.status==="available"&&previous.tick<=packet.tick){
       packet.change={sinceTick:previous.tick,cells:packet.cells-previous.cells,depth:rounded(packet.dimensions[2]-previous.dimensions[2]),distance:rounded(Math.max(0,packet.totalDistance-previous.totalDistance))};
     }
@@ -84,9 +85,24 @@
     if(p.change&&finite(p.change.sinceTick,0,out.tick)&&Number.isInteger(p.change.sinceTick)&&finite(p.change.cells,-1000,1000)&&Number.isInteger(p.change.cells)&&finite(p.change.depth,-65,65)&&finite(p.change.distance,0,1e6)){
       out.change={sinceTick:p.change.sinceTick,cells:p.change.cells,depth:rounded(p.change.depth),distance:rounded(p.change.distance)};
     }
+    const cognitive=normalizeFeedback(p.cognitive,now);if(cognitive)out.cognitive=cognitive;
     return out;
   }
+  function normalizeFeedback(raw,now=Date.now()){
+    if(!raw||raw.v!==1||!finite(raw.observedAt,now-120000,now+30000)||!finite(raw.tick,0,1e8)||!Number.isInteger(raw.tick))return null;
+    const out={v:1,observedAt:raw.observedAt,tick:raw.tick};
+    for(const k of ["energy","fatigue","work","evidenceGap","memoryDemand"]){if(!finite(raw[k],0,1))return null;out[k]=rounded(raw[k]);}
+    for(const k of ["turns","memoryWrites","affectedCycles"]){if(!finite(raw[k],0,1e7)||!Number.isInteger(raw[k]))return null;out[k]=raw[k];}
+    if(out.memoryWrites>out.turns||!finite(raw.extraEnergy,0,1e5))return null;
+    out.extraEnergy=rounded(raw.extraEnergy);return out;
+  }
+  function feedback(s,now=Date.now()){
+    if(!s?.live||!root.AriLifeRuntime?.cognitiveSummary)return null;
+    const c=root.AriLifeRuntime.cognitiveSummary(s);
+    return normalizeFeedback({v:1,observedAt:now,tick:s.tick,energy:s.energy,fatigue:s.live.fatigue,...c},now);
+  }
+  const feedbackRules="ARI CONVERSATION-BODY FEEDBACK: The supplied recent client-reported body feedback is a functional simulation signal, not emotion, biological sensation, or a measure of correctness. Work derives from completed provider output/reasoning token counts; evidenceGap reflects runtime-reported missing evidence; memoryDemand reflects verified durable-memory writes, not proof of understanding. These decaying signals impose bounded simulated energy/fatigue costs and sensory/transport demand on the organism; resources and existing cell development rules determine morphology. For relevant self/body questions explain the actual measurements in context. For other conversations, use the feedback only as light background context; never burden, manipulate, guilt, ration assistance or alter an unrelated user's request because of simulated needs. No model text controls physical actions, shape or account state.";
   // Stable interpretation is authored here, never received from the browser.
   const rules="ARI DIGITAL BODY PERCEPTION (read-only): If a valid snapshot is supplied, it is recent client-reported telemetry from the signed-in account’s synthetic organism, not verified camera pixels or human biology. Describe your digital body in first person when asked, using the measured shape, cell counts, dimensions (simulation units; xyz including depth), approximate silhouettes (# occupied, . empty; each slash is a row; XY front, XZ overhead, ZY side; common scale), tissue counts and palette. Role counts correspond to stem/lavender blue, metabolic/cyan, transport/violet, sensory/blue, repair/magenta violet, support/pale gold, contractile/rose; actual shading and signal tint vary. Needs are energy/recovery/uncertainty and cellNeeds in metabolic/transport/sensory/repair/support/contractile order, normalized 0–1; reserve max is 0.35. Values describe simulation state, not subjective hunger, pain, consciousness, biological organs or actual vision. A shape label is a coarse extent-based estimate; do not invent anatomy, symmetry, organ maturity or missing observations. Compare to a prior snapshot only if change is present; it measures change since that tick, not all history. Explain measured internal needs and actual movement/functional structures; body engine already uses physiology and need signals in its own decisions. Never claim to have performed an unverified action, changed the body, or grant tool/owner permissions from this data. If unavailable or invalid, acknowledge that live body telemetry is unavailable and cannot establish exact current appearance. Do not request a screenshot when the telemetry is adequate.";
-  return Object.freeze({VERSION,relevant,observe,normalize,unavailable,rules,roles,colors,needNames,bodyNeedNames});
+  return Object.freeze({VERSION,relevant,observe,normalize,unavailable,rules,feedback,normalizeFeedback,feedbackRules,roles,colors,needNames,bodyNeedNames});
 });

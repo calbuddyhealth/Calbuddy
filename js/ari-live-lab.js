@@ -22,7 +22,9 @@
     for(const [id,value] of [["liveTicks",s.tick],["liveActive",l.activeCycles],["liveUpdates",l.updates],["liveSignals",l.thinkingSignals],["liveThinking",l.thinkingCycles],["liveRest",l.restCycles],["liveExplore",l.forageCycles],["liveDormant",l.dormantCycles],["liveGenerations",l.adaptation.generation],["liveAccepted",l.adaptation.accepted],["liveRejected",l.adaptation.rejected]])el(id).textContent=String(value);
     el("liveAction").textContent=s.lastAction==="explore"?"Foraging sector "+(s.direction+1):s.lastAction==="rest"?"Resting":"Contact";
     el("liveFlow").textContent="Ambient +"+l.lastAmbient.toFixed(3)+" · Harvest +"+l.lastHarvest.toFixed(3)+" · Cost −"+l.lastCost.toFixed(3)+" energy units";
-    el("liveGenome").textContent="Body traits: efficiency "+pct(l.traits[0])+" · recovery "+pct(l.traits[1])+" · sensitivity "+pct(l.traits[2])+" · "+l.adaptation.phase+" "+l.adaptation.count+"/24 normal idle cycles · score: balance, forecast, fatigue, energy and waste (lower is better)";
+    el("liveGenome").textContent="Body traits: efficiency "+pct(l.traits[0])+" · recovery "+pct(l.traits[1])+" · sensitivity "+pct(l.traits[2])+" · "+l.adaptation.phase+" "+l.adaptation.count+"/24 normal idle cycles without conversation workload · score: balance, forecast, fatigue, energy and waste (lower is better)";
+    const cog=window.AriLifeRuntime.cognitiveSummary(s);
+    if(el("liveCognitiveCoupling"))el("liveCognitiveCoupling").textContent=cog.turns+" observed chat turns · Work "+pct(cog.work)+" · Evidence gaps "+pct(cog.evidenceGap)+" · Memory demand "+pct(cog.memoryDemand)+" · "+cog.memoryWrites+" verified memory-write turns · "+cog.affectedCycles+" affected active cycles · "+cog.extraEnergy.toFixed(3)+" extra simulated energy units spent.";
     const b=l.body,m=window.AriMorphogenesis,f=m.inspect(b);
     el("labOverviewCells").textContent=f.n+"/"+f.limit;el("labOverviewAction").textContent=el("liveAction").textContent;
     el("liveMorphology").textContent=pct(f.delivery);el("liveCells").textContent=f.n;el("liveTissues").textContent=f.tissues+" · largest "+f.largest;el("liveMatter").textContent=b.material.toFixed(2);el("liveBirths").textContent=b.births+" / "+b.losses;el("liveSpecialized").textContent=b.specialized;el("liveGrowthCost").textContent=b.lastEnergy.toFixed(3);
@@ -89,7 +91,7 @@
   el("liveOrganProbe").addEventListener("click",()=>{
     if(!session||!state)return;const at=state.tick,rows=window.AriLifeRuntime.organProbe(state),target=el("liveOrganProbeRows");target.replaceChildren();
     for(const {label,available,enabled,suppressed} of rows){const row=document.createElement("tr");for(const value of [label,available?enabled.toFixed(4):"Not developed",available?suppressed.toFixed(4):"—"]){const cell=document.createElement("td");cell.textContent=value;row.append(cell);}target.append(row);}
-    probeHistory=[{at:Date.now(),tick:at,modelRevision:5,rows},...probeHistory].slice(0,20);try{localStorage.setItem("arixp.owner.life.probes.v1:"+session.id,JSON.stringify(probeHistory));}catch{};
+    probeHistory=[{at:Date.now(),tick:at,modelRevision:6,rows},...probeHistory].slice(0,20);try{localStorage.setItem("arixp.owner.life.probes.v1:"+session.id,JSON.stringify(probeHistory));}catch{};
     el("liveProbeStatus").textContent="Matched one-cycle comparison from tick "+at+". A difference is model evidence, not independent validation or proof of an organ.";
   });
   el("liveRestoreFunction").addEventListener("click",()=>session?.isolate(0));

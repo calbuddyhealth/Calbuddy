@@ -60,5 +60,5 @@ test("actual browser bridge serializes live account snapshot on relevant chat re
 test("homepage scope requires matching account and confirmed organism; script/runtime versions refreshed",()=>{
  const home=read("js/ari-life-home.js"),session=read("js/ari-life-session.js"),html=read("home.html"),runtime=read("ari/runtime/ari-runtime-controller.js");
  assert.match(home,/session.id!==accountId/);assert.match(session,/getPerceptionState:\(\)=>!stopped&&!provisional\?state:null/);assert.match(home,/priorBodyObservation=null/);
- assert.ok(html.indexOf("ari-body-perception.js")<html.indexOf("ari-life-home.js"));assert.match(runtime,/ari-vnext-bridge.js\?v=1\.15\.1/);
+ assert.ok(html.indexOf("ari-body-perception.js")<html.indexOf("ari-life-home.js"));assert.match(runtime,/ari-vnext-bridge.js\?v=1\.15\.2/);
 });

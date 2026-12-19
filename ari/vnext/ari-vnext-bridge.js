@@ -4,7 +4,7 @@
 window.Ari = window.Ari || {};
 
 window.AriVNextBridge = {
-  version: "1.15.1",
+  version: "1.15.2",
   source: "ari-vnext-bridge",
   pendingStorageKey: "ari_vnext_pending_action",
   peerReflectionStorageKey: "ari_vnext_peer_reflection_last",
@@ -66,6 +66,10 @@ window.AriVNextBridge = {
     // Use current signed-in account telemetry, never a user-authored override or full body snapshot.
     if (window.AriBodyPerception?.relevant(text, history)) {
       context.bodyPerception = window.AriLifeHome?.getBodyPerception(session?.user?.id) || window.AriBodyPerception.unavailable();
+    } else {
+      const feedback = window.AriLifeHome?.getBodyFeedback?.(session?.user?.id);
+      // Only active conversational pressure travels on ordinary turns; full geometry remains opt-in by relevance.
+      if (feedback && (feedback.work || feedback.evidenceGap || feedback.memoryDemand)) context.bodyFeedback = feedback;
     }
     const surface = options?.page || options?.surface || window.location.pathname || "unknown";
     const turnId = normalizeTurnId(options?.turnId || options?.requestId) || makeTurnId();
@@ -161,6 +165,12 @@ window.AriVNextBridge = {
         data.reply = experimentExecutionReply(execution, executionPending);
       }
       this.clearPendingAction();
+    }
+
+    // Observe only a completed successful server response, for this same signed-in account.
+    // The organism receives numeric evidence, not a topic, transcript, model instruction or forced mutation.
+    if (!signal?.aborted && data?.success === true && data?.ready === true && data?.turnId === turnId && !data?.idempotency?.replayed) {
+      try { window.AriLifeHome?.recordConversation?.(session?.user?.id, turnId, data); } catch { /* optional organism feedback cannot break chat */ }
     }
 
     // Reflection is deliberately not awaited. Ari's visible response remains on

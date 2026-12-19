@@ -65,10 +65,11 @@
     const flow=O.flow(g,net,organ,p.energy,p,cues,env,isolation);
     const local={stiff:prepared.stiff,exc:prepared.exc,nut:flow.nut,waste:flow.waste,h:[...movement.slice(0,4),prepared.work,flow.flux,flow.clearance,flow.intake,prepared.contraction,r(net.ids.reduce((a,i)=>a+prepared.load[i],0)/n),movement[4]]};
     spent+=.001*motion.movement+prepared.work+prepared.mineralCost+.003*movement[3];
+    const cog=p.cognitive||{work:0,gap:0,memory:0};
     const needs=[
       clamp(.23+Math.max(0,.81-p.energy)*1.4+Math.max(0,.20-p.reserve)*.9-stats.metabolism*.24+.18*(1-stats.metabolism)),
-      clamp(.12+stats.poor*.54+Math.min(.43,(n-1)/38)*(1-stats.transport)-.12*stats.transport+.14*(stats.counts[7]?1-stats.transportReach:0)),
-      clamp(.23+s.live.forecastError*1.9+(thinking?.34:0)-stats.sensing*.24+.18*(1-stats.sensing)+.16*(stats.counts[7]?1-stats.motorReach:0)),
+      clamp(.12+stats.poor*.54+Math.min(.43,(n-1)/38)*(1-stats.transport)-.12*stats.transport+.14*(stats.counts[7]?1-stats.transportReach:0)+.10*cog.work+.13*cog.memory),
+      clamp(.23+s.live.forecastError*1.9+(thinking?.34:0)-stats.sensing*.24+.18*(1-stats.sensing)+.16*(stats.counts[7]?1-stats.motorReach:0)+.18*cog.work+.25*cog.gap+.12*cog.memory),
       clamp(.20+p.fatigue*.85+stats.poor*.25+stats.waste*.18-stats.repair*.24+.12*(1-stats.repair)),
       clamp(.12+stats.pressure*1.25+local.h[9]*.38+Math.min(.08,(n-1)/160)-stats.stiffness*.16+.13*(stats.counts[7]?1-stats.supportReach:0)),
       clamp(.10+Math.max(...cues)*.35+Math.max(0,.80-p.energy)*.40+(action!==4?.12:0)-Math.min(.18,stats.lastDistance*.65)-stats.contractileLinks*.006/Math.max(1,n/100))

@@ -68,6 +68,7 @@ test("full 1,000-cell body and 500 learned signs fit the existing 24 KiB storage
  assert.equal(semi.count(s.live.semi),500);
  s.live.comm.e=" _".trim().repeat(600);s.live.comm.n.fill(1e7);s.live.comm.stats=s.live.comm.stats.map(()=>[1e7,1e7,1e7]);
  s.live.semi.m.fill(1e7);s.live.languageEffects=[1e7,1e7];
+ s.live.cx={v:1,q:[100,100,100],n:1e7,m:1e7,c:1e7,e:1e9,h:"0123456".repeat(8)};
  const bytes=Buffer.byteLength(JSON.stringify(s).replaceAll('":','": ').replaceAll(",",", "));
  assert.ok(bytes<24576,"serialized bytes "+bytes);
  assert.deepEqual(L.hydrate(JSON.parse(JSON.stringify(s)),"scale",s.updatedAt),s);
