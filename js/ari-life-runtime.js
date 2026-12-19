@@ -15,13 +15,32 @@
     const atlas=typeof raw.atlas==="string"&&raw.atlas.length===16&&[...raw.atlas].every(x=>NAV_ALPHABET.includes(x))?raw.atlas:n.atlas;
     return {...n,q:n.q.map((_,i)=>round(bounded(raw.q?.[i],-1,1,0))),n:n.n.map((_,i)=>integer(raw.n?.[i])),gait:Number.isInteger(raw.gait)&&raw.gait>=0&&raw.gait<3?raw.gait:-1,seen:integer(raw.seen,65535),sampled:integer(raw.sampled,65535),blocked:integer(raw.blocked,65535),atlas,distance:round(bounded(raw.distance,0,1e6,0)),progress:round(bounded(raw.progress,-1e6,1e6,0)),lastProgress:round(bounded(raw.lastProgress,-.42,.42,0)),lastThrust:round(bounded(raw.lastThrust,0,.33,0)),attempt:round(bounded(raw.attempt,0,.42,0))};
   }
-  // Completed chat episodes arrive as bounded numeric observations only. No text, topic,
-  // inferred emotion, account identity or provider credentials enter organism storage.
-  const cxSeed=()=>({v:1,q:[0,0,0],n:0,m:0,c:0,e:0,h:""});
+  // Completed chat episodes arrive as bounded numeric observations only. No text, raw topic,
+  // private emotional state, account identity or provider credentials enter organism storage.
+  const cxSeed=()=>({v:1,q:[0,0,0],n:0,m:0,c:0,e:0,h:"",a:[0,0,0,0,0,0,0],p:NAV_ALPHABET[0].repeat(30)});
   function hydrateCx(raw){
     const fresh=cxSeed();if(raw?.v!==1)return fresh;
     return {...fresh,q:fresh.q.map((_,i)=>integer(raw.q?.[i],100)),n:integer(raw.n),m:Math.min(integer(raw.m),integer(raw.n)),c:integer(raw.c),e:integer(raw.e,1e9),
-      h:typeof raw.h==="string"&&/^(?:[0-9a-z]{7}){0,8}$/.test(raw.h)?raw.h:""};
+      h:typeof raw.h==="string"&&/^(?:[0-9a-z]{7}){0,8}$/.test(raw.h)?raw.h:"",
+      a:fresh.a.map((_,i)=>integer(raw.a?.[i],i===0?integer(raw.n):100)),
+      p:typeof raw.p==="string"&&raw.p.length===30&&[...raw.p].every(x=>NAV_ALPHABET.includes(x))?raw.p:fresh.p};
+  }
+  const validAppraisal=a=>a?.v===1&&Number.isInteger(a.kind)&&a.kind>=0&&a.kind<=4&&Array.isArray(a.values)&&a.values.length===5&&a.values.every(v=>Number.isInteger(v)&&v>=0&&v<=3);
+  // Five compact learned expectation profiles. Categories distinguish experiences for prediction,
+  // not anatomy. Each stores a capped observation count and five six-bit running estimates.
+  function learnExperience(c,appraisal){
+    if(!validAppraisal(appraisal))return {a:c.a,p:c.p};
+    const at=appraisal.kind*6,prev=[...c.p.slice(at,at+6)].map(x=>NAV_ALPHABET.indexOf(x)),n=prev[0],scores=appraisal.values.map(v=>v/3),
+      error=n?scores.reduce((sum,v,i)=>sum+Math.abs(v-prev[i+1]/63),0)/5: scores.reduce((sum,v)=>sum+v,0)/5,
+      rate=n?Math.max(.12,1/(n+1)):1,
+      profile=[Math.min(63,n+1),...scores.map((v,i)=>Math.round(63*((1-rate)*prev[i+1]/63+rate*v)))];
+    const p=c.p.slice(0,at)+profile.map(v=>NAV_ALPHABET[v]).join("")+c.p.slice(at+6);
+    const [novel,ambiguity,salience,integration,resolution]=scores;
+    // Repeated familiar experience habituates; prediction error produces bounded exploratory demand.
+    const novelty=clamp(.78*novel*(1-.45*Math.min(1,n/10))+.22*error);
+    const add=(old,v)=>Math.min(100,old+Math.round(48*v));
+    const a=[Math.min(1e7,c.a[0]+1),add(c.a[1],novelty),Math.max(0,add(c.a[2],ambiguity)-Math.round(6*resolution)),add(c.a[3],salience),add(c.a[4],integration),add(c.a[5],resolution),Math.round(100*error)];
+    return {a,p};
   }
   const tokenCount=v=>Number.isSafeInteger(v)&&v>=0?Math.min(v,1000000):0;
   function conversationEvidence(result){
@@ -32,9 +51,10 @@
       memory=result.durableMemoryStored===true||(result.memoryAction?.verified===true&&tokenCount(result.memoryAction?.storedCount)>0);
     // Output/explicit reasoning tokens measure provider work, NOT semantic difficulty, sentiment or awareness.
     // Evidence gaps are runtime coverage indicators, not a claim about the model's subjective confidence.
-    if(!output&&!reasoning&&!missing&&!memory)return null;
+    const appraisal=validAppraisal(result.provider?.experienceAppraisal)?{v:1,kind:result.provider.experienceAppraisal.kind,values:result.provider.experienceAppraisal.values.slice()}:null;
+    if(!output&&!reasoning&&!missing&&!memory&&!appraisal)return null;
     const work=clamp(.38*Math.log2(1+output)/11+.62*Math.log2(1+reasoning)/12);
-    return {work:Math.min(100,Math.round(work*100)),gap:Math.min(100,missing*20),memory:memory?1:0};
+    return {work:Math.min(100,Math.round(work*100)),gap:Math.min(100,missing*20),memory:memory?1:0,...(appraisal?{appraisal}:{})};
   }
   function receipt(id){
     if(typeof id!=="string"||!id.length||id.length>200)return null;
@@ -43,26 +63,28 @@
   }
   function recordConversation(s,e,id,now=Date.now()){
     const stamp=receipt(id),valid=e&&Number.isInteger(e.work)&&e.work>=0&&e.work<=100&&Number.isInteger(e.gap)&&e.gap>=0&&e.gap<=100&&[0,1].includes(e.memory);
-    if(!stamp||!valid||(!e.work&&!e.gap&&!e.memory))return s;
+    if(!stamp||!valid||(!e.work&&!e.gap&&!e.memory&&!validAppraisal(e.appraisal)))return s;
     const c=hydrateCx(s.live.cx),prior=c.h.match(/.{7}/g)||[];
     if(prior.includes(stamp))return s;
-    const cx={...c,q:[Math.min(100,c.q[0]+Math.ceil(.72*e.work)),Math.min(100,c.q[1]+Math.ceil(.65*e.gap)),Math.min(100,c.q[2]+35*e.memory)],n:Math.min(1e7,c.n+1),m:Math.min(1e7,c.m+e.memory),h:[...prior,stamp].slice(-8).join("")};
+    const cx={...c,...learnExperience(c,e.appraisal),q:[Math.min(100,c.q[0]+Math.ceil(.72*e.work)),Math.min(100,c.q[1]+Math.ceil(.65*e.gap)),Math.min(100,c.q[2]+35*e.memory)],n:Math.min(1e7,c.n+1),m:Math.min(1e7,c.m+e.memory),h:[...prior,stamp].slice(-8).join("")};
     return {...s,updatedAt:Math.max(s.updatedAt+1,now),live:{...s.live,cx}};
   }
   function cognitiveDemand(s,active=true){
-    if(!active)return {work:0,gap:0,memory:0,cost:0,fatigue:0};
+    if(!active)return {work:0,gap:0,memory:0,novelty:0,ambiguity:0,salience:0,integration:0,cost:0,fatigue:0};
     const q=s.live.cx?.q||[0,0,0],work=q[0]/100,gap=q[1]/100,memory=q[2]/100,f=body.capabilities(s.live.body);
-    const cost=round(.006*work*(1-.35*f.sensing)+.0015*gap+.002*memory*(1-.4*f.transport));
-    return {work,gap,memory,cost,fatigue:round(.008*work+.003*gap+.002*memory)};
+    const a=s.live.cx?.a||[0,0,0,0,0,0,0],novelty=a[1]/100,ambiguity=a[2]/100,salience=a[3]/100,integration=a[4]/100;
+    const cost=round(.006*work*(1-.35*f.sensing)+.0015*gap+.002*memory*(1-.4*f.transport)+(.0025*novelty+.002*ambiguity+.0015*salience+.002*integration)*(1-.25*f.sensing));
+    return {work,gap,memory,novelty,ambiguity,salience,integration,cost,fatigue:round(.008*work+.003*gap+.002*memory+.003*novelty+.002*ambiguity+.002*salience+.002*integration)};
   }
   function advanceCx(raw,demand,dormant){
     const c=hydrateCx(raw),q=c.q.map(x=>Math.max(0,Math.floor(x*(dormant?.65:.86))-1));
-    const affected=!dormant&&c.q.some(Boolean);
-    return {...c,q,c:Math.min(1e7,c.c+(affected?1:0)),e:Math.min(1e9,c.e+(affected?Math.round(demand.cost*10000):0))};
+    const a=c.a.map((x,i)=>i===0||i===6?x:Math.max(0,Math.floor(x*(dormant?.65:.87))-1));
+    const affected=!dormant&&(c.q.some(Boolean)||c.a.slice(1,5).some(Boolean));
+    return {...c,q,a,c:Math.min(1e7,c.c+(affected?1:0)),e:Math.min(1e9,c.e+(affected?Math.round(demand.cost*10000):0))};
   }
   function cognitiveSummary(s){
     const c=hydrateCx(s.live.cx);
-    return {work:c.q[0]/100,evidenceGap:c.q[1]/100,memoryDemand:c.q[2]/100,turns:c.n,memoryWrites:c.m,affectedCycles:c.c,extraEnergy:round(c.e/10000)};
+    return {work:c.q[0]/100,evidenceGap:c.q[1]/100,memoryDemand:c.q[2]/100,turns:c.n,memoryWrites:c.m,affectedCycles:c.c,extraEnergy:round(c.e/10000),semanticTurns:c.a[0],semanticNovelty:c.a[1]/100,semanticAmbiguity:c.a[2]/100,socialSalience:c.a[3]/100,semanticIntegration:c.a[4]/100,semanticResolution:c.a[5]/100,semanticSurprise:c.a[6]/100,learnedProfiles:[0,6,12,18,24].filter(i=>c.p[i]!==NAV_ALPHABET[0]).length};
   }
   function selectGait(s,t){
     const nav=s.live.nav||navSeed(),count=nav.n.reduce((a,b)=>a+b,0);
@@ -249,7 +271,7 @@
       const nextSense=senses(next,t+1,live.remaining?live.challenge:"stable");
       live.weights=train(l.weights,sensed.features,a,clamp(3*(before-after)+.015*actual-(p.energy<=0?.8:0),-1,1),nextSense.features);
       live.updates=l.updates+1;
-      if(env==="stable"&&!thinking&&!p.cognitive.work&&!p.cognitive.gap&&!p.cognitive.memory)Object.assign(live,adaptTraits(l,s.seed,fitness(next)));
+      if(env==="stable"&&!thinking&&!p.cognitive.work&&!p.cognitive.gap&&!p.cognitive.memory&&!p.cognitive.novelty&&!p.cognitive.ambiguity&&!p.cognitive.salience&&!p.cognitive.integration)Object.assign(live,adaptTraits(l,s.seed,fitness(next)));
       live.morphology=round(clamp(l.morphology+.013*(clamp(.5*next.growth+.3*(1-live.fatigue)+.2*(1-error))-l.morphology)));
       if(live.activeCycles%4===0)live.observations=[...l.observations,[t,p.energy,p.reserve,p.fatigue,a,ENV.indexOf(env),thinking?1:0]].slice(-10);
     }

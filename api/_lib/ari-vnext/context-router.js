@@ -9,7 +9,7 @@ import { developerResumeCheckpoint } from "./developer-checkpoint.js";
 import conversationMode from "../../../ari/vnext/ari-conversation-mode.js";
 import bodyPerception from "../../../js/ari-body-perception.js";
 
-export const CONTEXT_ROUTER_VERSION = "1.30.2";
+export const CONTEXT_ROUTER_VERSION = "1.30.3";
 
 const PATTERNS = {
   nutrition: /\b(calorie|calories|macro|macros|protein|carb|carbs|fat|meal|food|eat|ate|nutrition|breakfast|lunch|dinner|snack|diet|fuel|fueling|hungry|hunger)\b/i,
@@ -163,7 +163,7 @@ export function buildRelevantContext(turn = {}, route = {}) {
     selected.bodyPerception = bodyPerception.normalize(source.bodyPerception) || bodyPerception.unavailable();
   } else if (!route.creativeConversation) {
     const feedback = bodyPerception.normalizeFeedback(source.bodyFeedback);
-    if (feedback && (feedback.work || feedback.evidenceGap || feedback.memoryDemand)) selected.bodyFeedback = feedback;
+    if (feedback && (feedback.work || feedback.evidenceGap || feedback.memoryDemand || feedback.semanticNovelty || feedback.semanticAmbiguity || feedback.socialSalience || feedback.semanticIntegration)) selected.bodyFeedback = feedback;
   }
   // Persistent memory is protected conversational context. If retrieval or a
   // verified memory action supplied it, keep it model-facing regardless of

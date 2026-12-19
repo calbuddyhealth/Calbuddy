@@ -4,7 +4,7 @@
 window.Ari = window.Ari || {};
 
 window.AriVNextBridge = {
-  version: "1.15.2",
+  version: "1.15.3",
   source: "ari-vnext-bridge",
   pendingStorageKey: "ari_vnext_pending_action",
   peerReflectionStorageKey: "ari_vnext_peer_reflection_last",
@@ -63,13 +63,17 @@ window.AriVNextBridge = {
 
     const history = Array.isArray(options?.history) ? options.history.slice(-16) : [];
     const context = await this.buildContext({ ...options, message: text, history });
+    // The request is scoped to the currently mounted, confirmed account organism; the server
+    // produces optional numeric experience metadata on its existing final answer, not another request.
+    const currentBodyFeedback = window.AriLifeHome?.getBodyFeedback?.(session?.user?.id);
+    if (currentBodyFeedback) context.bodyExperienceRequested = true;
     // Use current signed-in account telemetry, never a user-authored override or full body snapshot.
     if (window.AriBodyPerception?.relevant(text, history)) {
       context.bodyPerception = window.AriLifeHome?.getBodyPerception(session?.user?.id) || window.AriBodyPerception.unavailable();
     } else {
-      const feedback = window.AriLifeHome?.getBodyFeedback?.(session?.user?.id);
+      const feedback = currentBodyFeedback;
       // Only active conversational pressure travels on ordinary turns; full geometry remains opt-in by relevance.
-      if (feedback && (feedback.work || feedback.evidenceGap || feedback.memoryDemand)) context.bodyFeedback = feedback;
+      if (feedback && (feedback.work || feedback.evidenceGap || feedback.memoryDemand || feedback.semanticNovelty || feedback.semanticAmbiguity || feedback.socialSalience || feedback.semanticIntegration)) context.bodyFeedback = feedback;
     }
     const surface = options?.page || options?.surface || window.location.pathname || "unknown";
     const turnId = normalizeTurnId(options?.turnId || options?.requestId) || makeTurnId();

@@ -13,7 +13,7 @@
     const language=raw=>typeof raw?.live?.comm?.e==="string"&&raw.live.comm.e.length===600;
     const navigation=raw=>raw?.live?.nav?.v===1&&typeof raw.live.nav.atlas==="string"&&raw.live.nav.atlas.length===16;
     const hasDepth=raw=>typeof raw?.live?.body?.mech?.z==="string";
-    const hasCognition=raw=>raw?.live?.cx?.v===1&&Array.isArray(raw.live.cx.q)&&raw.live.cx.q.length===3;
+    const hasCognition=raw=>raw?.live?.cx?.v===1&&Array.isArray(raw.live.cx.q)&&raw.live.cx.q.length===3&&Array.isArray(raw.live.cx.a)&&raw.live.cx.a.length===7&&typeof raw.live.cx.p==="string"&&raw.live.cx.p.length===30;
     const initial=rawLocal();let provisional=!valid(initial),legacySource=!scaled(initial),languageSource=!language(initial),navSource=!navigation(initial),depthSource=!hasDepth(initial),cogSource=!hasCognition(initial);
     try{provisional=provisional||localStorage.getItem(marker)==="1"||(!localStorage.getItem(key)&&(localStorage.getItem(prevKey+":unconfirmed")==="1"||localStorage.getItem(legacyKey+":unconfirmed")==="1"));legacySource=legacySource||localStorage.getItem(legacyMarker)==="1";languageSource=languageSource||localStorage.getItem(languageMarker)==="1";navSource=navSource||localStorage.getItem(navMarker)==="1";depthSource=depthSource||localStorage.getItem(depthMarker)==="1";cogSource=cogSource||localStorage.getItem(cogMarker)==="1";}catch{}
     let state=life.catchUp(life.hydrate(initial,id));
