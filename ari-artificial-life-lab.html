@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0a1328">
 <title>Artificial Life Laboratory · ARI XP</title>
-<link rel="stylesheet" href="assets/css/ari-life-lab.css?v=1.0.0">
+<link rel="stylesheet" href="assets/css/ari-life-lab.css?v=1.1.0">
 </head>
 <body>
 <main class="life-lab">
@@ -34,6 +34,32 @@
       <p id="lifeExperimentStatus" role="status"></p>
       <div id="lifeResults" class="lab-results" aria-live="polite"></div>
     </section>
+    <section class="lab-panel genesis-panel" id="genesis">
+      <div class="lab-section-head"><h2>ARI Genesis</h2><span class="lab-state">Local training</span></div>
+      <p>Train a neural policy and evolve a population. Then test both on unseen worlds against instinct, adaptive memory, a sensory rule, and an untrained network. Public Ari is unaffected.</p>
+      <div class="genesis-controls">
+        <label>Holdout environment<select id="genesisScenario"><option value="novel">Novel · irregular relocation</option><option value="shift">Changing resource field</option><option value="scarcity">Resource scarcity</option><option value="stable">Stable resource field</option></select></label>
+        <label>Seed<input id="genesisSeed" value="genesis-001" maxlength="40"></label>
+        <label>Generations<select id="genesisGenerationCount"><option value="5">5</option><option value="10" selected>10</option><option value="20">20</option></select></label>
+        <label>Population<select id="genesisPopulation"><option value="8">8</option><option value="12" selected>12</option><option value="16">16</option></select></label>
+        <label>Holdout replicates<select id="genesisReplicates"><option value="5">5</option><option value="8" selected>8</option><option value="12">12</option></select></label>
+      </div>
+      <div class="lab-actions"><button id="genesisRun" type="button" disabled>Train &amp; test specimens</button><button id="genesisStop" class="lab-secondary" type="button" disabled>Cancel training</button></div>
+      <progress id="genesisProgress" hidden max="10" value="0" aria-label="Training progress"></progress><p id="genesisStatus" role="status"></p>
+      <div id="genesisResults" hidden>
+        <h3>Unseen environment results</h3><p class="lab-note" id="genesisResultMeta"></p>
+        <div class="genesis-scroll" role="region" aria-label="Holdout specimen comparison" tabindex="0"><table class="genesis-table"><thead><tr><th scope="col">Specimen</th><th scope="col">Yield ↑</th><th scope="col">Survival ↑</th><th scope="col">Mean energy ↑</th><th scope="col">Low energy ↓</th><th scope="col">Rest</th></tr></thead><tbody id="genesisTableBody"></tbody></table></div>
+        <p class="lab-note">Scores include all 120 cycles, even after depletion. More yield is not proof of general intelligence. The sensory-rule and untrained controls help distinguish learned behavior from simple cues or chance.</p>
+        <h3>Behavior replay</h3><p class="lab-note">First paired holdout trial · inspect actual chosen actions. Action proportions summarize all replicates.</p>
+        <label class="genesis-select">Specimen<select id="genesisSpecimen"></select></label>
+        <canvas width="600" height="180" id="genesisEnergyPlot" aria-label="Energy over the selected holdout trial"></canvas>
+        <label class="genesis-cycle"><span id="genesisCycleLabel">Cycle 1</span><input type="range" id="genesisCycle" min="1" max="120" value="1" step="1"></label><p id="genesisCycleDetails" class="lab-note"></p>
+        <div id="genesisTrace" class="genesis-trace"></div>
+        <details><summary>Training generation scores</summary><p class="lab-note">Training worlds change each generation; this is not a fixed benchmark. Neural scores include exploration, evolutionary scores are selection fitness.</p><div class="genesis-scroll" role="region" aria-label="Training scores" tabindex="0"><table class="genesis-table"><thead><tr><th>Generation</th><th>Neural mean</th><th>Evolution best</th><th>Population mean</th></tr></thead><tbody id="genesisGenerations"></tbody></table></div></details>
+      </div>
+      <div class="genesis-history"><label class="genesis-select">Saved runs<select id="genesisHistory" disabled><option>No saved Genesis runs</option></select></label><button type="button" id="genesisExport" class="lab-secondary" disabled>Export Genesis JSON</button></div>
+      <p class="lab-note">Training is bounded and runs on your device in a cancellable worker. Saved trials and network weights stay on this owner device. No model requests or automatic public promotion.</p>
+    </section>
     <section class="lab-panel">
       <div class="lab-section-head"><h2>Experiment history</h2><button id="lifeExport" type="button" class="lab-secondary" disabled>Export JSON</button></div>
       <p>Saved on this owner device. No public account data is included.</p><ol id="lifeHistory" class="lab-history"></ol>
@@ -44,5 +70,6 @@
 <script src="supabase-config.js"></script>
 <script src="js/ari-life-engine.js?v=1.0.0"></script>
 <script src="js/ari-life-renderer.js?v=1.0.0"></script>
-<script src="js/ari-life-lab.js?v=1.0.0"></script>
+<script src="js/ari-genesis-lab.js?v=1.0.0"></script>
+<script src="js/ari-life-lab.js?v=1.1.0"></script>
 </body></html>
