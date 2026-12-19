@@ -19,16 +19,17 @@
           getComputedStyle(canvas).visibility === "hidden") { last = now; return; }
       if (now - last < (reduce.matches ? 200 : 32)) return;
       const dt = Math.min(100, now - last || 32); last = now;
-      const s = readState(), thinking = readMode() === "thinking";
+      const s = readState(), thinking = readMode() === "thinking", live=s.live;
+      const fatigue=live?.fatigue||0, morphology=live?.morphology??s.growth;
       activity = mix(activity, thinking ? 1 : 0, 0.08);
       pulse *= 0.94;
-      if (!reduce.matches) phase += dt * (0.00045 + activity * 0.0008 + pulse * 0.0007);
+      if (!reduce.matches) phase += dt * ((0.00030 + s.energy * 0.00024) * (1-fatigue*.35) + activity * 0.0008 + pulse * 0.0007);
       const w = canvas.clientWidth, h = canvas.clientHeight;
       const dpr = Math.min(root.devicePixelRatio || 1, 1.75, 950 / Math.max(w,h));
       const W = Math.max(1, Math.floor(w*dpr)), H = Math.max(1, Math.floor(h*dpr));
       if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
       ctx.setTransform(dpr,0,0,dpr,0,0); ctx.clearRect(0,0,w,h);
-      const r = Math.min(w,h) * (0.225 + s.growth*0.045);
+      const r = Math.min(w,h) * (0.225 + morphology*0.045);
       const cx = w/2 + Math.cos(phase*0.45)*r*0.08, cy = h/2 + Math.sin(phase*0.62)*r*0.09;
       const violet = 245 + (s.seed % 32), cyan = 181 + (s.seed % 15);
       ctx.save(); ctx.translate(cx,cy);
@@ -36,7 +37,7 @@
       halo.addColorStop(0,"rgba(43,171,240,.18)"); halo.addColorStop(0.42,"rgba(82,101,236,.14)"); halo.addColorStop(1,"rgba(76,164,230,0)");
       ctx.fillStyle = halo; ctx.fillRect(-r*2,-r*2,r*4,r*4);
       const points = 112, lobes = 4 + s.seed % 5;
-      const radiusAt = a => r * (1 + 0.13*Math.sin(a*lobes+phase*1.7)
+      const radiusAt = a => r * (1 + (0.10+(live?.traits?.[2]??.5)*.06)*Math.sin(a*lobes+phase*1.7)
         + 0.075*Math.cos(a*3-phase*1.1) + 0.035*Math.sin(a*11+phase)
         + (0.04+pulse*0.045)*Math.sin(phase*2));
       // Translucent membrane, not a prerecorded pose.
@@ -57,7 +58,7 @@
       ctx.strokeStyle=`hsla(${cyan},95%,49%,.84)`;ctx.lineWidth=Math.max(1.4,r*.012);ctx.stroke();
 
       // Branching filaments vary with the genome, state and sensory direction.
-      const branches = 13 + Math.floor(s.growth*17);
+      const branches = 13 + Math.floor(morphology*17);
       for(let i=0;i<branches;i++){
         const a = i/branches*tau + phase*.18;
         const n = root.AriLife.noise(s.seed,i,4);
@@ -91,7 +92,8 @@
           ctx.strokeStyle=`rgba(205,245,255,${.10+.09*activity})`;
           ctx.lineWidth=Math.max(.6,r*.006);ctx.stroke();
         }
-        const light = .27+.65*(.5+.5*Math.sin(phase*3+i*.94))*mix(.65,1,activity);
+        const neuralSignal=live?.activation?.length?Math.abs(live.activation[i%live.activation.length]):0;
+        const light = .23+.55*(.5+.5*Math.sin(phase*3+i*.94))*mix(.65,1,activity)+.17*neuralSignal;
         ctx.beginPath();ctx.arc(x,y,Math.max(1.4,r*.015*(1+light)),0,tau);
         ctx.fillStyle=`rgba(224,251,255,${light})`;ctx.fill();
       }
