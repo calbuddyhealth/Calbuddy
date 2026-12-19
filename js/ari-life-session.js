@@ -88,7 +88,7 @@
     handle=root.setInterval(tick,life.STEP_MS);
     save();void sync(true);
     return Object.freeze({
-      id,getState:()=>state,getStatus:()=>syncStatus,
+      id,getState:()=>state,getStatus:()=>syncStatus,getPerceptionState:()=>!stopped&&!provisional?state:null,
       touch(){if(stopped)return;importSnapshot(rawLocal());state=life.touch(state,nextTime());save();void sync();},
       setMode(value){if(stopped)return;const next=value==="thinking"?"thinking":"idle";
         if(next==="thinking"&&mode!=="thinking"){importSnapshot(rawLocal());state=life.thinkingSignal(state,nextTime());save();}

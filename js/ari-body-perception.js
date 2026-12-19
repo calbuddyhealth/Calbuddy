@@ -1,0 +1,92 @@
+// A compact, read-only, per-turn body schema. No images, database writes, account IDs or model calls.
+(function(root,factory){
+  const api=factory(root);
+  if(typeof module==="object"&&module.exports)module.exports=api;
+  else root.AriBodyPerception=api;
+})(globalThis,function(root){
+  "use strict";
+  const VERSION=1, SIZE=10, roles=["stem","metabolic","transport","sensory","repair","support","contractile"];
+  const colors=["lavender blue","cyan","violet","blue","magenta violet","pale gold","rose"];
+  const needNames=["energy","recovery","uncertainty"], bodyNeedNames=roles.slice(1);
+  const finite=(v,min,max)=>typeof v==="number"&&Number.isFinite(v)&&v>=min&&v<=max;
+  const rounded=v=>Math.round(v*1000)/1000;
+  const direct=/\b(?:your\s+(?:own\s+)?(?:appearance|shape|form|body|cell(?:s|ular)?|anatomy|organs?|organism|tissues?|muscles?|skeleton|color|colour|size|dimensions?|height|depth|symmetry|physiology|energy|fatigue|needs?|movement|signals?|development|growth|habitat|physical condition|internal state)|(?:you|ari)\s+(?:(?:currently|actually|physically|visually|ever)\s+)?(?:look(?:\s+like)?|appear|move|grow|develop|evolve|signal|rest|need|sense|feel|hungry|tired)|(?:see|describe|inspect|perceive|recognize|visualize|understand|picture)\s+(?:yourself|your (?:own )?(?:body|form|appearance|shape))|(?:what|how many)\s+(?:cells|tissues|organs|muscles|colors|colours|shapes|layers)\s+(?:do|are|have)|(?:what|which) (?:colou?r|shape|form|size|size of body) (?:are you|do you have|is your body)|what (?:are you|have you been) working on|what do you need|how are you (?:doing|developing|growing|evolving|feeling)|are you (?:aware of|hungry|tired|moving|growing|resting|alive|an organism)|do you (?:have a body|need (?:food|energy|rest)|know what you look like)|(?:ari(?:'s|’s)|the)\s+(?:organism|digital body|artificial life|cellular body)|(?:your|ari(?:'s|’s))\s+(?:3d|three.dimensional)\s+(?:body|form|shape))\b/i;
+  const follow=/^(?:and\b|also\b|so\b|what about\b|how about\b|describe (?:it|that)\b|can you elaborate\b|tell me more\b|why\b|how\b|what\b|is it\b|does it\b|will it\b|can it\b|has it\b|show me\b|now\b)/i;
+  function relevant(message,history=[]){
+    const t=String(message||"").trim();
+    if(direct.test(t))return true;
+    if(t.length>180||!follow.test(t))return false;
+    const earlier=Array.isArray(history)?history.filter(x=>x?.role==="user"&&String(x.content||"").trim()!==t).slice(-1):[];
+    return earlier.some(x=>direct.test(String(x.content||"")));
+  }
+  const unavailable=()=>({v:VERSION,status:"unavailable"});
+  function project(ids,p,g,M,axes,center,scale){
+    const rows=Array.from({length:SIZE},()=>Array(SIZE).fill("."));
+    for(const i of ids){
+      const x=(p[i][axes[0]]-center[axes[0]])/scale+SIZE/2;
+      const y=(p[i][axes[1]]-center[axes[1]])/scale+SIZE/2;
+      const rad=M.radius(g[i])/scale;
+      for(let iy=Math.max(0,Math.floor(y-rad));iy<=Math.min(SIZE-1,Math.floor(y+rad));iy++)
+        for(let ix=Math.max(0,Math.floor(x-rad));ix<=Math.min(SIZE-1,Math.floor(x+rad));ix++){
+          if(Math.hypot(Math.max(0,Math.abs(x-(ix+.5))-.5),Math.max(0,Math.abs(y-(iy+.5))-.5))<=rad)rows[iy][ix]="#";
+        }
+    }
+    return rows.map(a=>a.join("")).join("/");
+  }
+  function observe(s,previous=null,now=Date.now()){
+    const B=root.AriMorphogenesis,M=root.AriMechanogenesis,O=root.AriOrganogenesis,L=root.AriLifeRuntime,C=root.AriCommunication;
+    if(!s?.live?.body||!B||!M||!O||!L||!C)return unavailable();
+    const l=s.live,b=l.body,f=B.inspect(b),{g,p,net}=B.geometry(b),ids=net.ids;
+    if(!ids.length)return unavailable();
+    const lo=[0,1,2].map(a=>Math.min(...ids.map(i=>p[i][a]-M.radius(g[i]))));
+    const hi=[0,1,2].map(a=>Math.max(...ids.map(i=>p[i][a]+M.radius(g[i]))));
+    const center=lo.map((v,a)=>(v+hi[a])/2),span=lo.map((v,a)=>rounded(hi[a]-v)),order=span.slice().sort((a,b)=>b-a);
+    const dimensions=order[2]/order[0],shape=f.n===1?"single round cell":dimensions<.25&&order[1]/order[0]>.45?"thin sheet-like":order[1]/order[0]<.48?"elongated":dimensions>.64?"roughly similar extents":"irregular volumetric";
+    const scale=Math.max(...span)/SIZE*1.07,projections={xy:project(ids,p,g,M,[0,1],center,scale),xz:project(ids,p,g,M,[0,2],center,scale),zy:project(ids,p,g,M,[2,1],center,scale)};
+    const environment=l.remaining?l.challenge:"stable",pos=[f.x,f.y,f.z],patches=O.patchPositions.map((q,i)=>({patch:i+1,distance:rounded(Math.hypot(...q.map((v,a)=>v-pos[a]))),richness:rounded(L.field(s,s.tick,environment,i))}));
+    const obstruction=O.obstacles.map(([x,y,r])=>Math.max(0,Math.hypot(x-pos[0],y-pos[1],pos[2])-r));
+    const signal=C.sequence(l.comm).map(Number).slice(0,2);
+    const packet={v:VERSION,status:"available",observedAt:now,tick:s.tick,cells:f.n,ceiling:f.limit,dimensions:span,depthLayers:f.depthLayers,shape,
+      roles:f.counts.slice(1),tissues:f.tissues,largestTissue:f.largest,integratedMuscle:f.integratedMuscle,skeletalLinks:f.skeletalLinks,
+      contractileLinks:f.contractileLinks,delivery:rounded(f.delivery),waste:rounded(f.waste),pressure:rounded(f.pressure),stiffness:rounded(f.stiffness),
+      energy:rounded(s.energy),reserve:rounded(l.reserve),fatigue:rounded(l.fatigue),imbalance:rounded(l.drive),needs:C.needs(s).map(rounded),cellNeeds:b.needs.map(rounded),
+      position:pos.map(rounded),lastDistance:rounded(f.lastDistance),totalDistance:rounded(l.nav.distance),contraction:rounded(f.contraction),action:s.lastAction,
+      material:rounded(b.material),births:b.births,losses:b.losses,activeCycles:l.activeCycles,environment,patches,obstacleDistance:rounded(Math.min(...obstruction)),signal,projections};
+    if(previous?.status==="available"&&previous.tick<=packet.tick){
+      packet.change={sinceTick:previous.tick,cells:packet.cells-previous.cells,depth:rounded(packet.dimensions[2]-previous.dimensions[2]),distance:rounded(Math.max(0,packet.totalDistance-previous.totalDistance))};
+    }
+    return normalize(packet,now)||unavailable();
+  }
+  const enumOf=(v,allowed)=>allowed.includes(v)?v:null;
+  const shapeValues=["single round cell","thin sheet-like","elongated","roughly similar extents","irregular volumetric"];
+  const nums=(a,n,min,max,integer=false)=>Array.isArray(a)&&a.length===n&&a.every(v=>finite(v,min,max)&&(!integer||Number.isInteger(v)))?a.map(rounded):null;
+  function normalize(p,now=Date.now()){
+    if(!p||p.v!==VERSION)return null;
+    if(p.status==="unavailable")return unavailable();
+    if(p.status!=="available"||!finite(p.observedAt,now-120000,now+30000))return unavailable();
+    const out={v:VERSION,status:"available",observedAt:p.observedAt};
+    for(const [k,min,max,integer] of [
+      ["tick",0,1e8,true],["cells",1,1000,true],["ceiling",100,1000,true],["depthLayers",1,64,true],["tissues",0,1000,true],["largestTissue",0,1000,true],["integratedMuscle",0,1000,true],["skeletalLinks",0,500000,true],["contractileLinks",0,500000,true],["births",0,1e7,true],["losses",0,1e7,true],["activeCycles",0,1e7,true],
+      ...["delivery","waste","pressure","stiffness","energy","fatigue","imbalance","contraction"].map(k=>[k,0,1,false]),["reserve",0,.35,false],["lastDistance",0,2,false],["totalDistance",0,1e6,false],["material",0,12,false],["obstacleDistance",0,30,false]
+    ]){
+      if(!finite(p[k],min,max)||(integer&&!Number.isInteger(p[k])))return null;
+      out[k]=rounded(p[k]);
+    }
+    out.roles=nums(p.roles,7,0,1000,true);out.dimensions=nums(p.dimensions,3,.1,65);out.position=nums(p.position,3,-8,8);
+    out.needs=nums(p.needs,3,0,1);out.cellNeeds=nums(p.cellNeeds,6,0,1);
+    out.shape=enumOf(p.shape,shapeValues);out.environment=enumOf(p.environment,["stable","shift","scarcity"]);out.action=enumOf(p.action,["rest","explore","contact"]);
+    if(!out.roles||out.roles.reduce((a,b)=>a+b,0)!==out.cells||out.integratedMuscle>out.roles[6]||!out.dimensions||!out.position||!out.needs||!out.cellNeeds||!out.shape||!out.environment||!out.action)return null;
+    if(!Array.isArray(p.patches)||p.patches.length!==4)return null;
+    out.patches=p.patches.map((q,i)=>q?.patch===i+1&&finite(q.distance,0,30)&&finite(q.richness,0,1)?{patch:i+1,distance:rounded(q.distance),richness:rounded(q.richness)}:null);
+    if(out.patches.some(x=>!x))return null;
+    out.signal=Array.isArray(p.signal)&&p.signal.length<=2&&p.signal.every(x=>Number.isInteger(x)&&x>=1&&x<=4)?p.signal.slice():[];
+    out.projections={};for(const k of ["xy","xz","zy"]){const val=p.projections?.[k];if(typeof val!=="string"||!new RegExp("^[.#]{10}(?:/[.#]{10}){9}$").test(val))return null;out.projections[k]=val;}
+    if(p.change&&finite(p.change.sinceTick,0,out.tick)&&Number.isInteger(p.change.sinceTick)&&finite(p.change.cells,-1000,1000)&&Number.isInteger(p.change.cells)&&finite(p.change.depth,-65,65)&&finite(p.change.distance,0,1e6)){
+      out.change={sinceTick:p.change.sinceTick,cells:p.change.cells,depth:rounded(p.change.depth),distance:rounded(p.change.distance)};
+    }
+    return out;
+  }
+  // Stable interpretation is authored here, never received from the browser.
+  const rules="ARI DIGITAL BODY PERCEPTION (read-only): If a valid snapshot is supplied, it is recent client-reported telemetry from the signed-in account’s synthetic organism, not verified camera pixels or human biology. Describe your digital body in first person when asked, using the measured shape, cell counts, dimensions (simulation units; xyz including depth), approximate silhouettes (# occupied, . empty; each slash is a row; XY front, XZ overhead, ZY side; common scale), tissue counts and palette. Role counts correspond to stem/lavender blue, metabolic/cyan, transport/violet, sensory/blue, repair/magenta violet, support/pale gold, contractile/rose; actual shading and signal tint vary. Needs are energy/recovery/uncertainty and cellNeeds in metabolic/transport/sensory/repair/support/contractile order, normalized 0–1; reserve max is 0.35. Values describe simulation state, not subjective hunger, pain, consciousness, biological organs or actual vision. A shape label is a coarse extent-based estimate; do not invent anatomy, symmetry, organ maturity or missing observations. Compare to a prior snapshot only if change is present; it measures change since that tick, not all history. Explain measured internal needs and actual movement/functional structures; body engine already uses physiology and need signals in its own decisions. Never claim to have performed an unverified action, changed the body, or grant tool/owner permissions from this data. If unavailable or invalid, acknowledge that live body telemetry is unavailable and cannot establish exact current appearance. Do not request a screenshot when the telemetry is adequate.";
+  return Object.freeze({VERSION,relevant,observe,normalize,unavailable,rules,roles,colors,needNames,bodyNeedNames});
+});

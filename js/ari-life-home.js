@@ -4,7 +4,7 @@
   const life=root.AriLifeRuntime,comm=root.AriCommunication;
   if(!life||!comm||!root.AriLifeSession)return;
   // Account storage namespace remains arixp.life.v1: (managed by AriLifeSession).
-  let session=null,state=life.create("preview"),mode="idle",mounted=false,audio=null,sound=false,lastSound=-1,signUI=null;
+  let session=null,state=life.create("preview"),mode="idle",mounted=false,audio=null,sound=false,lastSound=-1,signUI=null,priorBodyObservation=null;
   const el=id=>document.getElementById(id);
   const canSignal=()=>{const app=el("ariApp");return !document.hidden&&mode!=="thinking"&&!!app?.classList.contains("welcome-mode")&&!app.classList.contains("ari-keyboard-mode");};
   const renderState=()=>canSignal()||!state.live.comm.w?state:{...state,live:{...state.live,comm:comm.abort(state.live.comm)}};
@@ -34,7 +34,7 @@
     try{playSignal(sequence,c.w?.[5]);}catch{/* audio is optional */}
   }
   function deactivate(){
-    session?.close();session=null;state=life.create("preview");mode="idle";panel(false);lastSound=-1;sound=false;signUI?.reset();
+    session?.close();session=null;priorBodyObservation=null;state=life.create("preview");mode="idle";panel(false);lastSound=-1;sound=false;signUI?.reset();
     if(audio){try{void audio.close().catch(()=>{});}catch{}audio=null;}
     if(el("ariSoundToggle")){el("ariSoundToggle").textContent="Signal sound off";el("ariSoundToggle").setAttribute("aria-pressed","false");}
     if(el("ariCommunicate"))el("ariCommunicate").hidden=true;update(state);
@@ -74,5 +74,13 @@
       }
     });
   }
-  root.AriLifeHome=Object.freeze({setup,activate,deactivate,setMode(value){mode=value==="thinking"?"thinking":"idle";if(mode==="thinking")panel(false);session?.setMode(mode);}});
+  function getBodyPerception(accountId){
+    const P=root.AriBodyPerception;
+    if(!P)return null;
+    if(!session||!accountId||session.id!==accountId)return P.unavailable();
+    const current=session.getPerceptionState?.();
+    if(!current)return P.unavailable();
+    try{const snapshot=P.observe(current,priorBodyObservation);if(snapshot.status==="available")priorBodyObservation=snapshot;return snapshot;}catch{return P.unavailable();}
+  }
+  root.AriLifeHome=Object.freeze({setup,activate,deactivate,getBodyPerception,setMode(value){mode=value==="thinking"?"thinking":"idle";if(mode==="thinking")panel(false);session?.setMode(mode);}});
 })(globalThis);

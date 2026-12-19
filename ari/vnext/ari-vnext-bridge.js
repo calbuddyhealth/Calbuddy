@@ -4,7 +4,7 @@
 window.Ari = window.Ari || {};
 
 window.AriVNextBridge = {
-  version: "1.15.0",
+  version: "1.15.1",
   source: "ari-vnext-bridge",
   pendingStorageKey: "ari_vnext_pending_action",
   peerReflectionStorageKey: "ari_vnext_peer_reflection_last",
@@ -63,6 +63,10 @@ window.AriVNextBridge = {
 
     const history = Array.isArray(options?.history) ? options.history.slice(-16) : [];
     const context = await this.buildContext({ ...options, message: text, history });
+    // Use current signed-in account telemetry, never a user-authored override or full body snapshot.
+    if (window.AriBodyPerception?.relevant(text, history)) {
+      context.bodyPerception = window.AriLifeHome?.getBodyPerception(session?.user?.id) || window.AriBodyPerception.unavailable();
+    }
     const surface = options?.page || options?.surface || window.location.pathname || "unknown";
     const turnId = normalizeTurnId(options?.turnId || options?.requestId) || makeTurnId();
     const conversationId = normalizeTurnId(
@@ -693,3 +697,4 @@ function finiteOrNull(value) {
 }
 
 window.Ari.vNextBridge = window.AriVNextBridge;
+

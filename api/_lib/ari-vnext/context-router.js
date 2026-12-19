@@ -7,8 +7,9 @@ import { advancedConversationInstruction } from "./conversation-contract.js";
 import { contextBudgetChars, deriveReasoningDemand } from "./cost-router.js";
 import { developerResumeCheckpoint } from "./developer-checkpoint.js";
 import conversationMode from "../../../ari/vnext/ari-conversation-mode.js";
+import bodyPerception from "../../../js/ari-body-perception.js";
 
-export const CONTEXT_ROUTER_VERSION = "1.30.0";
+export const CONTEXT_ROUTER_VERSION = "1.30.1";
 
 const PATTERNS = {
   nutrition: /\b(calorie|calories|macro|macros|protein|carb|carbs|fat|meal|food|eat|ate|nutrition|breakfast|lunch|dinner|snack|diet|fuel|fueling|hungry|hunger)\b/i,
@@ -158,6 +159,9 @@ export function buildRelevantContext(turn = {}, route = {}) {
     user: pickObject(source?.user, ["displayName", "firstName", "age", "sex", "height", "activityLevel"])
   };
 
+  if (!route.creativeConversation && bodyPerception.relevant(turn.message, turn.history)) {
+    selected.bodyPerception = bodyPerception.normalize(source.bodyPerception) || bodyPerception.unavailable();
+  }
   // Persistent memory is protected conversational context. If retrieval or a
   // verified memory action supplied it, keep it model-facing regardless of
   // how much optional cognition/world-model context is also available.
@@ -305,6 +309,7 @@ function buildProtectedContext(context = {}) {
     ]);
   }
 
+  if (context.bodyPerception) output.bodyPerception = context.bodyPerception;
   if (context.user !== undefined) output.user = compactContextField("user", context.user);
   if (context.surface !== undefined) output.surface = context.surface;
   if (context.accountEntitlements !== undefined) {
@@ -335,6 +340,7 @@ function buildSupplementalContextText(context = {}, maxChars = 0) {
 
   const protectedKeys = new Set([
     "relevantMemory",
+    "bodyPerception",
     "memoryCapability",
     "user",
     "surface",
@@ -435,6 +441,7 @@ function summarizePromptState(value) {
 
 function cognitiveContextRules(context = {}) {
   const lines = [];
+  if (context.bodyPerception) lines.push(bodyPerception.rules);
   const conversationInstruction = advancedConversationInstruction(context?.intelligenceEntitlement);
 
   if (conversationInstruction) {
@@ -748,3 +755,4 @@ function nullableNumber(value) {
 function round1(value) {
   return Math.round(Number(value || 0) * 10) / 10;
 }
+
