@@ -1,6 +1,8 @@
 (() => {
   "use strict";
 
+  let ownerSessionId = null;
+
   function getNav() {
     return document.getElementById("ariAppHealthNav");
   }
@@ -63,7 +65,10 @@
 
       const isOwner = await window.CalBuddy.verifyOwnerSession?.();
       if (!isOwner) return;
+      const current = await window.CalBuddy.getCurrentSession?.();
+      if (!current?.user?.id || current.user.id !== session.user?.id) return;
 
+      ownerSessionId = session.user?.id || null;
       setOwnerOnlyVisibility(true);
 
       if (!nav) return;
@@ -78,6 +83,13 @@
       setOwnerOnlyVisibility(false);
     }
   }
+
+  window.calbuddySupabase?.auth?.onAuthStateChange?.((event, session) => {
+    if (event === "SIGNED_OUT" || (ownerSessionId && session?.user?.id !== ownerSessionId)) {
+      ownerSessionId = null;
+      setOwnerOnlyVisibility(false);
+    }
+  });
 
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", () => {

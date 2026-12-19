@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0a1328">
+<title>Artificial Life Laboratory · ARI XP</title>
+<link rel="stylesheet" href="assets/css/ari-life-lab.css?v=1.0.0">
+</head>
+<body>
+<main class="life-lab">
+  <header class="lab-header"><a href="home.html?menu=open" class="lab-back" aria-label="Return to ARI XP navigation">← Home</a><span class="lab-brand">ARI XP / OWNER</span></header>
+  <h1>Artificial Life Laboratory</h1>
+  <p id="lifeLabAccess" role="status" class="lab-access">Verifying owner access…</p>
+  <section id="lifeLabWorkspace" hidden>
+    <section class="lab-chamber lab-panel">
+      <div class="lab-section-head"><div><h2>Observation chamber</h2><p>Isolated specimen · synthetic sensory world</p></div><span id="lifeLabRunState" class="lab-state">Paused</span></div>
+      <canvas id="lifeLabCanvas" aria-label="Live experimental organism"></canvas>
+      <div class="lab-actions"><button id="lifeLabStart" type="button">Start</button><button id="lifeLabPause" type="button" disabled>Pause</button><button id="lifeLabStep" type="button">Single cycle</button><button id="lifeLabStimulus" type="button">Contact stimulus</button><button id="lifeLabReset" type="button" class="lab-secondary">Reset specimen</button></div>
+      <div class="lab-metrics" aria-label="Measured simulation state">
+        <div><span>Energy</span><strong id="lifeEnergy">—</strong><progress id="lifeEnergyBar" max="1" value="0"></progress></div>
+        <div><span>Homeostasis</span><strong id="lifeStability">—</strong><progress id="lifeStabilityBar" max="1" value="0"></progress></div>
+        <div><span>Curiosity</span><strong id="lifeCuriosity">—</strong><progress id="lifeCuriosityBar" max="1" value="0"></progress></div>
+        <div><span>Prediction error</span><strong id="lifeError">—</strong><progress id="lifeErrorBar" max="1" value="0"></progress></div>
+      </div>
+      <dl class="lab-details"><div><dt>Cycles</dt><dd id="lifeCycles">0</dd></div><div><dt>Growth</dt><dd id="lifeGrowth">—</dd></div><div><dt>Action</dt><dd id="lifeAction">—</dd></div><div><dt>Contact signals</dt><dd id="lifeContacts">0</dd></div></dl>
+    </section>
+    <section class="lab-panel">
+      <h2>Controlled experiments</h2><p>Each treatment receives identical initial seeds and 120 cycles per replicate. Measure outcomes, not self-reported consciousness.</p>
+      <div class="lab-inputs"><label>Environment<select id="lifeScenario"><option value="stable">Stable resource field</option><option value="shift">Changing resource field</option><option value="scarcity">Resource scarcity</option></select></label><label>Replicates<select id="lifeReplicates"><option value="5">5</option><option value="10">10</option></select></label><label>Experiment seed<input id="lifeSeed" value="ari-lab-001" maxlength="40"></label></div>
+      <div class="lab-actions"><button id="lifeRunBaseline" type="button">Run instinct vs adaptive</button><button id="lifeRunOpenAI" type="button" disabled>OpenAI strategy</button><button id="lifeRunToken" type="button" disabled>Token Pass strategy</button><button id="lifeRunBoth" type="button" disabled>Two-model strategy</button></div>
+      <p id="lifeProviderState" class="lab-note">Checking model access…</p>
+      <p class="lab-note">Model trials are manually triggered and may consume credits; they receive only a predefined synthetic scenario and choose one bounded strategy. No user conversations are sent. No background AI requests.</p>
+      <p id="lifeExperimentStatus" role="status"></p>
+      <div id="lifeResults" class="lab-results" aria-live="polite"></div>
+    </section>
+    <section class="lab-panel">
+      <div class="lab-section-head"><h2>Experiment history</h2><button id="lifeExport" type="button" class="lab-secondary" disabled>Export JSON</button></div>
+      <p>Saved on this owner device. No public account data is included.</p><ol id="lifeHistory" class="lab-history"></ol>
+    </section>
+  </section>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="supabase-config.js"></script>
+<script src="js/ari-life-engine.js?v=1.0.0"></script>
+<script src="js/ari-life-renderer.js?v=1.0.0"></script>
+<script src="js/ari-life-lab.js?v=1.0.0"></script>
+</body></html>

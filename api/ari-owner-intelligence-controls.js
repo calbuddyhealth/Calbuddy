@@ -1,3 +1,4 @@
+import { handleLifeLab } from "../server/ari-life-lab.js";
 import {
   sendOwnerAuthorizationError,
   setOwnerSecurityHeaders,
@@ -32,6 +33,8 @@ export default async function handler(req, res) {
 
   const authorization = await verifyOwnerRequest(req);
   if (!authorization?.authorized) return sendOwnerAuthorizationError(res, authorization);
+
+  if (req.query?.life_lab === "1") return handleLifeLab(req, res);
 
   const userId = authorization.user?.id;
   const commercial = await loadAriCommercialEntitlement({ userId });
