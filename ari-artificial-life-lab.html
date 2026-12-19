@@ -33,6 +33,16 @@
       <p class="lab-note">Temporarily suppress a cell type's actual physiological contribution without deleting cells. Compare its energy, delivery, forecast error or fatigue. Restores after 12 active cycles.</p>
       <div class="lab-actions"><button id="liveIsolateMetabolism" type="button" disabled>Metabolic</button><button id="liveIsolateTransport" type="button" disabled>Transport</button><button id="liveIsolateSensing" type="button" disabled>Sensory</button><button id="liveIsolateRepair" type="button" disabled>Repair</button><button id="liveRestoreFunction" type="button" class="lab-secondary" disabled>Restore function</button></div>
       <p id="liveIsolation" class="lab-note" role="status"></p>
+      <h3>Emergent communication</h3>
+      <p class="lab-note">Ari chooses a pattern or silence according to its internal needs and learns from actual responses. There are no preset signal meanings. Responses are optional and affect only this digital organism.</p>
+      <div class="lab-metrics"><div><span>Signal action</span><strong id="liveCommAction">—</strong></div><div><span>Completed signal windows</span><strong id="liveCommCount">—</strong></div><div><span>Helpful responses</span><strong id="liveCommHelpful">—</strong></div><div><span>Aborted windows</span><strong id="liveCommAborted">—</strong></div></div>
+      <div class="lab-actions"><button id="liveCommContact" type="button" disabled>Contact</button><button id="liveCommResources" type="button" disabled>Offer resources</button><button id="liveCommRecovery" type="button" disabled>Support recovery</button><button id="liveCommCue" type="button" disabled>Clarify field</button></div>
+      <p id="liveCommValues" class="lab-note"></p>
+      <div class="genesis-scroll" role="region" aria-label="Learned signal outcomes" tabindex="0"><table class="genesis-table"><thead><tr><th>Pattern</th><th>Completed</th><th>Responses</th><th>Helpful</th></tr></thead><tbody id="liveCommStats"></tbody></table></div>
+      <h4>Visibility experiment</h4><p class="lab-note">For 48 signal-eligible active cycles, chosen non-silent patterns are randomly visible or muted. Costs remain equal; muted trials do not train the policy. This measures response associations, not consciousness. Lab observers are not blinded.</p>
+      <div class="lab-actions"><button id="liveCommTrial" type="button" disabled>Start visibility trial</button><button id="liveCommStopTrial" type="button" class="lab-secondary" disabled>Stop trial</button></div>
+      <p id="liveCommControl" class="lab-note"></p>
+      <div class="genesis-scroll" role="region" aria-label="Recent communication outcomes" tabindex="0"><table class="genesis-table"><thead><tr><th>Tick</th><th>Pattern</th><th>Need</th><th>Output</th><th>Response</th><th>Need reduction</th><th>Net reward</th></tr></thead><tbody id="liveCommTrace"></tbody></table></div>
       <h3>Live interventions</h3>
       <div class="lab-actions"><button id="liveScarcity" type="button" disabled>Scarcity · 12 cycles</button><button id="liveShift" type="button" disabled>Shift resource field</button><button id="liveRestore" type="button" class="lab-secondary" disabled>Restore normal</button><button id="liveContact" type="button" class="lab-secondary" disabled>Contact</button></div>
       <p class="lab-note">A challenge ends after 12 active cycles (about 48 seconds in an open page). It carries into the homepage. No reset, paid model calls, or member data.</p>
@@ -98,10 +108,11 @@
 <script src="supabase-config.js"></script>
 <script src="js/ari-life-engine.js?v=1.0.0"></script>
 <script src="js/ari-morphogenesis.js?v=1.0.0"></script>
-<script src="js/ari-life-renderer.js?v=1.2.0"></script>
+<script src="js/ari-communication.js?v=1.0.0"></script>
+<script src="js/ari-life-renderer.js?v=1.3.0"></script>
 <script src="js/ari-genesis-lab.js?v=1.0.0"></script>
-<script src="js/ari-life-runtime.js?v=1.1.0"></script>
-<script src="js/ari-life-session.js?v=1.1.0"></script>
-<script src="js/ari-live-lab.js?v=1.1.0"></script>
+<script src="js/ari-life-runtime.js?v=1.2.0"></script>
+<script src="js/ari-life-session.js?v=1.2.0"></script>
+<script src="js/ari-live-lab.js?v=1.2.0"></script>
 <script src="js/ari-life-lab.js?v=1.2.0"></script>
 </body></html>

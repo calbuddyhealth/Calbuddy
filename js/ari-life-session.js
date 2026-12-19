@@ -3,7 +3,7 @@
 (function(root){
   "use strict";
   const life=root.AriLifeRuntime,TABLE="ari_life_organisms",PREFIX="arixp.life.v1:";
-  function open(id,onChange=()=>{}){
+  function open(id,onChange=()=>{},options={}){
     const key=PREFIX+id,marker=key+":unconfirmed",seed=root.AriLife.seedFor(id);
     let stopped=false,mode="idle",lastWrite=0,inFlight=false,pending=false,handle=null,syncStatus="Local state";
     const client=()=>root.calbuddySupabase;
@@ -50,7 +50,7 @@
           syncStatus="Cloud state reconciled";notify();return;
         }
         // Conditional update guards against a concurrent write from another device.
-        if(remote&&valid(remote)&&remote.updatedAt===snapshot.updatedAt&&remote.live?.v===life.VERSION&&remote.live?.body?.v===1){
+        if(remote&&valid(remote)&&remote.updatedAt===snapshot.updatedAt&&remote.live?.v===life.VERSION&&remote.live?.body?.v===1&&remote.live?.comm?.v===1){
           syncStatus="Cloud synced";notify();return;
         }
         let result;
@@ -70,12 +70,12 @@
       if(stopped||document.hidden)return;
       const imported=importSnapshot(rawLocal()),now=Date.now(),elapsed=now-state.live.lastCycleAt;
       if(elapsed<life.STEP_MS){if(imported)notify();return;}
-      state=elapsed>=life.STEP_MS*2?life.catchUp(state,now):life.step(state,{now,thinking:mode==="thinking"});
+      state=elapsed>=life.STEP_MS*2?life.catchUp(state,now):life.step(state,{now,thinking:mode==="thinking",signalAvailable:options.canSignal?.()!==false});
       save();void sync();
     }
     function onStorage(e){if(!stopped&&e.key===key&&importSnapshot(rawLocal()))notify();}
-    function onVisibility(){if(stopped)return;if(document.hidden)save();else{importSnapshot(rawLocal());state=life.catchUp(state);save();void sync();}}
-    function onHide(){if(!stopped)save();}
+    function onVisibility(){if(stopped)return;if(document.hidden){state=life.suspendCommunication(state,nextTime());save();}else{importSnapshot(rawLocal());state=life.catchUp(state);save();void sync();}}
+    function onHide(){if(!stopped){state=life.suspendCommunication(state,nextTime());save();}}
     root.addEventListener("storage",onStorage);root.addEventListener("pagehide",onHide);
     document.addEventListener("visibilitychange",onVisibility);
     // Same 4-second cadence as before. Only one step per wall-clock interval across same-device tabs.
@@ -88,10 +88,13 @@
         if(next==="thinking"&&mode!=="thinking"){importSnapshot(rawLocal());state=life.thinkingSignal(state,nextTime());save();}
         mode=next;
       },
+      suspendSignal(){if(stopped)return;importSnapshot(rawLocal());const next=life.suspendCommunication(state,nextTime());if(next!==state){state=next;save();}},
+      respond(kind){if(stopped)return;importSnapshot(rawLocal());state=life.respond(state,kind,nextTime());save();void sync();},
+      communicationTrial(on){if(stopped)return;importSnapshot(rawLocal());state=life.communicationTrial(state,on,nextTime());save();void sync(true);},
       challenge(kind){if(stopped)return;importSnapshot(rawLocal());state=life.challenge(state,kind,nextTime());save();void sync(true);},
       isolate(kind){if(stopped)return;importSnapshot(rawLocal());state=life.isolate(state,kind,nextTime());save();void sync(true);},
       sync:()=>sync(true),
-      close(){if(stopped)return;save();stopped=true;root.clearInterval(handle);root.removeEventListener("storage",onStorage);
+      close(){if(stopped)return;importSnapshot(rawLocal());state=life.suspendCommunication(state,nextTime());save();stopped=true;root.clearInterval(handle);root.removeEventListener("storage",onStorage);
         root.removeEventListener("pagehide",onHide);document.removeEventListener("visibilitychange",onVisibility);}
     });
   }

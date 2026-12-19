@@ -5,18 +5,27 @@
   const mix = (a,b,t) => a + (b-a)*t;
 
   // Every visible membrane and connection corresponds to a persisted lattice cell.
-  function drawMorphology(ctx,w,h,s,phase,activity,pulse){
+  function drawMorphology(ctx,w,h,s,phase,activity,pulse,signalTime=0){
     const m=root.AriMorphogenesis,b=s.live.body,g=m.decode(b);
     const occupied=g.map((x,i)=>i).filter(i=>g[i]), xs=occupied.map(i=>i%m.W),ys=occupied.map(i=>Math.floor(i/m.W));
     const x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);
     const scale=Math.min(Math.min(w,h)*.23,Math.min(w*.77/(x1-x0+1.8),h*.76/(y1-y0+1.8)));
+    const code=root.AriCommunication?.visible(s.live.comm)||0, colors=[0,188,268,43,217];
+    const cycle=signalTime%1.8;
+    const wave=code===1?.5+.5*Math.sin(signalTime*Math.PI*1.25):code===2?Math.max(Math.exp(-((cycle-.22)**2)/.028),Math.exp(-((cycle-.68)**2)/.028)):code===3?.5+.5*Math.sin(signalTime*Math.PI):code===4?.5+.5*Math.sin(signalTime*Math.PI*.9):0;
     const hues=[0,197,181,258,211,282], loc={};
+    const displacement=code===3?Math.sin(signalTime*2.4)*Math.min(w,h)*.035:0, expansion=code===4?1+wave*.075:1;
     for(const i of occupied){
       const x=(i%m.W-(x0+x1)/2)*scale, y=(Math.floor(i/m.W)-(y0+y1)/2)*scale;
       const p=root.AriLife.noise(s.seed,i,97)*tau;
-      loc[i]=[w/2+x+Math.sin(phase*1.1+p)*scale*.065,h/2+y+Math.cos(phase*.9+p)*scale*.065];
+      loc[i]=[w/2+x*expansion+displacement+Math.sin(phase*1.1+p)*scale*.065,h/2+y*expansion+Math.cos(phase*.9+p)*scale*.065];
     }
     ctx.save();ctx.lineCap="round";ctx.lineJoin="round";
+    if(code){
+      const rr=Math.min(w,h)*(.31+.045*wave), halo=ctx.createRadialGradient(w/2,h/2,rr*.15,w/2,h/2,rr*1.4);
+      halo.addColorStop(0,`hsla(${colors[code]},95%,63%,${.12+.15*wave})`);halo.addColorStop(1,`hsla(${colors[code]},95%,63%,0)`);
+      ctx.fillStyle=halo;ctx.fillRect(0,0,w,h);ctx.beginPath();ctx.arc(w/2,h/2,rr,0,tau);ctx.lineWidth=Math.max(1.4,Math.min(w,h)*.007);ctx.strokeStyle=`hsla(${colors[code]},88%,47%,${.38+.38*wave})`;ctx.stroke();
+    }
     // Genuine cell-to-cell junctions, never lines to empty sites.
     for(const i of occupied){const [x,y]=loc[i];for(const j of m.adj[i])if(j>i&&g[j]){
       const [xx,yy]=loc[j],hue=m.kind(g[i])===3||m.kind(g[j])===3?258:193;
@@ -26,8 +35,8 @@
       const f=(.5+.5*Math.sin(phase*2.5+i*.7+j*.13));ctx.beginPath();ctx.arc(mix(x,xx,f),mix(y,yy,f),Math.max(1,scale*.10),0,tau);ctx.fillStyle="rgba(171,248,255,.75)";ctx.fill();
     }}
     for(const i of occupied){
-      const [x,y]=loc[i],k=m.kind(g[i]),q=m.signal(g[i]),hue=hues[k],inhibited=b.remaining&&b.isolation===k;
-      const r=scale*(.43+.045*Math.sin(phase*2+i*.8)+.045*q+.025*pulse);
+      const [x,y]=loc[i],k=m.kind(g[i]),q=m.signal(g[i]),hue=code?mix(hues[k],colors[code],.20+.42*wave):hues[k],inhibited=b.remaining&&b.isolation===k;
+      const r=scale*(.43+.045*Math.sin(phase*2+i*.8)+.045*q+.025*pulse+wave*.055);
       const glow=ctx.createRadialGradient(x,y,r*.15,x,y,r*1.8);
       glow.addColorStop(0,`hsla(${hue},94%,62%,${inhibited?.09:.25+q*.12})`);glow.addColorStop(1,`hsla(${hue},82%,55%,0)`);
       ctx.fillStyle=glow;ctx.fillRect(x-r*1.8,y-r*1.8,r*3.6,r*3.6);
@@ -49,7 +58,7 @@
     const ctx = canvas.getContext("2d");
     if (!ctx) return () => {};
     const reduce = root.matchMedia("(prefers-reduced-motion: reduce)");
-    let disposed = false, frame = 0, last = 0, phase = 0, activity = 0, pulse = 0;
+    let disposed = false, frame = 0, last = 0, phase = 0, activity = 0, pulse = 0, signalTime=0, signalId=-1;
     const onPulse = () => { pulse = 1; };
     canvas.addEventListener("ari-life-pulse", onPulse);
     function render(now) {
@@ -60,6 +69,7 @@
       if (now - last < (reduce.matches ? 200 : 32)) return;
       const dt = Math.min(100, now - last || 32); last = now;
       const s = readState(), thinking = readMode() === "thinking", live=s.live;
+      const id=live?.comm?.w?.[5]??-1;if(id!==signalId){signalId=id;signalTime=0;}else if(!reduce.matches)signalTime+=dt/1000;
       const fatigue=live?.fatigue||0, morphology=live?.morphology??s.growth;
       activity = mix(activity, thinking ? 1 : 0, 0.08);
       pulse *= 0.94;
@@ -69,7 +79,7 @@
       const W = Math.max(1, Math.floor(w*dpr)), H = Math.max(1, Math.floor(h*dpr));
       if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
       ctx.setTransform(dpr,0,0,dpr,0,0); ctx.clearRect(0,0,w,h);
-      if(live?.body&&root.AriMorphogenesis){drawMorphology(ctx,w,h,s,phase,activity,pulse);return;}
+      if(live?.body&&root.AriMorphogenesis){drawMorphology(ctx,w,h,s,phase,activity,pulse,signalTime);return;}
       const r = Math.min(w,h) * (0.225 + morphology*0.045);
       const cx = w/2 + Math.cos(phase*0.45)*r*0.08, cy = h/2 + Math.sin(phase*0.62)*r*0.09;
       const violet = 245 + (s.seed % 32), cyan = 181 + (s.seed % 15);

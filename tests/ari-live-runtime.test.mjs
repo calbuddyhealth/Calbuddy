@@ -4,6 +4,7 @@ import fs from "node:fs";
 import vm from "node:vm";
 import "../js/ari-life-engine.js";
 import "../js/ari-morphogenesis.js";
+import "../js/ari-communication.js";
 import "../js/ari-life-runtime.js";
 const life=globalThis.AriLifeRuntime,base=globalThis.AriLife;
 const read=p=>fs.readFileSync(new URL("../"+p,import.meta.url),"utf8");
@@ -72,7 +73,7 @@ test("same-device session handoff preserves the real organism, learning and chat
   const store=new Map(),timers=new Map(),listeners=new Map();let now=1000,idx=0;
   class Clock extends Date{static now(){return now;}}
   const context=vm.createContext({Date:Clock,localStorage:{getItem:k=>store.get(k)||null,setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)},document:{hidden:false,addEventListener(){},removeEventListener(){}},setInterval:fn=>{timers.set(++idx,fn);return idx;},clearInterval:i=>timers.delete(i),addEventListener:(k,fn)=>listeners.set(k,fn),removeEventListener:k=>listeners.delete(k)});
-  for(const p of ["js/ari-life-engine.js","js/ari-morphogenesis.js","js/ari-life-runtime.js","js/ari-life-session.js"])vm.runInContext(read(p),context);
+  for(const p of ["js/ari-life-engine.js","js/ari-morphogenesis.js","js/ari-communication.js","js/ari-life-runtime.js","js/ari-life-session.js"])vm.runInContext(read(p),context);
   const go=()=>{now+=4000;for(const f of timers.values())f();};
   const home=context.AriLifeSession.open("owner");home.touch();home.setMode("thinking");go();go();
   const before=home.getState();assert.equal(before.contacts,1);assert.equal(before.live.thinkingSignals,1);assert.equal(before.live.thinkingCycles,2);
@@ -108,7 +109,7 @@ test("fresh device restores older cloud lifetime rather than replacing it with a
         update(v){kind="write";snapshot=v.state;return query;}};return query;
   }};
   const context=vm.createContext({Date:Clock,calbuddySupabase:client,localStorage:{getItem:k=>store.get(k)||null,setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)},document:{hidden:false,addEventListener(){},removeEventListener(){}},setInterval:fn=>{timers.set(++idx,fn);return idx;},clearInterval:i=>timers.delete(i),addEventListener(){},removeEventListener(){}});
-  for(const p of ["js/ari-life-engine.js","js/ari-morphogenesis.js","js/ari-life-runtime.js","js/ari-life-session.js"])vm.runInContext(read(p),context);
+  for(const p of ["js/ari-life-engine.js","js/ari-morphogenesis.js","js/ari-communication.js","js/ari-life-runtime.js","js/ari-life-session.js"])vm.runInContext(read(p),context);
   const session=context.AriLifeSession.open("owner");await new Promise(setImmediate);
   assert.equal(session.getState().contacts,1);assert.ok(session.getState().tick>=3);assert.equal(session.getState().live.updates,3);
   assert.equal(writes,0);await session.sync();assert.equal(writes,1);

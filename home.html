@@ -11,7 +11,7 @@
 <link rel="stylesheet" href="assets/css/base.css?v=16" />
 <link rel="stylesheet" href="assets/css/animations.css?v=16" />
 <link rel="stylesheet" href="assets/css/home.css?v=2.8.0" />
-<link rel="stylesheet" href="assets/css/ari-life.css?v=1.0.0" />
+<link rel="stylesheet" href="assets/css/ari-life.css?v=1.1.0" />
 <link rel="stylesheet" href="assets/css/home-thread-ux.css?v=1.1.0" />
 <link rel="stylesheet" href="assets/css/support-ari.css?v=2.0.0" />
 <link rel="stylesheet" href="assets/css/home-menu-polish.css?v=2.1.0" />
@@ -50,7 +50,16 @@
 <a href="account.html" class="ari-nav-link nav-account"><span class="ari-nav-copy"><span class="ari-nav-title">ACCOUNT SETTINGS</span><span class="ari-nav-description">PROFILE, PRIVACY AND SECURITY</span></span><span class="ari-nav-dot" aria-hidden="true"></span></a>
 </div></nav>
 <div id="menuOverlay" class="menu-overlay" onclick="toggleMenu()" aria-hidden="true"></div>
-<section class="ari-welcome" id="ariWelcome"><div class="ari-hero-stage"><div class="ari-hero-halo" aria-hidden="true"></div><button id="ariHero" class="ari-life-home-hero" type="button" aria-label="Interact with Ari"><canvas id="ariHeroCanvas" aria-hidden="true"></canvas><span class="ari-life-caption" id="ariLifeCaption" aria-hidden="true">ARI</span></button></div><p id="ariWelcomeQuestion" class="ari-welcome-question" aria-live="polite" hidden>What are you working on?</p></section>
+<section class="ari-welcome" id="ariWelcome"><div class="ari-hero-stage"><div class="ari-hero-halo" aria-hidden="true"></div><button id="ariHero" class="ari-life-home-hero" type="button" aria-label="Interact with Ari"><canvas id="ariHeroCanvas" aria-hidden="true"></canvas><span class="ari-life-caption" id="ariLifeCaption" aria-hidden="true">ARI</span></button><div class="ari-communicate" id="ariCommunicate" hidden>
+  <button type="button" class="ari-communicate-toggle" id="ariInteractToggle" aria-expanded="false" aria-controls="ariInteractPanel">Interact with Ari</button>
+  <div class="ari-interact-panel" id="ariInteractPanel" hidden>
+    <div class="ari-interact-head"><strong>Interact with Ari</strong><button type="button" id="ariInteractClose" aria-label="Close interaction panel">×</button></div>
+    <p id="ariSignalStatus" role="status">Ari is quiet.</p>
+    <div class="ari-interact-actions"><button type="button" data-ari-life-response="1">Contact</button><button type="button" data-ari-life-response="2">Offer resources</button><button type="button" data-ari-life-response="3">Support recovery</button><button type="button" data-ari-life-response="4">Clarify resource field</button></div>
+    <button type="button" class="ari-sound-toggle" id="ariSoundToggle" aria-pressed="false">Signal sound off</button>
+    <p class="ari-interact-note">Optional interactions with the digital organism. Signals have no assigned meanings.</p>
+  </div>
+</div></div><p id="ariWelcomeQuestion" class="ari-welcome-question" aria-live="polite" hidden>What are you working on?</p></section>
 <section class="ari-conversation-shell" id="ariConversationShell" aria-live="polite"><div id="ariThinkingBackdrop" class="ari-thinking-backdrop" aria-hidden="true"><canvas id="ariThinkingSequence" class="ari-life-conversation-canvas"></canvas></div><div id="ariThinkingStatus" class="ari-thinking-status" role="status" aria-live="polite" aria-hidden="true"><span class="ari-thinking-status-name">ARI</span><span class="ari-thinking-status-copy">THINKING</span><span class="ari-thinking-particles" aria-hidden="true"><span></span><span></span><span></span></span></div><div id="ariMessages" class="ari-thread"></div><p id="ariPresenceHint" class="ari-presence-hint" aria-hidden="true">TAP TO RETURN</p><div id="pendingActionBar" class="pending-action-bar"><p id="pendingActionText">Confirm this action?</p><div class="pending-action-buttons"><button type="button" onclick="confirmAriAction()">YES</button><button type="button" onclick="cancelAriAction()">CANCEL</button></div></div></section>
 <div class="ari-bottom-input"><div class="ari-input-shell"><div class="ari-composer-meta"><label class="ari-input-label" for="ariInput">ASK ARI</label><button id="ariDailyQuotaPill" class="ari-quota-pill" type="button" hidden aria-label="Ari questions remaining"></button></div><div id="ariDailyQuotaDetail" class="ari-quota-detail" role="status" aria-live="polite" hidden></div><div class="ari-input-row"><textarea id="ariInput" rows="1" maxlength="4000" placeholder="What are you working on?" aria-label="Ask Ari" oninput="autoResizeAriInput()" onkeydown="handleAriEnter(event)"></textarea><button id="ariSendBtn" class="ari-send-btn" type="button" onclick="sendAriMessage()" aria-label="Send message to Ari">SEND</button></div></div></div>
 </main>
@@ -65,10 +74,11 @@
 <script src="js/ai-processing-consent.js?v=1.1.1"></script>
 <script src="js/ari-life-engine.js?v=1.0.0"></script>
 <script src="js/ari-morphogenesis.js?v=1.0.0"></script>
-<script src="js/ari-life-renderer.js?v=1.2.0"></script>
-<script src="js/ari-life-runtime.js?v=1.1.0"></script>
-<script src="js/ari-life-session.js?v=1.1.0"></script>
-<script src="js/ari-life-home.js?v=2.0.0"></script>
+<script src="js/ari-communication.js?v=1.0.0"></script>
+<script src="js/ari-life-renderer.js?v=1.3.0"></script>
+<script src="js/ari-life-runtime.js?v=1.2.0"></script>
+<script src="js/ari-life-session.js?v=1.2.0"></script>
+<script src="js/ari-life-home.js?v=2.1.0"></script>
 <script src="js/home.js?v=3.5.0"></script>
 <script src="js/home-resilience.js?v=1.6.6"></script>
 <script src="js/ari-latency-hotfix.js?v=1.1.0"></script>

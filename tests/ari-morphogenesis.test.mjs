@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import "../js/ari-life-engine.js";
 import "../js/ari-morphogenesis.js";
+import "../js/ari-communication.js";
 import "../js/ari-life-runtime.js";
 const m=globalThis.AriMorphogenesis,l=globalThis.AriLifeRuntime;
 const tick=(s,n,thinking=false)=>{for(let i=0;i<n;i++)s=l.step(s,{thinking});return s;};
