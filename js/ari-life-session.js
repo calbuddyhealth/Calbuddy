@@ -50,7 +50,7 @@
           syncStatus="Cloud state reconciled";notify();return;
         }
         // Conditional update guards against a concurrent write from another device.
-        if(remote&&valid(remote)&&remote.updatedAt===snapshot.updatedAt&&remote.live?.v===life.VERSION){
+        if(remote&&valid(remote)&&remote.updatedAt===snapshot.updatedAt&&remote.live?.v===life.VERSION&&remote.live?.body?.v===1){
           syncStatus="Cloud synced";notify();return;
         }
         let result;
@@ -89,6 +89,7 @@
         mode=next;
       },
       challenge(kind){if(stopped)return;importSnapshot(rawLocal());state=life.challenge(state,kind,nextTime());save();void sync(true);},
+      isolate(kind){if(stopped)return;importSnapshot(rawLocal());state=life.isolate(state,kind,nextTime());save();void sync(true);},
       sync:()=>sync(true),
       close(){if(stopped)return;save();stopped=true;root.clearInterval(handle);root.removeEventListener("storage",onStorage);
         root.removeEventListener("pagehide",onHide);document.removeEventListener("visibilitychange",onVisibility);}

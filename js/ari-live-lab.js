@@ -3,7 +3,7 @@
   "use strict";
   const el=id=>document.getElementById(id),pct=x=>Number.isFinite(x)?Math.round(x*100)+"%":"—";
   let session=null,state=null,dispose=null;
-  const interventions=["liveScarcity","liveShift","liveRestore","liveContact","liveExport","liveSync"];
+  const interventions=["liveScarcity","liveShift","liveRestore","liveContact","liveExport","liveSync","liveIsolateMetabolism","liveIsolateTransport","liveIsolateSensing","liveIsolateRepair","liveRestoreFunction"];
   function update(s,status){
     state=s;const l=s.live;
     el("liveStatus").textContent=status+" · "+(l.remaining?l.challenge+" · "+l.remaining+" active cycles remaining":"Normal environment");
@@ -12,6 +12,12 @@
     el("liveAction").textContent=s.lastAction==="explore"?"Foraging sector "+(s.direction+1):s.lastAction==="rest"?"Resting":"Contact";
     el("liveFlow").textContent="Ambient +"+l.lastAmbient.toFixed(3)+" · Harvest +"+l.lastHarvest.toFixed(3)+" · Cost −"+l.lastCost.toFixed(3)+" energy units";
     el("liveGenome").textContent="Body traits: efficiency "+pct(l.traits[0])+" · recovery "+pct(l.traits[1])+" · sensitivity "+pct(l.traits[2])+" · "+l.adaptation.phase+" "+l.adaptation.count+"/24 normal idle cycles";
+    const b=l.body,m=window.AriMorphogenesis,f=m.inspect(b);
+    el("liveMorphology").textContent=pct(f.delivery);el("liveCells").textContent=f.n;el("liveTissues").textContent=f.tissues+" · largest "+f.largest;el("liveMatter").textContent=b.material.toFixed(2);el("liveBirths").textContent=b.births+" / "+b.losses;el("liveSpecialized").textContent=b.specialized;el("liveGrowthCost").textContent=b.lastEnergy.toFixed(3);
+    el("liveCellTypes").textContent=f.counts.slice(1).map((n,i)=>m.names[i+1]+" "+n).join(" · ");
+    el("liveNeeds").textContent="Unmet needs: "+b.needs.map((v,i)=>m.names[i+2]+" "+pct(v)).join(" · ");
+    el("liveFunctions").textContent="Active function: "+[f.metabolism,f.transport,f.sensing,f.repair].map((v,i)=>m.names[i+2]+" "+pct(v)).join(" · ");
+    el("liveIsolation").textContent=b.remaining?m.names[b.isolation]+" function suppressed · "+b.remaining+" cycles left":"All cell functions enabled.";
     const trace=el("liveObservations");trace.replaceChildren();
     for(const [tick,energy,reserve,fatigue,action,env,cognition] of [...l.observations].reverse()){
       const row=document.createElement("tr");
@@ -30,6 +36,8 @@
     dispose=window.AriLifeRenderer.mount(el("liveCanvas"),()=>state,()=>state?.live.lastChoice===4?"idle":"thinking");
     for(const id of interventions)el(id).disabled=false;
   }
+  ["liveIsolateMetabolism","liveIsolateTransport","liveIsolateSensing","liveIsolateRepair"].forEach((id,i)=>el(id).addEventListener("click",()=>{if(session&&window.confirm("Temporarily suppress this function in your own Ari for 12 active cycles? Its cells remain intact."))session.isolate(i+2);}));
+  el("liveRestoreFunction").addEventListener("click",()=>session?.isolate(0));
   el("liveScarcity").addEventListener("click",()=>{if(session&&window.confirm("Apply scarcity to your own living Ari for 12 active cycles (about 48 seconds on an open page)? The normal environment returns automatically."))session.challenge("scarcity");});
   el("liveShift").addEventListener("click",()=>{if(session&&window.confirm("Change your own Ari's resource locations for 12 active cycles?"))session.challenge("shift");});
   el("liveRestore").addEventListener("click",()=>session?.challenge("stable"));

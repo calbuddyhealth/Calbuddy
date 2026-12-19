@@ -4,6 +4,46 @@
   const tau = Math.PI * 2;
   const mix = (a,b,t) => a + (b-a)*t;
 
+  // Every visible membrane and connection corresponds to a persisted lattice cell.
+  function drawMorphology(ctx,w,h,s,phase,activity,pulse){
+    const m=root.AriMorphogenesis,b=s.live.body,g=m.decode(b);
+    const occupied=g.map((x,i)=>i).filter(i=>g[i]), xs=occupied.map(i=>i%m.W),ys=occupied.map(i=>Math.floor(i/m.W));
+    const x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);
+    const scale=Math.min(Math.min(w,h)*.23,Math.min(w*.77/(x1-x0+1.8),h*.76/(y1-y0+1.8)));
+    const hues=[0,197,181,258,211,282], loc={};
+    for(const i of occupied){
+      const x=(i%m.W-(x0+x1)/2)*scale, y=(Math.floor(i/m.W)-(y0+y1)/2)*scale;
+      const p=root.AriLife.noise(s.seed,i,97)*tau;
+      loc[i]=[w/2+x+Math.sin(phase*1.1+p)*scale*.065,h/2+y+Math.cos(phase*.9+p)*scale*.065];
+    }
+    ctx.save();ctx.lineCap="round";ctx.lineJoin="round";
+    // Genuine cell-to-cell junctions, never lines to empty sites.
+    for(const i of occupied){const [x,y]=loc[i];for(const j of m.adj[i])if(j>i&&g[j]){
+      const [xx,yy]=loc[j],hue=m.kind(g[i])===3||m.kind(g[j])===3?258:193;
+      ctx.beginPath();ctx.moveTo(x,y);ctx.quadraticCurveTo((x+xx)/2+scale*.055*Math.sin(phase+i),(y+yy)/2,xx,yy);
+      ctx.lineWidth=scale*.75;ctx.strokeStyle=`hsla(${hue},82%,57%,.14)`;ctx.stroke();
+      ctx.lineWidth=Math.max(1,scale*.19);ctx.strokeStyle=`hsla(${hue},83%,48%,.62)`;ctx.stroke();
+      const f=(.5+.5*Math.sin(phase*2.5+i*.7+j*.13));ctx.beginPath();ctx.arc(mix(x,xx,f),mix(y,yy,f),Math.max(1,scale*.10),0,tau);ctx.fillStyle="rgba(171,248,255,.75)";ctx.fill();
+    }}
+    for(const i of occupied){
+      const [x,y]=loc[i],k=m.kind(g[i]),q=m.signal(g[i]),hue=hues[k],inhibited=b.remaining&&b.isolation===k;
+      const r=scale*(.43+.045*Math.sin(phase*2+i*.8)+.045*q+.025*pulse);
+      const glow=ctx.createRadialGradient(x,y,r*.15,x,y,r*1.8);
+      glow.addColorStop(0,`hsla(${hue},94%,62%,${inhibited?.09:.25+q*.12})`);glow.addColorStop(1,`hsla(${hue},82%,55%,0)`);
+      ctx.fillStyle=glow;ctx.fillRect(x-r*1.8,y-r*1.8,r*3.6,r*3.6);
+      const membrane=ctx.createRadialGradient(x-r*.25,y-r*.25,r*.04,x,y,r*1.15);
+      membrane.addColorStop(0,`hsla(${hue},96%,${inhibited?68:91}%,.98)`);
+      membrane.addColorStop(.30,`hsla(${hue},88%,67%,.84)`);
+      membrane.addColorStop(.77,`hsla(${hue+17},68%,40%,${inhibited?.40:.83})`);membrane.addColorStop(1,`hsla(${hue},74%,55%,.25)`);
+      ctx.beginPath();for(let j=0;j<=28;j++){const a=j/28*tau,rr=r*(1+.067*Math.sin(a*3+phase+i*.9)+.035*Math.cos(a*5+i));const xx=x+Math.cos(a)*rr,yy=y+Math.sin(a)*rr;if(j===0)ctx.moveTo(xx,yy);else ctx.lineTo(xx,yy);}ctx.closePath();
+      ctx.fillStyle=membrane;ctx.fill();ctx.lineWidth=Math.max(.7,scale*.045);ctx.strokeStyle=`hsla(${hue},94%,72%,.88)`;ctx.stroke();
+      ctx.beginPath();ctx.arc(x-r*.12,y-r*.12,Math.max(1.1,r*.22),0,tau);ctx.fillStyle=`rgba(231,253,255,${inhibited?.20:.55+.32*q+.1*activity})`;ctx.fill();
+      // Small stems have a nucleus; mature sensory cells flash with activity.
+      if(k===4&&!inhibited){ctx.beginPath();ctx.arc(x,y,r*.67,0,tau);ctx.lineWidth=Math.max(.5,r*.075);ctx.strokeStyle=`rgba(207,231,255,${.22+.36*activity})`;ctx.stroke();}
+    }
+    ctx.restore();
+  }
+
   function mount(canvas, readState, readMode = () => "idle") {
     if (!canvas) return () => {};
     const ctx = canvas.getContext("2d");
@@ -29,6 +69,7 @@
       const W = Math.max(1, Math.floor(w*dpr)), H = Math.max(1, Math.floor(h*dpr));
       if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
       ctx.setTransform(dpr,0,0,dpr,0,0); ctx.clearRect(0,0,w,h);
+      if(live?.body&&root.AriMorphogenesis){drawMorphology(ctx,w,h,s,phase,activity,pulse);return;}
       const r = Math.min(w,h) * (0.225 + morphology*0.045);
       const cx = w/2 + Math.cos(phase*0.45)*r*0.08, cy = h/2 + Math.sin(phase*0.62)*r*0.09;
       const violet = 245 + (s.seed % 32), cyan = 181 + (s.seed % 15);
@@ -108,5 +149,5 @@
     frame=root.requestAnimationFrame(render);
     return () => { disposed=true; root.cancelAnimationFrame(frame);canvas.removeEventListener("ari-life-pulse",onPulse); };
   }
-  root.AriLifeRenderer = Object.freeze({ mount });
+  root.AriLifeRenderer = Object.freeze({ mount, drawMorphology });
 })(globalThis);
