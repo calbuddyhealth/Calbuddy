@@ -323,11 +323,15 @@
     const action=cues.indexOf(Math.max(...cues)),p=physiology(clean,action,field(clean,t,env,action),env,false,t);
     const measure=state=>body.inspect(body.develop(state,{...p},cues,env,false,t,action).body);
     const baseline=measure(clean),metrics=[[6,"Support · link strain","supportStrain"],[6,"Support · deformation","movement"],[7,"Contractile · displacement","lastDistance"],[7,"Contractile · energy work","work"],[3,"Transport · carrier flux","flux"],[4,"Sensory · excitation","excitation"],[4,"Sensory · muscles with all pathways","integratedMuscle"],[4,"Sensory · motor work","work"],[6,"Support · muscles with all pathways","integratedMuscle"],[3,"Transport · muscles with all pathways","integratedMuscle"],[5,"Repair · waste clearance","clearance"]];
-    const isolated=new Map();return metrics.map(([role,label,key])=>{
+    const isolated=new Map();const rows=metrics.map(([role,label,key])=>{
       if(!body.inspect(clean.live.body).counts[role])return {label,available:false};
       if(!isolated.has(role))isolated.set(role,measure(isolate(clean,role,s.updatedAt)));
       return {label,available:true,enabled:baseline[key],suppressed:isolated.get(role)[key]};
     });
+    // Same initial cells, resources, action and noise; only geometry adaptation differs.
+    const roundOnly=body.inspect(body.develop(clean,{...p},cues,env,false,t,action,1,false).body,false);
+    for(const [label,key] of [["Membrane · pressure","pressure"],["Membrane · resource delivery","delivery"],["Membrane · waste","waste"]])rows.push({label,available:true,enabled:baseline[key],suppressed:roundOnly[key]});
+    return rows;
   }
   root.AriLifeRuntime=Object.freeze({conversationEvidence,recordConversation,cognitiveSummary,cognitiveDemand,setCapacity,organProbe,field,selectGait,region,receiveSign,revealSign,respond,communicationTrial,suspendCommunication,isolate,VERSION,STEP_MS,RESERVE_MAX,create,hydrate,step,catchUp,touch,thinkingSignal,challenge,drive,senses,physiology});
 })(globalThis);

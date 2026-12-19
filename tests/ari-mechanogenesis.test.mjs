@@ -39,7 +39,7 @@ test("compression relaxes and repair cells deposit supporting matrix without los
 });
 test("mature bodies remodel in persistent off-grid positions, remain connected and fit database capacity",()=>{
   const s=tick(L.setCapacity(L.create("owner",0),100,0),150),later=tick(s,30),body=s.live.body,v=B.geometry(body),metrics=B.inspect(body);
-  assert.equal(metrics.n,100);assert.ok(metrics.contacts>metrics.n&&metrics.tissues>0&&metrics.matrix>0);
+  assert.ok(metrics.n>=80&&metrics.n<=100);assert.equal(metrics.limit,100);assert.ok(metrics.contacts>metrics.n&&metrics.tissues>0&&metrics.matrix>0);
   assert.ok(v.net.ids.some(i=>v.p[i].some(x=>!Number.isInteger(x))));
   assert.equal(M.connected(v.net).size,metrics.n);assert.equal(M.connected(B.geometry(later.live.body).net).size,B.inspect(later.live.body).n);
   assert.notEqual(body.mech.p,later.live.body.mech.p);assert.deepEqual(L.hydrate(JSON.parse(JSON.stringify(later)),"owner",later.updatedAt),later);

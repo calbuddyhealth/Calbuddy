@@ -28,6 +28,7 @@
     const b=l.body,m=window.AriMorphogenesis,f=m.inspect(b);
     el("labOverviewCells").textContent=f.n+"/"+f.limit;el("labOverviewAction").textContent=el("liveAction").textContent;
     el("liveMorphology").textContent=pct(f.delivery);el("liveCells").textContent=f.n;el("liveTissues").textContent=f.tissues+" · largest "+f.largest;el("liveMatter").textContent=b.material.toFixed(2);el("liveBirths").textContent=b.births+" / "+b.losses;el("liveSpecialized").textContent=b.specialized;el("liveGrowthCost").textContent=b.lastEnergy.toFixed(3);
+    if(el("liveMembrane"))el("liveMembrane").textContent=f.membrane.deformedCells+" / "+f.n+" deformable cells · Mean aspect "+f.membrane.meanAspect.toFixed(2)+" · Strain "+pct(f.membrane.meanStrain)+" · Est. local packing gain "+pct(f.membrane.meanPackingGain)+".";
     el("liveContacts").textContent=f.contacts;el("livePressure").textContent=pct(f.pressure);el("liveMatrix").textContent=pct(f.matrix);el("liveMovement").textContent=f.movement.toFixed(3)+" cell units";
     for(const [id,value] of [["liveSupportLinks",f.skeletalLinks],["liveStiffness",pct(f.stiffness)],["liveMuscleLinks",f.contractileLinks],["liveMotorLinks",f.motorLinks],["liveAttachments",f.attachments],["liveConduits",f.conduits],["liveDistance",f.distance.toFixed(3)],["liveContraction",pct(f.contraction)],["liveWork",f.work.toFixed(4)],["liveNutrients",pct(f.nutrients)],["liveFlux",f.flux.toFixed(3)],["liveWaste",pct(f.waste)],["liveClearance",f.clearance.toFixed(3)],["liveLoad",pct(f.load)],["liveExcitation",pct(f.excitation)]])el(id).textContent=value;
     el("liveMotorReach").textContent=pct(f.motorReach);el("liveSupportReach").textContent=pct(f.supportReach);el("liveTransportReach").textContent=pct(f.transportReach);
@@ -91,7 +92,7 @@
   el("liveOrganProbe").addEventListener("click",()=>{
     if(!session||!state)return;const at=state.tick,rows=window.AriLifeRuntime.organProbe(state),target=el("liveOrganProbeRows");target.replaceChildren();
     for(const {label,available,enabled,suppressed} of rows){const row=document.createElement("tr");for(const value of [label,available?enabled.toFixed(4):"Not developed",available?suppressed.toFixed(4):"—"]){const cell=document.createElement("td");cell.textContent=value;row.append(cell);}target.append(row);}
-    probeHistory=[{at:Date.now(),tick:at,modelRevision:7,rows},...probeHistory].slice(0,20);try{localStorage.setItem("arixp.owner.life.probes.v1:"+session.id,JSON.stringify(probeHistory));}catch{};
+    probeHistory=[{at:Date.now(),tick:at,modelRevision:8,rows},...probeHistory].slice(0,20);try{localStorage.setItem("arixp.owner.life.probes.v1:"+session.id,JSON.stringify(probeHistory));}catch{};
     el("liveProbeStatus").textContent="Matched one-cycle comparison from tick "+at+". A difference is model evidence, not independent validation or proof of an organ.";
   });
   el("liveRestoreFunction").addEventListener("click",()=>session?.isolate(0));

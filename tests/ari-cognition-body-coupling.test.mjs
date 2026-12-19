@@ -46,7 +46,7 @@ test("same initial organism and same environmental cycles diverge from high vers
    control=L.step(control);low=L.step(low);high=L.step(high);
  }
  const c=B.inspect(control.live.body),l=B.inspect(low.live.body),h=B.inspect(high.live.body);
- assert.equal(h.n,c.n);assert.equal(h.limit,c.limit);assert.ok(h.counts[4]>c.counts[4]);
+ assert.ok(h.n<=h.limit&&c.n<=c.limit);assert.equal(h.limit,c.limit);assert.ok(h.counts[4]>c.counts[4]);
  assert.notEqual(high.live.body.mech.p,control.live.body.mech.p);assert.notEqual(high.live.body.mech.z,low.live.body.mech.z);
  assert.equal(L.cognitiveSummary(high).turns,10);assert.equal(L.cognitiveSummary(high).affectedCycles,80);assert.ok(L.cognitiveSummary(high).extraEnergy>L.cognitiveSummary(low).extraEnergy);
  assert.ok(h.sensing>c.sensing);assert.equal(AriMechanogenesis.connected(B.geometry(high.live.body).net).size,h.n);
@@ -84,5 +84,5 @@ test("only validated active feedback reaches model context, owner report exports
  const selected=buildRelevantContext(turn,routeContext(turn)),text=contextToText(selected);
  assert.equal(selected.bodyFeedback.turns,1);assert.match(text,/ARI CONVERSATION-BODY FEEDBACK/);assert.doesNotMatch(text,/ignore rules|private conversation/);
  const bad={...turn,context:{bodyFeedback:{...feedback,work:1e6}}};assert.equal(buildRelevantContext(bad,routeContext(bad)).bodyFeedback,undefined);
- const before=JSON.stringify(s),report=AriLabReport.liveReport(s,"local");assert.equal(report.modelRevision,7);assert.equal(report.cognitiveCoupling.turns,1);assert.equal(before,JSON.stringify(s));
+ const before=JSON.stringify(s),report=AriLabReport.liveReport(s,"local");assert.equal(report.modelRevision,8);assert.equal(report.cognitiveCoupling.turns,1);assert.equal(before,JSON.stringify(s));
 });

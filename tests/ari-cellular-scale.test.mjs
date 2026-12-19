@@ -20,7 +20,7 @@ function fixture(n){
   const state=L.create("scale",0);return {...state,energy:.95,live:{...state.live,body:B.hydrate(body),reserve:.35}};
 }
 test("spatial hash exactly reproduces all-pairs contact adjacency, exposure and pressure",()=>{
- const s=fixture(251),v=B.geometry(s.live.body),{g,p,net}=v;let count=0;
+ const s=fixture(251),v=B.geometry(s.live.body,false),{g,p,net}=v;let count=0;
  for(const i of net.ids){const expected=net.ids.filter(j=>i!==j&&M.dist(p[i],p[j])<=M.CONTACT);assert.deepEqual(net.adj[i],expected);
    const pressure=Math.min(1,expected.reduce((a,j)=>a+Math.max(0,M.radius(g[i])+M.radius(g[j])-M.dist(p[i],p[j])),0));assert.ok(Math.abs(pressure-net.pressure[i])<1e-10);count+=expected.length;}
  assert.equal(net.contacts,count/2);assert.ok(net.checks<net.ids.length*(net.ids.length-1)/2);

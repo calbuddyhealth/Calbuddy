@@ -71,7 +71,7 @@
       membrane.addColorStop(0,`hsla(${hue},${k===6?25:91}%,${k===6?91:inhibited?67:79}%,.94)`);
       membrane.addColorStop(.38,`hsla(${hue},${k===6?26:84}%,${k===6?81:66}%,.88)`);
       membrane.addColorStop(.86,`hsla(${hue+9},${k===6?24:73}%,${k===6?60:51}%,${inhibited?.40:.91})`);membrane.addColorStop(1,`hsla(${hue},${k===6?30:83}%,62%,.75)`);}else membrane=`hsla(${hue},${k===6?25:74}%,${k===6?78:58+q*12}%,${inhibited?.45:.88})`;
-      ctx.beginPath();for(let j=0;j<=segments;j++){const a=j/segments*tau;let rr=r*(1+.035*Math.sin(a*3+phase+i*.9));for(const other of net.adj[i]){const dx=loc[other][0]-x,dy=loc[other][1]-y,d=Math.hypot(dx,dy),cos=(dx*Math.cos(a)+dy*Math.sin(a))/Math.max(1e-6,d);if(cos>.15)rr=Math.min(rr,(d*.51+scale*.021)/cos);}const xx=x+Math.cos(a)*rr,yy=y+Math.sin(a)*rr;if(j===0)ctx.moveTo(xx,yy);else ctx.lineTo(xx,yy);}ctx.closePath();
+      ctx.beginPath();for(let j=0;j<=segments;j++){const a=j/segments*tau;let rr=scale*mechanics.radius(g[i])*mechanics.radial(net.shapes[i],Math.cos(a),Math.sin(a),0);const xx=x+Math.cos(a)*rr,yy=y+Math.sin(a)*rr;if(j===0)ctx.moveTo(xx,yy);else ctx.lineTo(xx,yy);}ctx.closePath();
       ctx.fillStyle=membrane;ctx.fill();ctx.lineWidth=Math.max(.7,scale*.035);ctx.strokeStyle=`hsla(${hue},94%,72%,.88)`;ctx.stroke();
       if(detailed){ctx.beginPath();ctx.arc(x-r*.12,y-r*.12,Math.max(1.1,r*.18),0,tau);ctx.fillStyle=`rgba(231,253,255,${inhibited?.20:.55+.32*q+.1*activity})`;ctx.fill();}
       // Small stems have a nucleus; mature sensory cells flash with activity.

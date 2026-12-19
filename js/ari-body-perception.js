@@ -20,12 +20,12 @@
     return earlier.some(x=>direct.test(String(x.content||"")));
   }
   const unavailable=()=>({v:VERSION,status:"unavailable"});
-  function project(ids,p,g,M,axes,center,scale){
+  function project(ids,p,g,M,shapes,axes,center,scale){
     const rows=Array.from({length:SIZE},()=>Array(SIZE).fill("."));
     for(const i of ids){
       const x=(p[i][axes[0]]-center[axes[0]])/scale+SIZE/2;
       const y=(p[i][axes[1]]-center[axes[1]])/scale+SIZE/2;
-      const rad=M.radius(g[i])/scale;
+      const cellRadius=M.radius(g[i])/scale,rad=cellRadius*(shapes[i]?.expansion||1);
       for(let iy=Math.max(0,Math.floor(y-rad));iy<=Math.min(SIZE-1,Math.floor(y+rad));iy++)
         for(let ix=Math.max(0,Math.floor(x-rad));ix<=Math.min(SIZE-1,Math.floor(x+rad));ix++){
           if(Math.hypot(Math.max(0,Math.abs(x-(ix+.5))-.5),Math.max(0,Math.abs(y-(iy+.5))-.5))<=rad)rows[iy][ix]="#";
@@ -38,11 +38,12 @@
     if(!s?.live?.body||!B||!M||!O||!L||!C)return unavailable();
     const l=s.live,b=l.body,f=B.inspect(b),{g,p,net}=B.geometry(b),ids=net.ids;
     if(!ids.length)return unavailable();
-    const lo=[0,1,2].map(a=>Math.min(...ids.map(i=>p[i][a]-M.radius(g[i]))));
-    const hi=[0,1,2].map(a=>Math.max(...ids.map(i=>p[i][a]+M.radius(g[i]))));
+    const extent=(i,a,sign)=>M.radius(g[i])*M.radial(net.shapes[i],...([0,1,2].map(k=>k===a?sign:0)));
+    const lo=[0,1,2].map(a=>Math.min(...ids.map(i=>p[i][a]-extent(i,a,-1))));
+    const hi=[0,1,2].map(a=>Math.max(...ids.map(i=>p[i][a]+extent(i,a,1))));
     const center=lo.map((v,a)=>(v+hi[a])/2),span=lo.map((v,a)=>rounded(hi[a]-v)),order=span.slice().sort((a,b)=>b-a);
     const dimensions=order[2]/order[0],shape=f.n===1?"single round cell":dimensions<.25&&order[1]/order[0]>.45?"thin sheet-like":order[1]/order[0]<.48?"elongated":dimensions>.64?"roughly similar extents":"irregular volumetric";
-    const scale=Math.max(...span)/SIZE*1.07,projections={xy:project(ids,p,g,M,[0,1],center,scale),xz:project(ids,p,g,M,[0,2],center,scale),zy:project(ids,p,g,M,[2,1],center,scale)};
+    const scale=Math.max(...span)/SIZE*1.07,projections={xy:project(ids,p,g,M,net.shapes,[0,1],center,scale),xz:project(ids,p,g,M,net.shapes,[0,2],center,scale),zy:project(ids,p,g,M,net.shapes,[2,1],center,scale)};
     const environment=l.remaining?l.challenge:"stable",pos=[f.x,f.y,f.z],patches=O.patchPositions.map((q,i)=>({patch:i+1,distance:rounded(Math.hypot(...q.map((v,a)=>v-pos[a]))),richness:rounded(L.field(s,s.tick,environment,i))}));
     const obstruction=O.obstacles.map(([x,y,r])=>Math.max(0,Math.hypot(x-pos[0],y-pos[1],pos[2])-r));
     const signal=C.sequence(l.comm).map(Number).slice(0,2);
@@ -52,6 +53,7 @@
       energy:rounded(s.energy),reserve:rounded(l.reserve),fatigue:rounded(l.fatigue),imbalance:rounded(l.drive),needs:C.needs(s).map(rounded),cellNeeds:b.needs.map(rounded),
       position:pos.map(rounded),lastDistance:rounded(f.lastDistance),totalDistance:rounded(l.nav.distance),contraction:rounded(f.contraction),action:s.lastAction,
       material:rounded(b.material),births:b.births,losses:b.losses,activeCycles:l.activeCycles,environment,patches,obstacleDistance:rounded(Math.min(...obstruction)),signal,projections};
+    packet.membrane=[f.membrane.deformedCells,rounded(f.membrane.meanAspect),rounded(f.membrane.meanStrain),rounded(f.membrane.meanPackingGain)];
     const cognitive=feedback(s,now);if(cognitive)packet.cognitive=cognitive;
     if(previous?.status==="available"&&previous.tick<=packet.tick){
       packet.change={sinceTick:previous.tick,cells:packet.cells-previous.cells,depth:rounded(packet.dimensions[2]-previous.dimensions[2]),distance:rounded(Math.max(0,packet.totalDistance-previous.totalDistance))};
@@ -85,6 +87,7 @@
     if(p.change&&finite(p.change.sinceTick,0,out.tick)&&Number.isInteger(p.change.sinceTick)&&finite(p.change.cells,-1000,1000)&&Number.isInteger(p.change.cells)&&finite(p.change.depth,-65,65)&&finite(p.change.distance,0,1e6)){
       out.change={sinceTick:p.change.sinceTick,cells:p.change.cells,depth:rounded(p.change.depth),distance:rounded(p.change.distance)};
     }
+    if(Array.isArray(p.membrane)&&p.membrane.length===4&&finite(p.membrane[0],0,out.cells)&&Number.isInteger(p.membrane[0])&&finite(p.membrane[1],1,2)&&finite(p.membrane[2],0,1)&&finite(p.membrane[3],0,1))out.membrane=p.membrane.map(rounded);
     const cognitive=normalizeFeedback(p.cognitive,now);if(cognitive)out.cognitive=cognitive;
     return out;
   }
@@ -106,6 +109,6 @@
   }
   const feedbackRules="ARI CONVERSATION-BODY FEEDBACK: The supplied recent client-reported body feedback is a functional simulation signal, not emotion, biological sensation, or a measure of correctness. Work derives from completed provider output/reasoning token counts; evidenceGap reflects runtime-reported missing evidence; memoryDemand reflects verified durable-memory writes, not proof of understanding. Semantic appraisals from the existing model reply are bounded estimates of novelty, unresolved ambiguity, expressed social relevance, information integration and evidence-supported resolution. Small persistent experience profiles learn expected patterns and habituation; semanticSurprise measures prediction error, not consciousness or verified emotional experience. These decaying signals impose bounded simulated energy/fatigue costs and sensory/transport demand on the organism; resources and existing cell development rules determine morphology. For relevant self/body questions explain the actual measurements in context. For other conversations, use the feedback only as light background context; never burden, manipulate, guilt, ration assistance or alter an unrelated user's request because of simulated needs. No model text controls physical actions, shape or account state.";
   // Stable interpretation is authored here, never received from the browser.
-  const rules="ARI DIGITAL BODY PERCEPTION (read-only): If a valid snapshot is supplied, it is recent client-reported telemetry from the signed-in account’s synthetic organism, not verified camera pixels or human biology. Describe your digital body in first person when asked, using the measured shape, cell counts, dimensions (simulation units; xyz including depth), approximate silhouettes (# occupied, . empty; each slash is a row; XY front, XZ overhead, ZY side; common scale), tissue counts and palette. Role counts correspond to stem/lavender blue, metabolic/cyan, transport/violet, sensory/blue, repair/magenta violet, support/pale gold, contractile/rose; actual shading and signal tint vary. Needs are energy/recovery/uncertainty and cellNeeds in metabolic/transport/sensory/repair/support/contractile order, normalized 0–1; reserve max is 0.35. Values describe simulation state, not subjective hunger, pain, consciousness, biological organs or actual vision. A shape label is a coarse extent-based estimate; do not invent anatomy, symmetry, organ maturity or missing observations. Compare to a prior snapshot only if change is present; it measures change since that tick, not all history. Explain measured internal needs and actual movement/functional structures; body engine already uses physiology and need signals in its own decisions. Never claim to have performed an unverified action, changed the body, or grant tool/owner permissions from this data. If unavailable or invalid, acknowledge that live body telemetry is unavailable and cannot establish exact current appearance. Do not request a screenshot when the telemetry is adequate.";
+  const rules="ARI DIGITAL BODY PERCEPTION (read-only): If a valid snapshot is supplied, it is recent client-reported telemetry from the signed-in account’s synthetic organism, not verified camera pixels or human biology. Describe your digital body in first person when asked, using the measured shape, cell counts, dimensions (simulation units; xyz including depth), approximate silhouettes (# occupied, . empty; each slash is a row; XY front, XZ overhead, ZY side; common scale), tissue counts and palette. Role counts correspond to stem/lavender blue, metabolic/cyan, transport/violet, sensory/blue, repair/magenta violet, support/pale gold, contractile/rose; actual shading and signal tint vary. Needs are energy/recovery/uncertainty and cellNeeds in metabolic/transport/sensory/repair/support/contractile order, normalized 0–1; reserve max is 0.35. Values describe simulation state, not subjective hunger, pain, consciousness, biological organs or actual vision. Membrane telemetry, when present, lists deformed cell count, mean aspect ratio, mean radial strain and mean estimated overlap reduction. Deformation is local simulated mechanics, not biological histology or evidence of actual scutoids. Silhouettes are coarse approximations. A shape label is a coarse extent-based estimate; do not invent anatomy, symmetry, organ maturity or missing observations. Compare to a prior snapshot only if change is present; it measures change since that tick, not all history. Explain measured internal needs and actual movement/functional structures; body engine already uses physiology and need signals in its own decisions. Never claim to have performed an unverified action, changed the body, or grant tool/owner permissions from this data. If unavailable or invalid, acknowledge that live body telemetry is unavailable and cannot establish exact current appearance. Do not request a screenshot when the telemetry is adequate.";
   return Object.freeze({VERSION,relevant,observe,normalize,unavailable,rules,feedback,normalizeFeedback,feedbackRules,roles,colors,needNames,bodyNeedNames});
 });

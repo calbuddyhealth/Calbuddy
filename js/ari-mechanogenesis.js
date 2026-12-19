@@ -42,28 +42,87 @@
   }
   // Uniform spherical directions approximate exposed membrane surface rather than exposed perimeter.
   const angles=Array.from({length:18},(_,i)=>{const dz=1-2*(i+.5)/18,a=i*Math.PI*(3-Math.sqrt(5)),r=Math.sqrt(1-dz*dz);return [r*Math.cos(a),r*Math.sin(a),dz];});
-  function graph(g,p,full=true){
-    const list=ids(g),adj=[],pressure=[],exposure=[],index=spatial(list,p);let contacts=0;
+  // A relaxed cell is round. Contacts define local clipping planes, not a prescribed
+  // anatomy. Test different compliance levels for packing benefit, exposed exchange
+  // surface and deformation cost; no new per-cell database state is needed.
+  function radial(shape,dx,dy,dz){
+    if(!shape)return 1;
+    let r=shape.expansion;
+    for(const [x,y,z,plane] of shape.planes){
+      const dot=dx*x+dy*y+dz*z;
+      if(dot>.01)r=Math.min(r,shape.expansion*(1-shape.compliance)+shape.compliance*plane/dot);
+    }
+    return clamp(r,.68,1.28);
+  }
+  function membrane(g,p,adj,i,open,openMask,adaptive){
+    if(!adaptive||!adj[i].length)return {expansion:1,compliance:0,planes:[],strain:0,aspect:1,gain:0,surface:open};
+    const r=radius(g[i]),planes=[];
+    for(const j of adj[i]){
+      const dx=p[j][0]-p[i][0],dy=p[j][1]-p[i][1],dz=z(p[j])-z(p[i]),d=Math.hypot(dx,dy,dz);
+      if(d<.001)continue;
+      const plane=d/(r+radius(g[j]));
+      if(plane<1.13)planes.push([dx/d,dy/d,dz/d,clamp(plane,.66,1.13)]);
+    }
+    const sphere={expansion:1,compliance:0,planes:[],strain:0,aspect:1,gain:0,surface:open};
+    if(!planes.length)return sphere;
+    const active=(g[i]&7)/7,baseline=planes.reduce((a,v)=>a+Math.max(0,1-v[3]),0)/planes.length;
+    let best=sphere,score=0;
+    for(const compliance of [.5,1]){
+      const candidate={expansion:1,compliance,planes};
+      // Approximate volume compensation with spherical radial quadrature, bounded
+      // so heavily enclosed cells cannot invent unlimited material or size.
+      const volume=angles.reduce((a,v)=>a+radial(candidate,...v)**3,0)/angles.length;
+      candidate.expansion=clamp(1/Math.cbrt(volume),1,1.22);
+      const samples=angles.map(v=>radial(candidate,...v)),strain=samples.reduce((a,v)=>a+Math.abs(v-1),0)/angles.length;
+      const residual=planes.reduce((a,v)=>a+Math.max(0,radial(candidate,v[0],v[1],v[2])-v[3]),0)/planes.length;
+      const surface=clamp(angles.reduce((a,v,k)=>a+(openMask[k]?samples[k]**2:0),0)/angles.length);
+      const gain=Math.max(0,baseline-residual);
+      // Exchange benefit matters where cells have an exposed surface and local supply.
+      // Geometric adaptation must pay a strain penalty; unsupported shapes remain round.
+      const value=gain*.85+(surface-open)*(.09+.12*active)-strain*.16;
+      if(value>score+.001){score=value;best={...candidate,strain,aspect:Math.max(...samples)/Math.min(...samples),gain,surface};}
+    }
+    return best;
+  }
+  function openDirections(neighbors,p,i,[cx,cy,cz]){
+    return !neighbors.some(j=>{const dx=p[j][0]-p[i][0],dy=p[j][1]-p[i][1],dz=z(p[j])-z(p[i]);return dx*cx+dy*cy+dz*cz>.75*Math.hypot(dx,dy,dz);});
+  }
+  function graph(g,p,full=true,adaptive=true){
+    const list=ids(g),adj=[],pressure=[],exposure=[],shapes=[],index=spatial(list,p);let contacts=0;
     for(const i of list){adj[i]=[];pressure[i]=0;}
     for(const i of list)for(const j of index.query(p[i],CONTACT,i)){
       const d=dist(p[i],p[j]);adj[i].push(j);adj[j].push(i);contacts++;
       const overlap=full?Math.max(0,radius(g[i])+radius(g[j])-d):0;pressure[i]+=overlap;pressure[j]+=overlap;
     }
     const checks=index.checks;
-    if(full)for(const i of list){
-      const neighbors=adj[i].map(j=>{const dx=p[j][0]-p[i][0],dy=p[j][1]-p[i][1],dz=z(p[j])-z(p[i]),n=Math.hypot(dx,dy,dz);return [dx,dy,dz,.75*n];});
-      let free=0;for(const [cx,cy,cz] of angles)if(!neighbors.some(([dx,dy,dz,threshold])=>dx*cx+dy*cy+dz*cz>threshold))free++;
-      exposure[i]=free/angles.length;pressure[i]=clamp(pressure[i]);
+    if(full){
+      for(const i of list){
+        const openMask=angles.map(direction=>openDirections(adj[i],p,i,direction));
+        const exposed=openMask.filter(Boolean).length/angles.length;shapes[i]=membrane(g,p,adj,i,exposed,openMask,adaptive);
+        exposure[i]=shapes[i].surface;
+      }
+      if(adaptive){
+        // Pressure is residual directional overlap plus a bounded fraction of load
+        // borne by the deformed membrane. Connectivity remains center-based.
+        pressure.fill(0);
+        for(const i of list)for(const j of adj[i])if(j>i){
+          const dx=p[j][0]-p[i][0],dy=p[j][1]-p[i][1],dz=z(p[j])-z(p[i]),d=Math.hypot(dx,dy,dz);
+          const base=radius(g[i])+radius(g[j]);let target=base;
+          if(d>.001)target=radius(g[i])*radial(shapes[i],dx/d,dy/d,dz/d)+radius(g[j])*radial(shapes[j],-dx/d,-dy/d,-dz/d);
+          const overlap=.35*Math.max(0,base-d)+.65*Math.max(0,target-d);pressure[i]+=overlap;pressure[j]+=overlap;
+        }
+      }
+      for(const i of list)pressure[i]=clamp(pressure[i]);
     }
-    return {ids:list,adj,pressure,exposure,contacts,index,checks};
+    return {ids:list,adj,pressure,exposure,shapes,contacts,index,checks};
   }
   function connected(net,founder=C){
     const found=new Set(net.adj[founder]?[founder]:[]),queue=[...found];
     for(let k=0;k<queue.length;k++)for(const j of net.adj[queue[k]])if(!found.has(j)){found.add(j);queue.push(j);}
     return found;
   }
-  function relax(g,p,e,noise,cues,energy,isolateRepair,org=null){
-    const list=ids(g);p=p.map(a=>[a[0],a[1],z(a)]);const original=p.map(a=>a.slice()),initial=graph(g,p);
+  function relax(g,p,e,noise,cues,energy,isolateRepair,org=null,adaptive=true){
+    const list=ids(g);p=p.map(a=>[a[0],a[1],z(a)]);const original=p.map(a=>a.slice()),initial=graph(g,p,true,adaptive);
     // Local matrix production/decay. Matrix increases adhesion and limits motion.
     const matrix=e.slice();
     for(const i of list){const near=initial.adj[i],repair=(kind(g[i])===5?1:0)+near.filter(j=>kind(g[j])===5).length*.32;
@@ -78,7 +137,10 @@
       for(const i of list)for(const j of index.query(p[i],1.65,i)){
         const dx=p[j][0]-p[i][0],dy=p[j][1]-p[i][1],dz=z(p[j])-z(p[i]),d=Math.hypot(dx,dy,dz);
         if(d>1.65)continue;
-        const target=radius(g[i])+radius(g[j])-.025;
+        const base=radius(g[i])+radius(g[j])-.025;
+        const directional=d>.001?radius(g[i])*radial(initial.shapes[i],dx/d,dy/d,dz/d)+radius(g[j])*radial(initial.shapes[j],-dx/d,-dy/d,-dz/d)-.025:base;
+        // Elastic center-spacing response, bounded against collapse or artificial inflation.
+        const target=clamp(.6*base+.4*directional,.88*base,1.10*base);
         const same=kind(g[i])===kind(g[j]),scaffold=(matrix[i]+matrix[j])/2;
         const rigid=org?.isolateSupport?0:Math.max(org?.stiff?.[i]||0,org?.stiff?.[j]||0);
         const muscle=Math.max(org?.active?.[i]||0,org?.active?.[j]||0);
@@ -122,5 +184,5 @@
     if(list.every(i=>Math.abs(p[i][0]-sx)<=30&&Math.abs(p[i][1]-sy)<=30&&z(p[i])-sz>=-8&&z(p[i])-sz<=7.75))for(const i of list)p[i]=[p[i][0]-sx,p[i][1]-sy,z(p[i])-sz];
     return {p,e:matrix,movement,drift};
   }
-  root.AriMechanogenesis=Object.freeze({CONTACT,spatial,ids,read,pack,graph,connected,relax,dist,radius,quant,quantZ});
+  root.AriMechanogenesis=Object.freeze({CONTACT,spatial,ids,read,pack,graph,connected,relax,dist,radius,radial,quant,quantZ});
 })(globalThis);

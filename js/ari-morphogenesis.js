@@ -24,11 +24,11 @@
       needs:Array.from({length:6},(_,i)=>num(b.needs?.[i],1)),lastMatter:num(b.lastMatter,2),lastGrowth:int(b.lastGrowth,1),lastEnergy:num(b.lastEnergy,.015),isolation:remaining?isolation:0,remaining};
   }
   // Capabilities arise solely from cell type, placement and delivery; loss changes actual runtime.
-  const cache=new WeakMap(),geometries=new WeakMap();
-  function geometry(b){if(geometries.has(b))return geometries.get(b);const g=decode(b),raw=M.read(g,b.mech),view={...raw,g,organ:O.read(g,b.org),net:M.graph(g,raw.p)};geometries.set(b,view);return view;}
-  function inspect(b){
-    if(cache.has(b))return cache.get(b);
-    const {g,p,e,organ,net,movement}=geometry(b),counts=Array(8).fill(0),strength=Array(8).fill(0);let total=0,poor=0,tissues=0,largest=0;
+  const cache=new WeakMap(),geometries=new WeakMap(),roundCache=new WeakMap(),roundGeometries=new WeakMap();
+  function geometry(b,adaptive=true){const memo=adaptive?geometries:roundGeometries;if(memo.has(b))return memo.get(b);const g=decode(b),raw=M.read(g,b.mech),view={...raw,g,organ:O.read(g,b.org),net:M.graph(g,raw.p,true,adaptive)};memo.set(b,view);return view;}
+  function inspect(b,adaptive=true){
+    const memo=adaptive?cache:roundCache;if(memo.has(b))return memo.get(b);
+    const {g,p,e,organ,net,movement}=geometry(b,adaptive),counts=Array(8).fill(0),strength=Array(8).fill(0);let total=0,poor=0,tissues=0,largest=0;
     const seen=new Set();
     for(let i=0;i<g.length;i++)if(g[i]){
       const k=kind(g[i]),q=signal(g[i]),neighbors=net.adj[i],exposed=net.exposure[i];
@@ -46,25 +46,27 @@
     const n=counts.slice(1).reduce((a,x)=>a+x,0);
     const f=[0,0,...[2,3,4,5].map(k=>b.remaining&&b.isolation===k?0:clamp(strength[k]/((k===3?6:8)*Math.max(1,n/100))))];
     const depths=net.ids.map(i=>p[i][2]||0),depthSpan=r(Math.max(...depths)-Math.min(...depths));
-    const metrics={n,dimension:3,depthSpan,depthLayers:new Set(depths).size,limit:b.limit||MAX,checks:net.checks,counts,delivery:r(total/n),poor:r(poor/n),tissues,largest,contacts:net.contacts,pressure:r(net.ids.reduce((a,i)=>a+net.pressure[i],0)/n),matrix:r(net.ids.reduce((a,i)=>a+e[i],0)/n),movement,...O.inspect(g,net,organ,b.remaining?b.isolation:0,p),metabolism:f[2],transport:f[3],sensing:f[4],repair:f[5]};cache.set(b,metrics);return metrics;
+    const shapes=net.ids.map(i=>net.shapes[i]);
+    const membrane={deformedCells:shapes.filter(x=>x.compliance>0).length,meanStrain:r(shapes.reduce((a,x)=>a+x.strain,0)/n),meanAspect:r(shapes.reduce((a,x)=>a+x.aspect,0)/n),meanPackingGain:r(shapes.reduce((a,x)=>a+x.gain,0)/n),meanExchange:r(shapes.reduce((a,x)=>a+x.surface,0)/n)};
+    const metrics={n,dimension:3,membrane,depthSpan,depthLayers:new Set(depths).size,limit:b.limit||MAX,checks:net.checks,counts,delivery:r(total/n),poor:r(poor/n),tissues,largest,contacts:net.contacts,pressure:r(net.ids.reduce((a,i)=>a+net.pressure[i],0)/n),matrix:r(net.ids.reduce((a,i)=>a+e[i],0)/n),movement,...O.inspect(g,net,organ,b.remaining?b.isolation:0,p),metabolism:f[2],transport:f[3],sensing:f[4],repair:f[5]};memo.set(b,metrics);return metrics;
   }
   const capabilities=inspect;
-  function develop(s,p,cues,env,thinking,t,action=4,gait=1){
-    const b=s.live.body,g=decode(b),stats=inspect(b),noise=(i,j)=>root.AriLife.noise(s.seed,t+i,j);
+  function develop(s,p,cues,env,thinking,t,action=4,gait=1,adaptive=true){
+    const b=s.live.body,g=decode(b),stats=inspect(b,adaptive),noise=(i,j)=>root.AriLife.noise(s.seed,t+i,j);
     // Matter enters only through resource acquisition. It is distinct from energy.
     const matter=r(clamp(p.ambient*23+p.harvest*12,0,2));
     let material=Math.min(12,b.material+matter),births=b.births,losses=b.losses,specialized=b.specialized;
     let n=stats.n,spent=0,grew=0;
-    const view=geometry(b),raw={p:view.p.map(a=>a.slice()),e:view.e},organ=view.organ,initialNet=view.net,isolation=b.remaining?b.isolation:0;
+    const view=geometry(b,adaptive),raw={p:view.p.map(a=>a.slice()),e:view.e},organ=view.organ,initialNet=view.net,isolation=b.remaining?b.isolation:0;
     const prepared=O.prepare(g,raw.p,initialNet,organ,p.energy,action,t,cues,isolation,gait);
     // Mineral deposition requires acquired matter. Do not create support material from nothing.
     if(material<prepared.mineralCost*100){prepared.stiff=organ.stiff.slice();prepared.mineralCost=0;}
     material-=prepared.mineralCost*100;
-    const motion=M.relax(g,raw.p,raw.e,noise,cues,p.energy,isolation===5,{...prepared,isolateSupport:isolation===6}),pos=motion.p,matrix=motion.e,net=M.graph(g,pos);
+    const motion=M.relax(g,raw.p,raw.e,noise,cues,p.energy,isolation===5,{...prepared,isolateSupport:isolation===6},adaptive),pos=motion.p,matrix=motion.e,net=M.graph(g,pos,true,adaptive);
     const locomotion=O.locomote(g,raw.p,initialNet,organ,prepared,motion,action,isolation),movement=locomotion.movement;
     const flow=O.flow(g,net,organ,p.energy,p,cues,env,isolation);
     const local={stiff:prepared.stiff,exc:prepared.exc,nut:flow.nut,waste:flow.waste,h:[...movement.slice(0,4),prepared.work,flow.flux,flow.clearance,flow.intake,prepared.contraction,r(net.ids.reduce((a,i)=>a+prepared.load[i],0)/n),movement[4]]};
-    spent+=.001*motion.movement+prepared.work+prepared.mineralCost+.003*movement[3];
+    spent+=.001*motion.movement+.002*clamp((p.energy-.18)/.5)*net.ids.reduce((a,i)=>a+net.shapes[i].strain,0)/n+prepared.work+prepared.mineralCost+.003*movement[3];
     const cog=p.cognitive||{work:0,gap:0,memory:0};
     const needs=[
       clamp(.23+Math.max(0,.81-p.energy)*1.4+Math.max(0,.20-p.reserve)*.9-stats.metabolism*.24+.18*(1-stats.metabolism)),

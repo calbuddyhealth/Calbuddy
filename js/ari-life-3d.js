@@ -11,6 +11,36 @@
     const m=Math.min(w,h),d=m*2.8,f=clamp(d/(d-depth*c.zoom),.55,1.85)*c.zoom;
     return {x:w/2+xx*f,y:h/2+yy*f,z:clamp(-depth*c.zoom/(m*1.85),-.95,.95),scale:f};
   }
+  // Icosahedral surface sampling: actual contact-constrained radial geometry,
+  // sampled at 20 or 80 triangles per deformed cell. No independent visual shape.
+  const norm=v=>{const size=Math.hypot(...v);return v.map(x=>x/size);};
+  const ico=(()=>{const f=(1+Math.sqrt(5))/2,vertices=[[-1,f,0],[1,f,0],[-1,-f,0],[1,-f,0],[0,-1,f],[0,1,f],[0,-1,-f],[0,1,-f],[f,0,-1],[f,0,1],[-f,0,-1],[-f,0,1]].map(norm);
+    const faces=[[0,11,5],[0,5,1],[0,1,7],[0,7,10],[0,10,11],[1,5,9],[5,11,4],[11,10,2],[10,7,6],[7,1,8],[3,9,4],[3,4,2],[3,2,6],[3,6,8],[3,8,9],[4,9,5],[2,4,11],[6,2,10],[8,6,7],[9,8,1]];
+    const fine=vertices.slice(),lookup=new Map(),refined=[];
+    const middle=(a,b)=>{const key=Math.min(a,b)+":"+Math.max(a,b);if(!lookup.has(key)){lookup.set(key,fine.length);fine.push(norm(vertices[a].map((v,k)=>v+vertices[b][k])));}return lookup.get(key);};
+    for(const [a,b,c] of faces){const ab=middle(a,b),bc=middle(b,c),ca=middle(c,a);refined.push([a,ab,ca],[b,bc,ab],[c,ca,bc],[ab,bc,ca]);}
+    return [{vertices,faces},{vertices:fine,faces:refined}];
+  })();
+  const meshCache=new WeakMap();
+  function meshGeometry(body,net,g,M){
+    if(meshCache.has(body))return meshCache.get(body);
+    const template=ico[net.ids.length<=250?1:0],meshes=new Map();
+    for(const i of net.ids){const shape=net.shapes[i];if(!shape?.compliance)continue;
+      const rr=M.radius(g[i]);meshes.set(i,{vertices:template.vertices.map(v=>{const r=rr*M.radial(shape,...v);return v.map(x=>x*r);}),normals:template.vertices,faces:template.faces});}
+    meshCache.set(body,meshes);return meshes;
+  }
+  function light(normal,c,color){
+    const [x,y,z]=normal,cy=Math.cos(c.yaw),sy=Math.sin(c.yaw),cp=Math.cos(c.pitch),sp=Math.sin(c.pitch),a=cy*x+sy*z,b=-sy*x+cy*z,ny=cp*y-sp*b,nz=sp*y+cp*b;
+    const l=.40+.60*Math.max(0,(-.4*a-.55*ny+.9*nz)/1.13),shine=.28*Math.pow(Math.max(0,(-.2*a-.35*ny+.94*nz)/1.02),12);
+    return color.map((v,i)=>i===3?v:clamp(v*l+shine,0,1));
+  }
+  function hull(vertices){
+    const points=vertices.slice().sort((a,b)=>a.x-b.x||a.y-b.y),cross=(o,a,b)=>(a.x-o.x)*(b.y-o.y)-(a.y-o.y)*(b.x-o.x),half=[];
+    for(const q of points){while(half.length>=2&&cross(half.at(-2),half.at(-1),q)<=0)half.pop();half.push(q);}
+    const lower=half.slice(0,-1);half.length=0;
+    for(const q of points.reverse()){while(half.length>=2&&cross(half.at(-2),half.at(-1),q)<=0)half.pop();half.push(q);}
+    return lower.concat(half.slice(0,-1));
+  }
   function scene(s,w,h,c,{habitat=false,position=null}={}){
     const M=root.AriMechanogenesis,B=root.AriMorphogenesis,O=root.AriOrganogenesis,{g,p,net,organ}=B.geometry(s.live.body),ids=net.ids,m=Math.min(w,h);
     const center=[0,1,2].map(a=>(Math.min(...ids.map(i=>p[i][a]||0))+Math.max(...ids.map(i=>p[i][a]||0)))/2);
@@ -20,7 +50,7 @@
     // Zoom follows Ari, not an arbitrary screen point, so the body stays inspectable near habitat edges.
     const focus=origin.map(v=>v*clamp((c.zoom-1)*.75,0,1));
     const project=p=>orbitPoint(p.map((v,i)=>v-focus[i]),c,w,h);
-    const points=[],edges=[],cellPoints=new Map();
+    const points=[],edges=[],cellPoints=new Map(),meshes=meshGeometry(s.live.body,net,g,M);
     const point=(pos,size,color,kind="cell")=>{const q=project(pos);return {...q,size:size*q.scale,color,kind};};
     const line=(a,b,color)=>edges.push({a:project(a),b:project(b),color});
     if(habitat){
@@ -34,7 +64,9 @@
     for(const i of ids){
       const pos=[0,1,2].map(a=>origin[a]+((p[i][a]||0)-center[a])*scale),k=B.kind(g[i]),quality=B.signal(g[i]),inhibited=s.live.body.remaining&&s.live.body.isolation===k;
       let rgb=palette[k].slice();if(signal)rgb=rgb.map((v,j)=>v*.70+signalColors[signal][j]*.30);
-      const q=point(pos,2*M.radius(g[i])*scale*(.95+.12*quality),[...rgb,inhibited?.48:.94]);cellPoints.set(i,{...q,pos});points.push(q);
+      const q=point(pos,2*M.radius(g[i])*scale,[...rgb,inhibited?.48:.94]),mesh=meshes.get(i);
+      if(mesh)q.mesh={vertices:mesh.vertices.map(v=>project(v.map((x,k)=>pos[k]+x*scale))),colors:mesh.normals.map(v=>light(v,c,q.color)),faces:mesh.faces};
+      cellPoints.set(i,{...q,pos});points.push(q);
     }
     for(const i of ids)for(const j of net.adj[i])if(j>i){const a=cellPoints.get(i),b=cellPoints.get(j),k=B.kind(g[i]),l=B.kind(g[j]),rgb=k===6&&l===6?[.83,.72,.45]:k===7&&l===7?[.86,.28,.51]:[.45,.57,.86];edges.push({a,b,color:[...rgb,.46]});}
     return {points,edges,origin:project(origin),signal};
@@ -53,7 +85,9 @@
       const push=(a,q,color,size)=>a.push(q.x/w*2-1,1-q.y/h*2,q.z,...color,clamp(size*dpr,sizeRange[0],sizeRange[1]));
       const lines=[];for(const {a,b,color} of s.edges){push(lines,a,color,1);push(lines,b,color,1);}
       gl.uniform1i(sphere,0);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(lines),gl.DYNAMIC_DRAW);gl.drawArrays(gl.LINES,0,lines.length/8);
-      const vertices=[];for(const p of s.points.slice().sort((a,b)=>b.z-a.z))push(vertices,p,p.color,p.size);
+      const triangles=[];for(const p of s.points)if(p.mesh)for(const face of p.mesh.faces)for(const i of face)push(triangles,p.mesh.vertices[i],p.mesh.colors[i],1);
+      gl.uniform1i(sphere,0);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(triangles),gl.DYNAMIC_DRAW);gl.drawArrays(gl.TRIANGLES,0,triangles.length/8);
+      const vertices=[];for(const p of s.points.slice().sort((a,b)=>b.z-a.z))if(!p.mesh)push(vertices,p,p.color,p.size);
       gl.uniform1i(sphere,1);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(vertices),gl.DYNAMIC_DRAW);gl.drawArrays(gl.POINTS,0,vertices.length/8);
     }
     return {draw,dispose(){gl.deleteBuffer(b);gl.deleteProgram(program);}};
@@ -67,7 +101,8 @@
       for(const p of s.points.slice().sort((a,b)=>b.z-a.z)){
         const r=Math.max(.8,p.size/2),g=ctx.createRadialGradient(p.x-r*.30,p.y-r*.35,r*.04,p.x,p.y,r);
         g.addColorStop(0,"rgba(248,254,255,"+p.color[3]+")");g.addColorStop(.34,css(p.color));g.addColorStop(1,css(p.color.map((v,i)=>i<3?v*.58:v)));
-        ctx.beginPath();ctx.arc(p.x,p.y,r,0,tau);ctx.fillStyle=g;ctx.fill();
+        ctx.beginPath();if(p.mesh){const outline=hull(p.mesh.vertices);outline.forEach((v,i)=>i?ctx.lineTo(v.x,v.y):ctx.moveTo(v.x,v.y));ctx.closePath();}
+        else ctx.arc(p.x,p.y,r,0,tau);ctx.fillStyle=g;ctx.fill();
       }
     },dispose(){}};
   }

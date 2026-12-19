@@ -51,5 +51,5 @@ test("one-finger drag rotates, drag suppresses contact, pinch zooms and reset is
 test("public and owner camera both load; report includes true depth",()=>{
  const home=fs.readFileSync(new URL("../home.html",import.meta.url),"utf8"),lab=fs.readFileSync(new URL("../ari-artificial-life-lab.html",import.meta.url),"utf8");
  assert.match(home,/id="ariOrbitReset"/);assert.match(lab,/id="liveOrbitReset"/);assert.match(home,/ari-life-3d\.js/);assert.match(lab,/ari-life-3d\.js/);
- const r=AriLabReport.liveReport(L.create("report-3d",0),"local");assert.equal(r.modelRevision,7);assert.equal(r.summary.depthLayers,1);
+ const r=AriLabReport.liveReport(L.create("report-3d",0),"local");assert.equal(r.modelRevision,8);assert.equal(r.summary.depthLayers,1);
 });
