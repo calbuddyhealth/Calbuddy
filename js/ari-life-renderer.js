@@ -4,10 +4,10 @@
   const tau = Math.PI * 2;
   const mix = (a,b,t) => a + (b-a)*t;
 
-  // Every visible membrane and connection corresponds to a persisted lattice cell.
+  // Membranes and junctions reflect the persisted physical contact network.
   function drawMorphology(ctx,w,h,s,phase,activity,pulse,signalTime=0){
-    const m=root.AriMorphogenesis,b=s.live.body,g=m.decode(b);
-    const occupied=g.map((x,i)=>i).filter(i=>g[i]), xs=occupied.map(i=>i%m.W),ys=occupied.map(i=>Math.floor(i/m.W));
+    const m=root.AriMorphogenesis,b=s.live.body,{g,p,e,net}=m.geometry(b),mechanics=root.AriMechanogenesis;
+    const occupied=net.ids, xs=occupied.map(i=>p[i][0]),ys=occupied.map(i=>p[i][1]);
     const x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);
     const scale=Math.min(Math.min(w,h)*.23,Math.min(w*.77/(x1-x0+1.8),h*.76/(y1-y0+1.8)));
     const seq=root.AriCommunication?.sequence(s.live.comm)||[],code=seq.length?(seq.length>1&&signalTime%2>1.8?0:seq[Math.floor(signalTime/2)%seq.length]):0, colors=[0,188,268,43,217];
@@ -16,9 +16,9 @@
     const hues=[0,197,181,258,211,282], loc={};
     const displacement=code===3?Math.sin(signalTime*2.4)*Math.min(w,h)*.035:0, expansion=code===4?1+wave*.075:1;
     for(const i of occupied){
-      const x=(i%m.W-(x0+x1)/2)*scale, y=(Math.floor(i/m.W)-(y0+y1)/2)*scale;
-      const p=root.AriLife.noise(s.seed,i,97)*tau;
-      loc[i]=[w/2+x*expansion+displacement+Math.sin(phase*1.1+p)*scale*.065,h/2+y*expansion+Math.cos(phase*.9+p)*scale*.065];
+      const x=(p[i][0]-(x0+x1)/2)*scale, y=(p[i][1]-(y0+y1)/2)*scale;
+      const offset=root.AriLife.noise(s.seed,i,97)*tau;
+      loc[i]=[w/2+x*expansion+displacement+Math.sin(phase*1.1+offset)*scale*.022,h/2+y*expansion+Math.cos(phase*.9+offset)*scale*.022];
     }
     ctx.save();ctx.lineCap="round";ctx.lineJoin="round";
     if(code){
@@ -26,27 +26,29 @@
       halo.addColorStop(0,`hsla(${colors[code]},95%,63%,${.12+.15*wave})`);halo.addColorStop(1,`hsla(${colors[code]},95%,63%,0)`);
       ctx.fillStyle=halo;ctx.fillRect(0,0,w,h);ctx.beginPath();ctx.arc(w/2,h/2,rr,0,tau);ctx.lineWidth=Math.max(1.4,Math.min(w,h)*.007);ctx.strokeStyle=`hsla(${colors[code]},88%,47%,${.38+.38*wave})`;ctx.stroke();
     }
-    // Genuine cell-to-cell junctions, never lines to empty sites.
-    for(const i of occupied){const [x,y]=loc[i];for(const j of m.adj[i])if(j>i&&g[j]){
-      const [xx,yy]=loc[j],hue=m.kind(g[i])===3||m.kind(g[j])===3?258:193;
-      ctx.beginPath();ctx.moveTo(x,y);ctx.quadraticCurveTo((x+xx)/2+scale*.055*Math.sin(phase+i),(y+yy)/2,xx,yy);
-      ctx.lineWidth=scale*.75;ctx.strokeStyle=`hsla(${hue},82%,57%,.14)`;ctx.stroke();
-      ctx.lineWidth=Math.max(1,scale*.19);ctx.strokeStyle=`hsla(${hue},83%,48%,.62)`;ctx.stroke();
-      const f=(.5+.5*Math.sin(phase*2.5+i*.7+j*.13));ctx.beginPath();ctx.arc(mix(x,xx,f),mix(y,yy,f),Math.max(1,scale*.10),0,tau);ctx.fillStyle="rgba(171,248,255,.75)";ctx.fill();
-    }}
+    // A continuous tissue envelope follows real cell contacts; matrix reinforces those junctions.
+    for(const i of occupied){
+      const [x,y]=loc[i],hue=hues[m.kind(g[i])];
+      ctx.beginPath();ctx.arc(x,y,scale*(.56+.10*e[i]),0,tau);ctx.fillStyle=`hsla(${hue},82%,56%,.20)`;ctx.fill();
+      for(const j of net.adj[i])if(j>i){
+        const [xx,yy]=loc[j],matrix=(e[i]+e[j])/2;
+        ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(xx,yy);
+        ctx.lineWidth=scale*(.77+.22*matrix);ctx.strokeStyle=`hsla(${mix(hue,hues[m.kind(g[j])],.5)},68%,56%,${.20+.21*matrix})`;ctx.stroke();
+      }
+    }
     for(const i of occupied){
       const [x,y]=loc[i],k=m.kind(g[i]),q=m.signal(g[i]),hue=code?mix(hues[k],colors[code],.20+.42*wave):hues[k],inhibited=b.remaining&&b.isolation===k;
-      const r=scale*(.43+.045*Math.sin(phase*2+i*.8)+.045*q+.025*pulse+wave*.055);
+      const r=scale*(mechanics.radius(g[i])+.045+.014*Math.sin(phase*2+i*.8)+.025*q+.014*pulse+wave*.025);
       const glow=ctx.createRadialGradient(x,y,r*.15,x,y,r*1.8);
       glow.addColorStop(0,`hsla(${hue},94%,62%,${inhibited?.09:.25+q*.12})`);glow.addColorStop(1,`hsla(${hue},82%,55%,0)`);
       ctx.fillStyle=glow;ctx.fillRect(x-r*1.8,y-r*1.8,r*3.6,r*3.6);
       const membrane=ctx.createRadialGradient(x-r*.25,y-r*.25,r*.04,x,y,r*1.15);
-      membrane.addColorStop(0,`hsla(${hue},96%,${inhibited?68:91}%,.98)`);
-      membrane.addColorStop(.30,`hsla(${hue},88%,67%,.84)`);
-      membrane.addColorStop(.77,`hsla(${hue+17},68%,40%,${inhibited?.40:.83})`);membrane.addColorStop(1,`hsla(${hue},74%,55%,.25)`);
-      ctx.beginPath();for(let j=0;j<=28;j++){const a=j/28*tau,rr=r*(1+.067*Math.sin(a*3+phase+i*.9)+.035*Math.cos(a*5+i));const xx=x+Math.cos(a)*rr,yy=y+Math.sin(a)*rr;if(j===0)ctx.moveTo(xx,yy);else ctx.lineTo(xx,yy);}ctx.closePath();
-      ctx.fillStyle=membrane;ctx.fill();ctx.lineWidth=Math.max(.7,scale*.045);ctx.strokeStyle=`hsla(${hue},94%,72%,.88)`;ctx.stroke();
-      ctx.beginPath();ctx.arc(x-r*.12,y-r*.12,Math.max(1.1,r*.22),0,tau);ctx.fillStyle=`rgba(231,253,255,${inhibited?.20:.55+.32*q+.1*activity})`;ctx.fill();
+      membrane.addColorStop(0,`hsla(${hue},91%,${inhibited?67:79}%,.94)`);
+      membrane.addColorStop(.38,`hsla(${hue},84%,66%,.88)`);
+      membrane.addColorStop(.86,`hsla(${hue+9},73%,51%,${inhibited?.40:.91})`);membrane.addColorStop(1,`hsla(${hue},83%,62%,.75)`);
+      ctx.beginPath();for(let j=0;j<=28;j++){const a=j/28*tau;let rr=r*(1+.035*Math.sin(a*3+phase+i*.9));for(const other of net.adj[i]){const dx=loc[other][0]-x,dy=loc[other][1]-y,d=Math.hypot(dx,dy),cos=(dx*Math.cos(a)+dy*Math.sin(a))/Math.max(1e-6,d);if(cos>.15)rr=Math.min(rr,(d*.51+scale*.021)/cos);}const xx=x+Math.cos(a)*rr,yy=y+Math.sin(a)*rr;if(j===0)ctx.moveTo(xx,yy);else ctx.lineTo(xx,yy);}ctx.closePath();
+      ctx.fillStyle=membrane;ctx.fill();ctx.lineWidth=Math.max(.7,scale*.035);ctx.strokeStyle=`hsla(${hue},94%,72%,.88)`;ctx.stroke();
+      ctx.beginPath();ctx.arc(x-r*.12,y-r*.12,Math.max(1.1,r*.18),0,tau);ctx.fillStyle=`rgba(231,253,255,${inhibited?.20:.55+.32*q+.1*activity})`;ctx.fill();
       // Small stems have a nucleus; mature sensory cells flash with activity.
       if(k===4&&!inhibited){ctx.beginPath();ctx.arc(x,y,r*.67,0,tau);ctx.lineWidth=Math.max(.5,r*.075);ctx.strokeStyle=`rgba(207,231,255,${.22+.36*activity})`;ctx.stroke();}
     }

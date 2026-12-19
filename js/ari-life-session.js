@@ -50,7 +50,7 @@
           syncStatus="Cloud state reconciled";notify();return;
         }
         // Conditional update guards against a concurrent write from another device.
-        if(remote&&valid(remote)&&remote.updatedAt===snapshot.updatedAt&&remote.live?.v===life.VERSION&&remote.live?.body?.v===1&&remote.live?.comm?.v===1&&remote.live?.semi?.v===1){
+        if(remote&&valid(remote)&&remote.updatedAt===snapshot.updatedAt&&remote.live?.v===life.VERSION&&remote.live?.body?.v===1&&remote.live?.body?.mech?.v===1&&remote.live?.comm?.v===1&&remote.live?.semi?.v===1){
           syncStatus="Cloud synced";notify();return;
         }
         let result;

@@ -3,7 +3,7 @@
 (function(root){
   "use strict";
   const signs=root.AriSemiogenesis, communication=root.AriCommunication, body=root.AriMorphogenesis, base=root.AriLife, VERSION=2, STEP_MS=base.STEP_MS, RESERVE_MAX=.35, I=7,H=6,A=5,N=H*(I+1)+A*(H+1);
-  const clamp=base.clamp, round=x=>Math.round(x*10000)/10000, unit=(x,f=0)=>clamp(Number.isFinite(x)?x:f);
+  const clamp=base.clamp, round=x=>(Math.round(x*10000)/10000||0), unit=(x,f=0)=>clamp(Number.isFinite(x)?x:f);
   const bounded=(x,min,max,f)=>Number.isFinite(x)?clamp(x,min,max):f;
   const integer=(x,max=10000000)=>Math.floor(bounded(x,0,max,0));
   const seedWeights=seed=>Array.from({length:N},(_,i)=>round((base.noise(seed,i,51)-.5)*.45));
