@@ -3,7 +3,7 @@
 (function(root){
   "use strict";
   const PATTERNS=["Silence","Slow cyan pulse","Double violet pulse","Amber sweep","Blue expansion"], NEEDS=["Energy","Recovery","Uncertainty"], RESPONSES=["None","Contact","Resources","Recovery","Field cue"];
-  const COST=.004, EXTRA=.002, WINDOW=3, ARMS=5, LEN=15, ALPHA="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_", COMBO=60, EVIDENCE_WIDTH=10;
+  const COST=.004, EXTRA=.002, WINDOW=8, ARMS=5, LEN=15, ALPHA="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_", COMBO=60, EVIDENCE_WIDTH=10;
   const clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x)), r=x=>Math.round(x*10000)/10000;
   const bounded=(x,a,b)=>Number.isFinite(x)?clamp(x,a,b):0, integer=(x,b=10000000)=>Math.floor(bounded(x,0,b));
   const comboSeed=()=> "gA".repeat(COMBO);
@@ -75,7 +75,7 @@
     if(c.w){if(c.w[2]===1)return {comm:finish(c,t,0,0),cost:0};return {comm:{...c,w:c.w.map((x,i)=>i===2?x-1:x)},cost:0};}
     if(c.cool)return {comm:{...c,cool:c.cool-1},cost:0};
     const v=needs(s),ctx=v.indexOf(Math.max(...v));
-    if(v[ctx]<.075||s.energy<.50||s.energy+s.live.reserve<.63)return {comm:c,cost:0};
+    if(v[ctx]<.055||s.energy<.50||s.energy+s.live.reserve<.63)return {comm:c,cost:0};
     const offset=ctx*ARMS,visits=c.n.slice(offset,offset+ARMS),total=visits.reduce((a,b)=>a+b,0),noise=root.AriLife.noise;
     // All actions start equally valued. An exploration bonus and seeded sampling permit discovery.
     let a=0;

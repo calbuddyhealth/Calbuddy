@@ -14,7 +14,7 @@
       drive:0,forecastError:.2,lastChoice:4,languageEffects:[0,0],activation:Array(H).fill(0),
       // Inherited appearance traits remain individual; morphology plastically follows lived activity.
       traits:Array.from({length:3},(_,i)=>round(.35+.3*base.noise(s.seed,i,63))),
-      morphology:.12,adaptation:{generation:0,accepted:0,rejected:0,phase:"baseline",count:0,sum:0,baseline:0,parent:null},challenge:"stable",remaining:0,observations:[],lastAmbient:0,lastHarvest:0,lastCost:0};
+      morphology:.12,adaptation:{metric:2,generation:0,accepted:0,rejected:0,phase:"baseline",count:0,sum:0,baseline:0,parent:null},challenge:"stable",remaining:0,observations:[],lastAmbient:0,lastHarvest:0,lastCost:0};
   }
   function hydrate(raw,seed,now=Date.now()){
     const s=base.hydrate(raw,seed,now),fresh=initial(s),v=raw?.seed===s.seed&&raw?.live?.v===VERSION?raw.live:null;
@@ -34,8 +34,11 @@
     const a=v.adaptation;
     if(a&&typeof a==="object"){
       const parent=Array.isArray(a.parent)&&a.parent.length===3?a.parent.map((x,i)=>bounded(x,.25,.75,clean.traits[i])):null;
-      clean.adaptation={generation:integer(a.generation),accepted:integer(a.accepted),rejected:integer(a.rejected),
+      clean.adaptation={metric:2,generation:integer(a.generation),accepted:integer(a.accepted),rejected:integer(a.rejected),
         phase:a.phase==="variant"&&parent?"variant":"baseline",count:integer(a.count,23),sum:bounded(a.sum,0,24,0),baseline:unit(a.baseline),parent};
+      // Previous score was homeostatic imbalance alone. Do not compare incomparable scores;
+      // retain lifetime trials and revert an unfinished variant to its saved parent.
+      if(a.metric!==2){if(parent&&a.phase==="variant")clean.traits=parent;Object.assign(clean.adaptation,{phase:"baseline",count:0,sum:0,baseline:0,parent:null});}
     }
     clean.observations=Array.isArray(v.observations)?v.observations.slice(-10).filter(x=>Array.isArray(x)&&x.length===7&&x.every(Number.isFinite)).map(x=>[integer(x[0]),unit(x[1]),bounded(x[2],0,RESERVE_MAX,0),unit(x[3]),integer(x[4],4),integer(x[5],2),integer(x[6],1)]):[];
     return {...s,live:clean};
@@ -109,6 +112,12 @@
   }
   // Small inherited trait variants are tried on actual lived cycles, not copied simulations.
   // This is bounded within-individual parameter selection, not population reproduction.
+  function fitness(s){
+    const f=body.capabilities(s.live.body),l=s.live;
+    // Lower is better. Actual lived balance and resource forecasting matter even at high energy.
+    // No bonus for growing cells, and no reward for suppressing communication.
+    return clamp(.60*l.drive+.16*l.forecastError+.11*l.fatigue+.08*(1-s.energy)+.05*f.waste);
+  }
   function adaptTraits(l,seed,imbalance){
     const previous=l.adaptation;
     const a={...previous,count:previous.count+1,sum:previous.sum+imbalance};
@@ -121,7 +130,7 @@
         traits[which]=round(clamp(traits[which]+direction*.04,.25,.75));
         a.phase="variant";
       }else{
-        if(average<=a.baseline-.001)a.accepted++;
+        if(average<=a.baseline-Math.max(.0005,.015*a.baseline))a.accepted++;
         else{traits=a.parent.slice();a.rejected++;}
         a.generation++;a.phase="baseline";a.parent=null;
       }
@@ -158,7 +167,7 @@
       const nextSense=senses(next,t+1,live.remaining?live.challenge:"stable");
       live.weights=train(l.weights,sensed.features,a,clamp(3*(before-after)+.015*actual-(p.energy<=0?.8:0),-1,1),nextSense.features);
       live.updates=l.updates+1;
-      if(env==="stable"&&!thinking)Object.assign(live,adaptTraits(l,s.seed,after));
+      if(env==="stable"&&!thinking)Object.assign(live,adaptTraits(l,s.seed,fitness(next)));
       live.morphology=round(clamp(l.morphology+.013*(clamp(.5*next.growth+.3*(1-live.fatigue)+.2*(1-error))-l.morphology)));
       if(live.activeCycles%4===0)live.observations=[...l.observations,[t,p.energy,p.reserve,p.fatigue,a,ENV.indexOf(env),thinking?1:0]].slice(-10);
     }
@@ -209,7 +218,7 @@
     const clean=isolate(s,0,s.updatedAt),t=s.tick+1,env=s.live.remaining?s.live.challenge:"stable",cues=senses(clean,t,env).cues;
     const action=cues.indexOf(Math.max(...cues)),p=physiology(clean,action,field(clean,t,env,action),env,false,t);
     const measure=state=>body.inspect(body.develop(state,{...p},cues,env,false,t,action).body);
-    const baseline=measure(clean),metrics=[[6,"Support · link strain","supportStrain"],[6,"Support · deformation","movement"],[7,"Contractile · displacement","lastDistance"],[7,"Contractile · energy work","work"],[3,"Transport · carrier flux","flux"],[4,"Sensory · excitation","excitation"],[5,"Repair · waste clearance","clearance"]];
+    const baseline=measure(clean),metrics=[[6,"Support · link strain","supportStrain"],[6,"Support · deformation","movement"],[7,"Contractile · displacement","lastDistance"],[7,"Contractile · energy work","work"],[3,"Transport · carrier flux","flux"],[4,"Sensory · excitation","excitation"],[4,"Sensory · muscles with all pathways","integratedMuscle"],[4,"Sensory · motor work","work"],[6,"Support · muscles with all pathways","integratedMuscle"],[3,"Transport · muscles with all pathways","integratedMuscle"],[5,"Repair · waste clearance","clearance"]];
     const isolated=new Map();return metrics.map(([role,label,key])=>{
       if(!body.inspect(clean.live.body).counts[role])return {label,available:false};
       if(!isolated.has(role))isolated.set(role,measure(isolate(clean,role,s.updatedAt)));

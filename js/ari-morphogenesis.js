@@ -66,10 +66,10 @@
     spent+=.001*motion.movement+prepared.work+prepared.mineralCost;
     const needs=[
       clamp(.23+Math.max(0,.81-p.energy)*1.4+Math.max(0,.20-p.reserve)*.9-stats.metabolism*.24+.18*(1-stats.metabolism)),
-      clamp(.12+stats.poor*.54+Math.min(.43,(n-1)/38)*(1-stats.transport)-.12*stats.transport),
-      clamp(.23+s.live.forecastError*1.9+(thinking?.34:0)-stats.sensing*.24+.18*(1-stats.sensing)),
+      clamp(.12+stats.poor*.54+Math.min(.43,(n-1)/38)*(1-stats.transport)-.12*stats.transport+.14*(stats.counts[7]?1-stats.transportReach:0)),
+      clamp(.23+s.live.forecastError*1.9+(thinking?.34:0)-stats.sensing*.24+.18*(1-stats.sensing)+.16*(stats.counts[7]?1-stats.motorReach:0)),
       clamp(.20+p.fatigue*.85+stats.poor*.25+stats.waste*.18-stats.repair*.24+.12*(1-stats.repair)),
-      clamp(.12+stats.pressure*1.25+local.h[9]*.38+Math.min(.08,(n-1)/160)-stats.stiffness*.16),
+      clamp(.12+stats.pressure*1.25+local.h[9]*.38+Math.min(.08,(n-1)/160)-stats.stiffness*.16+.13*(stats.counts[7]?1-stats.supportReach:0)),
       clamp(.10+Math.max(...cues)*.35+Math.max(0,.80-p.energy)*.40+(action!==4?.12:0)-Math.min(.18,stats.distance*.025)-stats.contractileLinks*.006/Math.max(1,n/100))
     ];
     const sector=([dx,dy])=>Math.abs(dx)>=Math.abs(dy)?(dx>=0?0:2):(dy>=0?1:3);
@@ -85,9 +85,12 @@
     }
     const score=(i,k)=>{
       const ns=net.adj[i],d=ns.length,exposed=net.exposure[i],q=signal(next[i]),same=ns.filter(j=>kind(g[j])===k).length;
+      const muscleNeighbors=ns.filter(j=>kind(g[j])===7).length, motorNeighbors=ns.filter(j=>kind(g[j])===4).length,
+        carrierNeighbors=ns.filter(j=>kind(g[j])===3).length,supportNeighbors=ns.filter(j=>kind(g[j])===6).length;
+      const junction=k===3?.18*muscleNeighbors/Math.max(1,d):k===4?.20*muscleNeighbors/Math.max(1,d):k===6?.18*muscleNeighbors/Math.max(1,d):k===7?.18*Math.min(1,(motorNeighbors+carrierNeighbors+supportNeighbors)/2):0;
       const suitability=k===2?.36*exposed+.16*cues[sector(pos[i])]:k===3?.36*Math.min(1,d/6)+.24*(1-q):k===4?.34*exposed+.14*(1-cues[sector(pos[i])]):k===5?.25*(1-q)+.17*Math.min(1,d/6)+.14*(flow.waste[i]||0):k===6?.35*prepared.load[i]+.10*Math.min(1,d/4)+.08*(matrix[i]||0):.22*exposed+.16*ns.filter(j=>kind(g[j])===4||kind(g[j])===6).length/Math.max(1,d)+.10*cues[sector(pos[i])];
       // Shared local differentiation rule: need, neighborhood affinity, demand and inherited variability.
-      return needs[k-2]*.85+suitability+Math.min(.16,same*.085)-.85*stats.counts[k]/Math.max(1,n)+.06*noise(i,k+80);
+      return needs[k-2]*.85+suitability+junction+Math.min(.16,same*.085)-.85*stats.counts[k]/Math.max(1,n)+.06*noise(i,k+80);
     };
     // Re-specialization is driven by the need signal, not a developmental clock.
     let change=null;

@@ -56,10 +56,36 @@
     }
     const d=Math.hypot(xx-old[0],yy-old[1]);return [r(xx),r(yy),r(clamp(old[2]+d,0,1e6)),r(d)];
   }
+  // All paths use actual contact edges. Role activation can be suppressed without deleting anatomy.
+  function integration(g,net,o,isolation=0){
+    const motor=new Set(),queue=[],support=new Set(),delivery=new Set();
+    for(const i of net.ids){
+      const role=k(g[i]);
+      if(role===4&&isolation!==4){motor.add(i);queue.push(i);}
+      if(role===7&&isolation!==6&&net.adj[i].some(j=>k(g[j])===6))support.add(i);
+      if(isolation!==3&&(role===3||net.adj[i].some(j=>k(g[j])===3)))delivery.add(i);
+    }
+    for(let at=0;at<queue.length;at++)for(const j of net.adj[queue[at]]){
+      if((k(g[j])===4||k(g[j])===7)&&!motor.has(j)){motor.add(j);queue.push(j);}
+    }
+    const muscles=net.ids.filter(i=>k(g[i])===7);
+    // Local transport and structural support actually constrain usable muscle output.
+    const supplied=i=>delivery.has(i)||net.adj[i].some(j=>delivery.has(j));
+    const anchored=new Set(support),chain=[...support];
+    for(let at=0;at<chain.length;at++)for(const j of net.adj[chain[at]])if(k(g[j])===7&&!anchored.has(j)){anchored.add(j);chain.push(j);}
+    const integrated=muscles.filter(i=>motor.has(i)&&anchored.has(i)&&supplied(i)&&isolation!==7);
+    const mean=(xs,fn)=>r(xs.reduce((a,i)=>a+fn(i),0)/Math.max(1,xs.length));
+    return {motor,anchored,supplied,integrated,metrics:{
+      motorReach:mean(muscles,i=>motor.has(i)?1:0),supportReach:mean(muscles,i=>anchored.has(i)?1:0),transportReach:mean(muscles,i=>supplied(i)?1:0),
+      integratedMuscle:integrated.length,integratedMuscleFraction:r(integrated.length/Math.max(1,muscles.length)),
+      integratedExcitation:mean(integrated,i=>o.exc[i]||0),
+      integratedNutrients:mean(integrated,i=>o.nut[i]||0)
+    }};
+  }
   // Local sensory/contractile excitation and load-dependent mineral deposition.
   function prepare(g,p,net,o,energy,action,t,cues,isolation){
     const stiff=o.stiff.slice(),exc=o.exc.slice(),active=[],load=[],axis=directions[action]||[0,0];
-    const ids=net.ids;let mineralCost=0,work=0,contraction=0;
+    const ids=net.ids,paths=integration(g,net,o,isolation);let mineralCost=0,work=0,contraction=0;
     for(const i of ids){
       const role=k(g[i]),ns=net.adj[i],s=signal(g[i]),q=o.nut[i]||0;
       const strain=ns.length?ns.reduce((a,j)=>a+Math.abs(M.dist(p[i],p[j])-(M.radius(g[i])+M.radius(g[j])-.025)),0)/ns.length:0;
@@ -75,9 +101,13 @@
       const linked=ns.filter(j=>k(g[j])===4||k(g[j])===7),relay=isolation===4?0:linked.reduce((a,j)=>a+(o.exc[j]||0),0)/Math.max(1,linked.length);
       const wave=.5+.5*Math.sin(t*1.65-(p[i][0]*axis[0]+p[i][1]*axis[1])*.95);
       const local=role===4&&isolation!==4&&action!==4?wave*(.35+.65*cues[action])*(.4+.6*net.exposure[i]):0;
-      exc[i]=role===4||role===7?clamp(.20*(o.exc[i]||0)+.52*relay+local+(role===7&&isolation!==4&&action!==4?.22*wave:0)):0;
+      exc[i]=role===4||role===7?clamp(.20*(o.exc[i]||0)+.52*relay+local):0;
       if(role===7&&action!==4&&isolation!==7&&energy>.34){
-        active[i]=clamp((exc[i]*.70+wave*.30)*s*(.35+.65*q));
+        // Intrinsic twitch remains possible; coordinated movement requires sensory relay,
+        // nutrient delivery and a load-bearing attachment path.
+        const motorDrive=paths.motor.has(i)&&isolation!==4?exc[i]:0;
+        const anchor=paths.anchored.has(i)?1:.36,carrier=paths.supplied(i)?1:.60;
+        active[i]=clamp((motorDrive*.88+wave*.12)*s*(.15+.85*q)*anchor*carrier);
         work+=active[i]*.00035;contraction+=active[i];
       }else active[i]=0;
     }
@@ -119,7 +149,7 @@
     const attachments=muscle.reduce((a,i)=>a+net.adj[i].filter(j=>k(g[j])===6).length,0);
     const stiffness=isolation===6?0:support.reduce((a,i)=>a+(o.stiff[i]||0)*Math.min(1,net.adj[i].length/3),0)/Math.max(1,support.length);
     const transport=ids.filter(i=>k(g[i])===3),conduits=transport.reduce((a,i)=>a+net.adj[i].filter(j=>j>i&&k(g[j])===3).length,0);
-    return {supportStrain,skeletalLinks,contractileLinks,motorLinks,attachments,conduits,stiffness:r(stiffness),nutrients:r(ids.reduce((a,i)=>a+(o.nut[i]||0),0)/n),waste:r(ids.reduce((a,i)=>a+(o.waste[i]||0),0)/n),excitation:r(ids.reduce((a,i)=>a+(o.exc[i]||0),0)/n),x:o.h[0],y:o.h[1],distance:o.h[2],lastDistance:o.h[3],work:o.h[4],flux:o.h[5],clearance:o.h[6],intake:o.h[7],contraction:o.h[8],load:o.h[9]};
+    return {...integration(g,net,o,isolation).metrics,supportStrain,skeletalLinks,contractileLinks,motorLinks,attachments,conduits,stiffness:r(stiffness),nutrients:r(ids.reduce((a,i)=>a+(o.nut[i]||0),0)/n),waste:r(ids.reduce((a,i)=>a+(o.waste[i]||0),0)/n),excitation:r(ids.reduce((a,i)=>a+(o.exc[i]||0),0)/n),x:o.h[0],y:o.h[1],distance:o.h[2],lastDistance:o.h[3],work:o.h[4],flux:o.h[5],clearance:o.h[6],intake:o.h[7],contraction:o.h[8],load:o.h[9]};
   }
-  root.AriOrganogenesis=Object.freeze({effective,legacy,read,pack,prepare,flow,inspect,habitat,move,patches,obstacles});
+  root.AriOrganogenesis=Object.freeze({effective,legacy,read,pack,integration,prepare,flow,inspect,habitat,move,patches,obstacles});
 })(globalThis);

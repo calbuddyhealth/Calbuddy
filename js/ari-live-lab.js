@@ -22,12 +22,15 @@
     for(const [id,value] of [["liveTicks",s.tick],["liveActive",l.activeCycles],["liveUpdates",l.updates],["liveSignals",l.thinkingSignals],["liveThinking",l.thinkingCycles],["liveRest",l.restCycles],["liveExplore",l.forageCycles],["liveDormant",l.dormantCycles],["liveGenerations",l.adaptation.generation],["liveAccepted",l.adaptation.accepted],["liveRejected",l.adaptation.rejected]])el(id).textContent=String(value);
     el("liveAction").textContent=s.lastAction==="explore"?"Foraging sector "+(s.direction+1):s.lastAction==="rest"?"Resting":"Contact";
     el("liveFlow").textContent="Ambient +"+l.lastAmbient.toFixed(3)+" · Harvest +"+l.lastHarvest.toFixed(3)+" · Cost −"+l.lastCost.toFixed(3)+" energy units";
-    el("liveGenome").textContent="Body traits: efficiency "+pct(l.traits[0])+" · recovery "+pct(l.traits[1])+" · sensitivity "+pct(l.traits[2])+" · "+l.adaptation.phase+" "+l.adaptation.count+"/24 normal idle cycles";
+    el("liveGenome").textContent="Body traits: efficiency "+pct(l.traits[0])+" · recovery "+pct(l.traits[1])+" · sensitivity "+pct(l.traits[2])+" · "+l.adaptation.phase+" "+l.adaptation.count+"/24 normal idle cycles · score: balance, forecast, fatigue, energy and waste (lower is better)";
     const b=l.body,m=window.AriMorphogenesis,f=m.inspect(b);
     el("labOverviewCells").textContent=f.n+"/"+f.limit;el("labOverviewAction").textContent=el("liveAction").textContent;
     el("liveMorphology").textContent=pct(f.delivery);el("liveCells").textContent=f.n;el("liveTissues").textContent=f.tissues+" · largest "+f.largest;el("liveMatter").textContent=b.material.toFixed(2);el("liveBirths").textContent=b.births+" / "+b.losses;el("liveSpecialized").textContent=b.specialized;el("liveGrowthCost").textContent=b.lastEnergy.toFixed(3);
     el("liveContacts").textContent=f.contacts;el("livePressure").textContent=pct(f.pressure);el("liveMatrix").textContent=pct(f.matrix);el("liveMovement").textContent=f.movement.toFixed(3)+" cell units";
     for(const [id,value] of [["liveSupportLinks",f.skeletalLinks],["liveStiffness",pct(f.stiffness)],["liveMuscleLinks",f.contractileLinks],["liveMotorLinks",f.motorLinks],["liveAttachments",f.attachments],["liveConduits",f.conduits],["liveDistance",f.distance.toFixed(3)],["liveContraction",pct(f.contraction)],["liveWork",f.work.toFixed(4)],["liveNutrients",pct(f.nutrients)],["liveFlux",f.flux.toFixed(3)],["liveWaste",pct(f.waste)],["liveClearance",f.clearance.toFixed(3)],["liveLoad",pct(f.load)],["liveExcitation",pct(f.excitation)]])el(id).textContent=value;
+    el("liveMotorReach").textContent=pct(f.motorReach);el("liveSupportReach").textContent=pct(f.supportReach);el("liveTransportReach").textContent=pct(f.transportReach);
+    el("liveIntegratedMuscle").textContent=f.integratedMuscle+" / "+f.counts[7];
+    el("liveIntegrationStatus").textContent="Integrated muscles: local excitation "+pct(f.integratedExcitation)+" · nutrient availability "+pct(f.integratedNutrients)+".";
     drawHabitat(f);
     el("liveCapacity").value=String(f.limit);el("liveCapacityCount").textContent=f.n+" / "+f.limit;el("liveCandidateChecks").textContent=f.checks.toLocaleString();el("liveSnapshotBytes").textContent=(new TextEncoder().encode(JSON.stringify(s)).length/1024).toFixed(1)+" KB";el("liveCapacityStatus").textContent=f.n>=f.limit?"Growth ceiling reached; existing tissue will continue remodeling.":"Births depend on internal needs and resources.";
     el("liveCellTypes").textContent=f.counts.slice(1).map((n,i)=>m.names[i+1]+" "+n).join(" · ");
@@ -35,7 +38,7 @@
     el("liveFunctions").textContent="Active function: "+[f.metabolism,f.transport,f.sensing,f.repair].map((v,i)=>m.names[i+2]+" "+pct(v)).join(" · ");
     el("liveIsolation").textContent=b.remaining?m.names[b.isolation]+" function suppressed · "+b.remaining+" cycles left":"All cell functions enabled.";
     const c=l.comm,cm=window.AriCommunication,code=cm.visible(c),w=c.w;
-    el("liveCommAction").textContent=w?(code?cm.sequence(c).map(x=>cm.PATTERNS[x]).join(" → "):w[0]?"Muted pattern":"Silence window"):"Quiet";
+    el("liveCommAction").textContent=w?(code?cm.sequence(c).map(x=>cm.PATTERNS[x]).join(" → ")+" · "+w[2]*4+"s to respond":w[0]?"Muted pattern":"Silence window"):"Quiet";
     el("labOverviewSignal").textContent=el("liveCommAction").textContent;
     const totals=c.stats.slice(1).reduce((a,x)=>a.map((v,i)=>v+x[i]),[0,0,0]);
     el("liveCommCount").textContent=totals[0];el("liveCommHelpful").textContent=totals[2];el("liveCommAborted").textContent=c.aborted;
@@ -81,7 +84,7 @@
   el("liveOrganProbe").addEventListener("click",()=>{
     if(!session||!state)return;const at=state.tick,rows=window.AriLifeRuntime.organProbe(state),target=el("liveOrganProbeRows");target.replaceChildren();
     for(const {label,available,enabled,suppressed} of rows){const row=document.createElement("tr");for(const value of [label,available?enabled.toFixed(4):"Not developed",available?suppressed.toFixed(4):"—"]){const cell=document.createElement("td");cell.textContent=value;row.append(cell);}target.append(row);}
-    probeHistory=[{at:Date.now(),tick:at,rows},...probeHistory].slice(0,20);try{localStorage.setItem("arixp.owner.life.probes.v1:"+session.id,JSON.stringify(probeHistory));}catch{};
+    probeHistory=[{at:Date.now(),tick:at,modelRevision:3,rows},...probeHistory].slice(0,20);try{localStorage.setItem("arixp.owner.life.probes.v1:"+session.id,JSON.stringify(probeHistory));}catch{};
     el("liveProbeStatus").textContent="Matched one-cycle comparison from tick "+at+". A difference is model evidence, not independent validation or proof of an organ.";
   });
   el("liveRestoreFunction").addEventListener("click",()=>session?.isolate(0));
