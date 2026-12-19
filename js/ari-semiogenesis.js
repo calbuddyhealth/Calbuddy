@@ -2,7 +2,7 @@
 // Incoming patterns and outcomes are separate events; a sign alone never supplies resources.
 (function(root){
   "use strict";
-  const A="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_", KEY=8, WIDTH=17, MAX=16, WINDOW=3;
+  const A="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_", KEY=8, WIDTH=17, MAX=500, WINDOW=3;
   const EVENTS=["No interaction","Contact","Resources","Recovery","Field clarification"], SECTORS=["East","South","West","North"];
   const int=(x,max=1e7)=>Number.isFinite(x)?Math.max(0,Math.min(max,Math.floor(x))):0, plus=x=>Math.min(1e7,x+1);
   // Display glyph patterns and rhythms verbatim; typed words are normalized then hashed, never stored raw.
@@ -19,8 +19,8 @@
   const validKey=k=>typeof k==="string"&&/^(g[1-4]{1,2}0{5,6}|r[sl]{1,3}0{4,6}|t[a-z0-9]{7})$/.test(k)&&k.length===KEY;
   const display=k=>!validKey(k)?"—":k[0]==="g"?k.slice(1).replace(/0+$/,"").split("").map(x=>["","○","△","◇","□"][Number(x)]).join(" "):k[0]==="r"?k.slice(1).replace(/0+$/,"").split("").map(x=>x==="s"?"·":"—").join(" "):"Word #"+k.slice(1);
   function rows(l){
-    const out=[];if(typeof l!=="string")return out;
-    for(let i=0;i+WIDTH<=l.length&&out.length<MAX;i+=WIDTH){const key=l.slice(i,i+KEY),values=Array.from(l.slice(i+KEY,i+WIDTH),x=>A.indexOf(x));if(validKey(key)&&values.every(x=>x>=0)&&!out.some(r=>r.key===key))out.push({key,values});}
+    const out=[],seen=new Set();if(typeof l!=="string")return out;
+    for(let i=0;i+WIDTH<=l.length&&out.length<MAX;i+=WIDTH){const key=l.slice(i,i+KEY),values=Array.from(l.slice(i+KEY,i+WIDTH),x=>A.indexOf(x));if(validKey(key)&&values.every(x=>x>=0)&&!seen.has(key)){seen.add(key);out.push({key,values});}}
     return out;
   }
   const pack=rs=>rs.map(({key,values})=>key+values.map(x=>A[int(x,63)]).join("")).join("");
@@ -33,12 +33,13 @@
     const last=raw.last;if(Array.isArray(last)&&last.length===5&&validKey(last[0]))s.last=[last[0],int(last[1],2),Number.isInteger(last[2])&&last[2]>=0?int(last[2],4):-1,Number.isInteger(last[3])&&last[3]>=0?int(last[3],4):-1,int(last[4],100)];
     return s;
   }
-  function estimate(s,key,mode=0){
-    const row=rows(s.l).find(x=>x.key===key),counts=row?row.values.slice(mode===0?0:5,mode===0?5:9):Array(mode===0?5:4).fill(0);
+  function estimateRow(row,mode=0){
+    const counts=row?row.values.slice(mode===0?0:5,mode===0?5:9):Array(mode===0?5:4).fill(0);
     const n=counts.reduce((a,b)=>a+b,0),max=Math.max(...counts),best=counts.indexOf(max),confidence=n?Math.round(100*max/n):0;
     // Require repeated evidence and a unique majority; otherwise honestly abstain.
     return {guess:n>=3&&confidence>=60&&counts.filter(x=>x===max).length===1?best:-1,confidence,n,counts};
   }
+  function estimate(s,key,mode=0){return estimateRow(rows(s.l).find(x=>x.key===key),mode);}
   function record(s,key,mode,outcome){
     const rs=rows(s.l),existing=rs.findIndex(x=>x.key===key),entry=existing<0?{key,values:Array(9).fill(0)}:rs.splice(existing,1)[0],index=(mode===0?0:5)+outcome;
     // Age saturated counts in the affected domain together, allowing changed conventions to be learned.
@@ -74,6 +75,7 @@
     }
     return next;
   }
-  function inspect(s){return rows(s.l).map(({key})=>({key,sign:display(key),event:estimate(s,key,0),sector:estimate(s,key,1)}));}
-  root.AriSemiogenesis=Object.freeze({EVENTS,SECTORS,MAX,token,display,seed,hydrate,estimate,hear,respond:response,reveal,abort,step,inspect});
+  function inspect(s){return rows(s.l).map(row=>({key:row.key,sign:display(row.key),event:estimateRow(row,0),sector:estimateRow(row,1)}));}
+  const count=s=>Math.floor(s.l.length/WIDTH);
+  root.AriSemiogenesis=Object.freeze({EVENTS,SECTORS,MAX,token,display,count,seed,hydrate,estimate,hear,respond:response,reveal,abort,step,inspect});
 })(globalThis);

@@ -2,26 +2,27 @@
 // RLS isolates the owner's authenticated row; no paid requests.
 (function(root){
   "use strict";
-  const life=root.AriLifeRuntime,TABLE="ari_life_organisms",PREFIX="arixp.life.v2:",LEGACY="arixp.life.v1:";
+  const life=root.AriLifeRuntime,TABLE="ari_life_organisms",PREFIX="arixp.life.v3:",PREVIOUS="arixp.life.v2:",LEGACY="arixp.life.v1:";
   function open(id,onChange=()=>{},options={}){
-    const key=PREFIX+id,legacyKey=LEGACY+id,marker=key+":unconfirmed",legacyMarker=key+":legacy",seed=root.AriLife.seedFor(id);
+    const key=PREFIX+id,prevKey=PREVIOUS+id,legacyKey=LEGACY+id,marker=key+":unconfirmed",legacyMarker=key+":legacy",languageMarker=key+":language-legacy",seed=root.AriLife.seedFor(id);
     let stopped=false,mode="idle",lastWrite=0,inFlight=false,pending=false,handle=null,syncStatus="Local state";
     const client=()=>root.calbuddySupabase;
-    function rawLocal(){try{return JSON.parse(localStorage.getItem(key)||localStorage.getItem(legacyKey)||"null");}catch{return null;}}
+    function rawLocal(){try{return JSON.parse(localStorage.getItem(key)||localStorage.getItem(prevKey)||localStorage.getItem(legacyKey)||"null");}catch{return null;}}
     const valid=raw=>raw?.version===1&&raw.seed===seed&&Number.isFinite(raw.updatedAt);
     const scaled=raw=>raw?.live?.body?.scale===1;
-    const initial=rawLocal();let provisional=!valid(initial),legacySource=!scaled(initial);
-    try{provisional=provisional||localStorage.getItem(marker)==="1"||(!localStorage.getItem(key)&&localStorage.getItem(legacyKey+":unconfirmed")==="1");legacySource=legacySource||localStorage.getItem(legacyMarker)==="1";}catch{}
+    const language=raw=>typeof raw?.live?.comm?.e==="string"&&raw.live.comm.e.length===600;
+    const initial=rawLocal();let provisional=!valid(initial),legacySource=!scaled(initial),languageSource=!language(initial);
+    try{provisional=provisional||localStorage.getItem(marker)==="1"||(!localStorage.getItem(key)&&(localStorage.getItem(prevKey+":unconfirmed")==="1"||localStorage.getItem(legacyKey+":unconfirmed")==="1"));legacySource=legacySource||localStorage.getItem(legacyMarker)==="1";languageSource=languageSource||localStorage.getItem(languageMarker)==="1";}catch{}
     let state=life.catchUp(life.hydrate(initial,id));
     function notify(){if(!stopped)onChange(state,syncStatus);}
     function importSnapshot(raw){
-      if(!valid(raw)||raw.updatedAt<=state.updatedAt||(!scaled(raw)&&root.AriMorphogenesis.inspect(state.live.body).n>100))return false;
+      if(!valid(raw)||!language(raw)||raw.updatedAt<=state.updatedAt||(!scaled(raw)&&root.AriMorphogenesis.inspect(state.live.body).n>100))return false;
       state=life.hydrate(raw,id);return true;
     }
     function save(mergeLocal=true){
       if(stopped)return;
       if(mergeLocal)importSnapshot(rawLocal());
-      try{if(provisional)localStorage.setItem(marker,"1");else localStorage.removeItem(marker);if(legacySource)localStorage.setItem(legacyMarker,"1");else localStorage.removeItem(legacyMarker);localStorage.setItem(key,JSON.stringify(state));}
+      try{if(provisional)localStorage.setItem(marker,"1");else localStorage.removeItem(marker);if(legacySource)localStorage.setItem(legacyMarker,"1");else localStorage.removeItem(legacyMarker);if(languageSource)localStorage.setItem(languageMarker,"1");else localStorage.removeItem(languageMarker);localStorage.setItem(key,JSON.stringify(state));}
       catch{syncStatus="Device storage unavailable";}
       notify();
     }
@@ -38,29 +39,29 @@
         if(error)throw error;
         const remote=data?.state;
         // A new device's provisional organism must NEVER overwrite an existing cloud lifetime.
-        if(provisional||(legacySource&&valid(remote)&&scaled(remote))){
+        if(provisional||(valid(remote)&&((legacySource&&scaled(remote))||(languageSource&&language(remote))))){
           provisional=false;
           if(valid(remote)){
-            state=life.catchUp(life.hydrate(remote,id));legacySource=!scaled(remote);syncStatus="Existing cloud organism restored";save(false);return;
+            state=life.catchUp(life.hydrate(remote,id));legacySource=!scaled(remote);languageSource=!language(remote);syncStatus="Existing cloud organism restored";save(false);return;
           }
           save();
         }
         let snapshot=state;
         if(remote&&valid(remote)&&remote.updatedAt>snapshot.updatedAt){
-          if(importSnapshot(remote)){legacySource=!scaled(remote);save(false);syncStatus="Cloud state reconciled";notify();return;}
+          if(importSnapshot(remote)||(languageSource&&!language(remote)&&scaled(remote)&&valid(remote)&&(state=life.hydrate(remote,id)))){legacySource=!scaled(remote);languageSource=!language(remote);save(false);syncStatus="Cloud state reconciled";notify();return;}
           // A legacy cloud write cannot replace an already expanded local organism.
           if(!scaled(remote)&&root.AriMorphogenesis.inspect(state.live.body).n>100){state={...state,updatedAt:Math.max(Date.now(),remote.updatedAt+1)};snapshot=state;save(false);}else return;
         }
         // Conditional update guards against a concurrent write from another device.
-        if(remote&&valid(remote)&&remote.updatedAt===snapshot.updatedAt&&remote.live?.v===life.VERSION&&remote.live?.body?.v===1&&scaled(remote)&&remote.live?.body?.mech?.v===1&&remote.live?.body?.org?.v===1&&remote.live?.comm?.v===1&&remote.live?.semi?.v===1){
-          if(legacySource){legacySource=false;save(false);}syncStatus="Cloud synced";notify();return;
+        if(remote&&valid(remote)&&remote.updatedAt===snapshot.updatedAt&&remote.live?.v===life.VERSION&&remote.live?.body?.v===1&&scaled(remote)&&remote.live?.body?.mech?.v===1&&remote.live?.body?.org?.v===1&&remote.live?.comm?.v===1&&remote.live?.semi?.v===1&&language(remote)){
+          if(legacySource||languageSource){legacySource=false;languageSource=false;save(false);}syncStatus="Cloud synced";notify();return;
         }
         let result;
         if(remote)result=await client().from(TABLE).update({state:snapshot}).eq("user_id",id).eq("state->>updatedAt",String(remote.updatedAt)).select("user_id");
         else result=await client().from(TABLE).upsert({user_id:id,state:snapshot},{onConflict:"user_id",ignoreDuplicates:true}).select("user_id");
         if(stopped)return;
         if(result.error)throw result.error;
-        if(result.data?.length){legacySource=false;save(false);}
+        if(result.data?.length){legacySource=false;languageSource=false;save(false);}
         syncStatus=result.data?.length?"Cloud synced":"Local state · concurrent write; will reconcile";
         notify();
       }catch{if(!stopped){syncStatus="Local state · cloud retry pending";notify();}}

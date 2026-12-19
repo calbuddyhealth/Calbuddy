@@ -92,3 +92,25 @@ test("public interaction and owner diagnostics use the same persistent account m
   assert.match(read("js/ari-life-home.js"),/AriLifeSession\.open\(id/);assert.match(read("js/ari-live-lab.js"),/AriLifeSession\.open\(id/);
   assert.doesNotMatch(read("js/ari-communication.js"),/fetch\(|\/api\/|OPENAI_API_KEY/);
 });
+
+test("language dictionary abstains on sparse or ambiguous evidence and distinguishes actual beneficial responses",()=>{
+  let s=healthy("dictionary");
+  for(let i=0;i<10;i++){
+    const before=withWindow({...s,energy:.58},2,0,1,1);
+    s=life.respond({...before,live:{...before.live,comm:{...before.live.comm,aid:0}}},2,i+1);
+    if(i===0)assert.equal(comm.dictionary(s.live.comm)[0].need,-1);
+  }
+  const d=comm.dictionary(s.live.comm)[0];assert.equal(d.glyph,"△");assert.equal(d.need,0);assert.equal(d.action,2);assert.equal(d.n,10);assert.deepEqual(d.visible,[10,10]);assert.deepEqual(d.muted,[0,0]);
+  for(let i=0;i<5;i++){
+    const before=withWindow({...s,energy:.58},2,0,0,1);
+    s=life.respond({...before,live:{...before.live,comm:{...before.live.comm,aid:0}}},2,i+20);
+  }
+  const muted=comm.dictionary(s.live.comm)[0];assert.equal(muted.n,10);assert.deepEqual(muted.muted,[5,5]);assert.equal(muted.action,2);
+  for(let i=0;i<10;i++){
+    const before=withWindow({...s,live:{...s.live,fatigue:.8}},2,1);
+    s=life.respond({...before,live:{...before.live,comm:{...before.live.comm,aid:0}}},3,i+30);
+  }
+  assert.equal(comm.dictionary(s.live.comm)[0].need,-1);
+  const prior=structuredClone(s.live.comm);delete prior.e;const migrated=comm.hydrate(prior);
+  assert.deepEqual(migrated.q,prior.q);assert.deepEqual(comm.dictionary(migrated),[]);
+});

@@ -23,7 +23,7 @@
     }
     function update(s){
       lastState=s;const d=s?.live?.semi;
-      if(d){memory.textContent=semi.inspect(d).length+"/"+semi.MAX+" learned sign slots";
+      if(d){memory.textContent=semi.count(d)+"/"+semi.MAX+" learned sign slots";
         let message="No sign pending.";
         if(d.p){const [key,m,left,guess,confidence]=d.p;message=semi.display(key)+" · "+(guess<0?"Meaning uncertain":(m===0?semi.EVENTS[guess]:semi.SECTORS[guess])+" anticipated ("+confidence+"% of learned outcomes)")+" · "+left+" cycles to respond.";}
         else if(d.last){const [key,m,guess,outcome,confidence]=d.last;message=semi.display(key)+" · Ari "+(guess<0?"abstained":"predicted "+(m===0?semi.EVENTS[guess]:semi.SECTORS[guess]))+"; observed "+(m===0?semi.EVENTS[outcome]:semi.SECTORS[outcome])+(m===2?" · "+(guess===outcome?"correct":"not correct"):"")+(confidence?" · "+confidence+"% prior confidence":"");}

@@ -90,7 +90,7 @@ test("compound output is a learned choice and costs more; muted combinations can
   assert.deepEqual(comm.sequence(muted.live.comm),[]);assert.equal(after.live.comm.c,muted.live.comm.c);
 });
 test("lexicon capacity and migration preserve organism; persisted learned vocabulary survives hydration",()=>{
-  let s=create();for(let i=0;i<25;i++)s=teach(s,"t:word"+i,i%4,4);
+  let s=create();for(let i=0;i<semi.MAX+9;i++)s=teach(s,"t:word"+i,i%4,4);
   assert.equal(semi.inspect(s.live.semi).length,semi.MAX);
   assert.deepEqual(life.hydrate(JSON.parse(JSON.stringify(s)),"jose",s.updatedAt),s);
   const prior=structuredClone(s);delete prior.live.semi;delete prior.live.comm.c;
@@ -116,4 +116,26 @@ test("public sign interaction and owner-only diagnostics use same runtime; migra
   assert.match(read("js/ari-live-lab.js"),/owner:true/);assert.doesNotMatch(read("js/ari-life-home.js"),/owner:true/);
   assert.doesNotMatch(read("js/ari-semiogenesis.js"),/fetch\(|\/api\/|OPENAI_API_KEY/);
   assert.match(read("supabase/migrations/20261219120640_ari_semiogenesis_snapshot_capacity.sql"),/8192/);
+});
+
+test("learned event anticipation affects actual choices, not energy directly, and cannot affect hidden or critical cycles",()=>{
+  let changes=0,eligible=0;
+  for(let i=0;i<32;i++){
+    let s=create("event-"+i);
+    for(let j=0;j<4;j++){s=life.receiveSign(s,"t:recovery",0,s.updatedAt+1);s=life.respond({...s,live:{...s.live,comm:{...s.live.comm,aid:0}}},3,s.updatedAt+1);}
+    s={...s,energy:.69+(i%5)*.025,live:{...s.live,reserve:.24,fatigue:.12+(i%8)*.05}};
+    const heard=life.receiveSign(s,"t:recovery",0,s.updatedAt+1);
+    assert.equal(heard.energy,s.energy);
+    assert.equal(heard.live.semi.p[3],3);
+    const baseline=life.step(s),actual=life.step(heard);
+    eligible+=actual.live.languageEffects[0]-s.live.languageEffects[0];
+    if(actual.live.lastChoice!==baseline.live.lastChoice){
+      changes++;assert.equal(actual.live.languageEffects[1],s.live.languageEffects[1]+1);
+    }
+    const hidden=life.step(heard,{signalAvailable:false}),hiddenBaseline=life.step(s,{signalAvailable:false});
+    assert.equal(hidden.live.lastChoice,hiddenBaseline.live.lastChoice);
+    const critical={...heard,energy:.02,live:{...heard.live,reserve:.02}};
+    assert.equal(life.step(critical).live.languageEffects[0],critical.live.languageEffects[0]);
+  }
+  assert.ok(eligible>0);assert.ok(changes>0);
 });

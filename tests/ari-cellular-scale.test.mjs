@@ -49,7 +49,7 @@ test("new local storage and cloud reconciliation protect a scaled body from a ne
  const read=p=>fs.readFileSync(new URL("../"+p,import.meta.url),"utf8"),ctx=vm.createContext({Date:class extends Date{static now(){return clock;}},calbuddySupabase:client,localStorage:{getItem:k=>store.get(k)||null,setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)},document:{hidden:false,addEventListener(){},removeEventListener(){}},setInterval:()=>1,clearInterval(){},addEventListener(){},removeEventListener(){}});
  for(const p of ["ari-life-engine","ari-mechanogenesis","ari-organogenesis","ari-morphogenesis","ari-communication","ari-semiogenesis","ari-life-runtime","ari-life-session"])vm.runInContext(read("js/"+p+".js"),ctx);
  const session=ctx.AriLifeSession.open("scale");await new Promise(setImmediate);assert.equal(ctx.AriMorphogenesis.inspect(session.getState().live.body).n,500);assert.equal(writes,0);
- assert.ok(store.has("arixp.life.v2:scale"));store.set("arixp.life.v1:scale",JSON.stringify({...old,updatedAt:99999}));session.touch();assert.equal(ctx.AriMorphogenesis.inspect(session.getState().live.body).n,500);
+ assert.ok(store.has("arixp.life.v3:scale"));store.set("arixp.life.v1:scale",JSON.stringify({...old,updatedAt:99999}));session.touch();assert.equal(ctx.AriMorphogenesis.inspect(session.getState().live.body).n,500);
  session.close();
 });
 test("large rendering uses simplified visible tissue and owner-only capacity controls",()=>{
@@ -57,4 +57,19 @@ test("large rendering uses simplified visible tissue and owner-only capacity con
  globalThis.AriLifeRenderer.drawMorphology(fake,320,320,s,.5,.2,0);
  const read=p=>fs.readFileSync(new URL("../"+p,import.meta.url),"utf8"),home=read("home.html"),lab=read("ari-artificial-life-lab.html");
  assert.doesNotMatch(home,/id="liveCapacity"/);assert.match(lab,/id="liveCapacity"/);assert.match(lab,/value="1000"/);
+});
+
+test("full 1,000-cell body and 500 learned signs fit the existing 24 KiB storage constraint",()=>{
+ const s=fixture(1000),semi=globalThis.AriSemiogenesis;
+ for(let i=0;i<500;i++){
+   s.live.semi=semi.hear(s.live.semi,"t:sign"+i,1);
+   s.live.semi=semi.reveal(s.live.semi,i%4,s.seed,i);
+ }
+ assert.equal(semi.count(s.live.semi),500);
+ s.live.comm.e=" _".trim().repeat(600);s.live.comm.n.fill(1e7);s.live.comm.stats=s.live.comm.stats.map(()=>[1e7,1e7,1e7]);
+ s.live.semi.m.fill(1e7);s.live.languageEffects=[1e7,1e7];
+ const bytes=Buffer.byteLength(JSON.stringify(s).replaceAll('":','": ').replaceAll(",",", "));
+ assert.ok(bytes<24576,"serialized bytes "+bytes);
+ assert.deepEqual(L.hydrate(JSON.parse(JSON.stringify(s)),"scale",s.updatedAt),s);
+ console.log("Full body + vocabulary snapshot bytes:",bytes);
 });

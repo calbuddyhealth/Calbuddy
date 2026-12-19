@@ -11,7 +11,7 @@
   function initial(s){
     return {v:VERSION,body:body.seed(),comm:communication.seed(),semi:signs.seed(),lastCycleAt:s.updatedAt,reserve:.18,fatigue:.22,weights:seedWeights(s.seed),pred:Array.from({length:4},()=>[1,0]),updates:0,
       thinkingCycles:0,thinkingSignals:0,activeCycles:0,dormantCycles:0,restCycles:0,forageCycles:0,
-      drive:0,forecastError:.2,lastChoice:4,activation:Array(H).fill(0),
+      drive:0,forecastError:.2,lastChoice:4,languageEffects:[0,0],activation:Array(H).fill(0),
       // Inherited appearance traits remain individual; morphology plastically follows lived activity.
       traits:Array.from({length:3},(_,i)=>round(.35+.3*base.noise(s.seed,i,63))),
       morphology:.12,adaptation:{generation:0,accepted:0,rejected:0,phase:"baseline",count:0,sum:0,baseline:0,parent:null},challenge:"stable",remaining:0,observations:[],lastAmbient:0,lastHarvest:0,lastCost:0};
@@ -23,6 +23,7 @@
     clean.lastCycleAt=bounded(v.lastCycleAt,0,now,s.updatedAt);
     for(const k of ["fatigue","drive","forecastError","morphology","lastAmbient","lastHarvest","lastCost"])clean[k]=unit(v[k],fresh[k]);
     clean.reserve=bounded(v.reserve,0,RESERVE_MAX,fresh.reserve);
+    clean.languageEffects=fresh.languageEffects.map((_,i)=>integer(v.languageEffects?.[i]));clean.languageEffects[1]=Math.min(...clean.languageEffects);
     for(const k of ["updates","thinkingCycles","thinkingSignals","activeCycles","dormantCycles","restCycles","forageCycles"])clean[k]=integer(v[k]);
     clean.lastChoice=integer(v.lastChoice,4);clean.challenge=ENV.includes(v.challenge)?v.challenge:"stable";clean.remaining=integer(v.remaining,24);
     if(!clean.remaining||clean.challenge==="stable"){clean.challenge="stable";clean.remaining=0;}
@@ -91,14 +92,20 @@
       const novelty=a===4?0:Math.min(.013,.005*Math.sqrt(Math.log(t+2)/(s.visits[a]+1)))*s.curiosity;
       // Separate energy/recovery, novelty and learned-value signals; the safety floor has precedence.
       const hint=l.semi.h, conveyed=a!==4&&hint?.[0]===a ? .045*hint[2]/100 : 0;
-      const score=4*reduction + (a===4?0:.032*forecasts[a])+novelty+.025*clamp(neural.q[a],-1,1)+conveyed;
-      return {a,score,predicted};
+      // Only grounded prior events can bias preparation. Never give energy from a word.
+      const pending=l.semi.p, event=pending?.[1]===0&&pending[4]>=70?pending[3]:-1;
+      const safe=s.energy>.65&&s.energy+l.reserve>.85;
+      const prepare=safe&&a===4&&event===2?.035*pending[4]/100:safe&&a===4&&event===3?.04*pending[4]/100:0;
+      const baseline=4*reduction + (a===4?0:.032*forecasts[a])+novelty+.025*clamp(neural.q[a],-1,1);
+      return {a,score:baseline+conveyed+prepare,baseline,predicted};
     });
     const critical=s.energy+l.reserve<.24;
-    candidates.sort((x,y)=>critical
-      ? (y.predicted.energy+y.predicted.reserve)-(x.predicted.energy+x.predicted.reserve)||y.score-x.score||x.a-y.a
-      : y.score-x.score||x.a-y.a);
-    return {action:candidates[0].a,forecasts,activation:neural.h.map(round)};
+    const cmp=(x,y,key)=>critical
+      ? (y.predicted.energy+y.predicted.reserve)-(x.predicted.energy+x.predicted.reserve)||y.baseline-x.baseline||x.a-y.a
+      : y[key]-x[key]||x.a-y.a;
+    const baseline=candidates.slice().sort((x,y)=>cmp(x,y,"baseline"))[0].a;
+    candidates.sort((x,y)=>cmp(x,y,"score"));
+    return {action:candidates[0].a,forecasts,activation:neural.h.map(round),languageEligible:!critical&&candidates.some(x=>x.score!==x.baseline),languageChanged:!critical&&candidates[0].a!==baseline};
   }
   // Small inherited trait variants are tried on actual lived cycles, not copied simulations.
   // This is bounded within-individual parameter selection, not population reproduction.
@@ -124,7 +131,7 @@
   }
   function step(s,{now=s.live.lastCycleAt+STEP_MS,dormant=false,thinking=false,signalAvailable=true}={}){
     const l=s.live,t=s.tick+1,env=l.remaining>0?l.challenge:"stable",environment=dormant?"stable":env;
-    const sensed=senses(s,t,environment),decisionState=signalAvailable&&!thinking?s:{...s,live:{...l,semi:{...l.semi,h:null}}},choice=dormant?{action:4,forecasts:sensed.cues,activation:l.activation}:act(decisionState,sensed,environment,thinking,t);
+    const sensed=senses(s,t,environment),decisionState=signalAvailable&&!thinking?s:{...s,live:{...l,semi:{...l.semi,h:null,p:null}}},choice=dormant?{action:4,forecasts:sensed.cues,activation:l.activation}:act(decisionState,sensed,environment,thinking,t);
     const a=choice.action,rest=a===4,actual=rest?0:field(s,t,environment,a),p=physiology(s,a,actual,environment,!dormant&&thinking,t);
     const comm=communication.step(s,t,{dormant,thinking:thinking||!signalAvailable});
     if(comm.cost){p.energy=round(clamp(p.energy-comm.cost));p.cost=round(p.cost+comm.cost);}
@@ -139,7 +146,7 @@
       pred[a][1]=round(clamp(pred[a][1]+.045*e,-.5,.5));
       memory[a]=round(clamp(memory[a]+.24*(actual-memory[a])));discoveries+=visits[a]===0?1:0;visits[a]++;
     }
-    const live={...l,body:development?.body??l.body,comm:comm.comm,semi:signs.step(l.semi,s.seed,t,{dormant,available:signalAvailable&&!thinking}),lastCycleAt:now,reserve:p.reserve,fatigue:p.fatigue,drive:round(after),forecastError:error,
+    const live={...l,body:development?.body??l.body,comm:comm.comm,languageEffects:choice.languageEligible?[Math.min(1e7,l.languageEffects[0]+1),Math.min(1e7,l.languageEffects[1]+(choice.languageChanged?1:0))]:l.languageEffects,semi:signs.step(l.semi,s.seed,t,{dormant,available:signalAvailable&&!thinking}),lastCycleAt:now,reserve:p.reserve,fatigue:p.fatigue,drive:round(after),forecastError:error,
       activation:choice.activation,pred,lastChoice:a,lastAmbient:p.ambient,lastHarvest:p.harvest,lastCost:p.cost,
       dormantCycles:l.dormantCycles+(dormant?1:0),activeCycles:l.activeCycles+(dormant?0:1),thinkingCycles:l.thinkingCycles+(!dormant&&thinking?1:0),
       restCycles:l.restCycles+(!dormant&&rest?1:0),forageCycles:l.forageCycles+(!dormant&&!rest?1:0),remaining:dormant?l.remaining:Math.max(0,l.remaining-1)};

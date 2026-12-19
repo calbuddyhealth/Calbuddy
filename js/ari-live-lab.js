@@ -39,16 +39,20 @@
     el("liveCommCount").textContent=totals[0];el("liveCommHelpful").textContent=totals[2];el("liveCommAborted").textContent=c.aborted;
     const needs=cm.needs(s),ctx=needs.indexOf(Math.max(...needs));
     el("liveCommValues").textContent="Current need: "+cm.NEEDS[ctx]+" · Learned reward estimates: "+c.q.slice(ctx*5,ctx*5+5).map((v,i)=>cm.PATTERNS[i]+" "+v.toFixed(3)).join(" · ");
+    el("liveNeedReadings").textContent=needs.map((v,i)=>cm.NEEDS[i]+" "+pct(v)).join(" · ")+" · "+b.needs.map((v,i)=>m.names[i+2]+" "+pct(v)).join(" · ");
+    el("liveLanguageInfluence").textContent=l.languageEffects[1]+" / "+l.languageEffects[0]+" eligible live choices changed versus the no-sign scoring baseline.";
     el("liveCommControl").textContent=(c.trial?c.trial+" active cycles left · ":"No active trial · ")+c.control.map((x,i)=>(i?"Visible":"Muted")+": "+x[1]+"/"+x[0]+" responses, "+x[2]+" helpful").join(" · ");
     ["liveCommResources","liveCommRecovery","liveCommCue"].forEach(id=>el(id).disabled=c.aid===s.tick+1);
     const rows=(id,values)=>{const target=el(id);target.replaceChildren();for(const cells of values){const row=document.createElement("tr");for(const value of cells){const cell=document.createElement("td");cell.textContent=String(value);row.append(cell);}target.append(row);}};
+    rows("liveLanguageDictionary",cm.dictionary(c).map(x=>[x.glyph,x.need<0?"Unresolved":cm.NEEDS[x.need]+" association",x.n?pct(x.share)+" · "+x.n+" windows":"No visible windows",x.replies+" replied / "+x.helpful+" helpful",x.action?cm.RESPONSES[x.action]+" · "+x.actionCount+"/"+x.benefits+" relevant improvements":"Not established",x.visible[0]&&x.muted[0]?"Visible "+x.visible[1]+"/"+x.visible[0]+" vs muted "+x.muted[1]+"/"+x.muted[0]:"Awaiting both trial arms"]));
     rows("liveCommStats",c.stats.map((x,i)=>[cm.PATTERNS[i],...x]));
     rows("liveCommTrace",[...c.trace].reverse().map(([tick,a,need,v,res,delta,reward,trial,second=0])=>[tick,cm.PATTERNS[a]+(second?" → "+cm.PATTERNS[second]:""),cm.NEEDS[need],a?(v?"Visible":"Muted"):"Quiet",cm.RESPONSES[res],delta.toFixed(3),reward.toFixed(3)]));
     const sm=window.AriSemiogenesis,ss=l.semi,lexicon=sm.inspect(ss),combos=cm.combinations(c),metrics=ss.m;
     signUI?.update(s);
     el("liveSemiSlots").textContent=lexicon.length+"/"+sm.MAX;el("liveSemiEvents").textContent=metrics[3]+"/"+metrics[2]+" · "+metrics[1]+" observed";el("liveSemiTeaching").textContent=metrics[4];el("liveSemiProbe").textContent=metrics[6]+"/"+metrics[5]+" · "+metrics[7]+" abstained";el("liveSemiRandom").textContent=metrics[8]+"/"+metrics[5];el("liveSemiCombos").textContent=combos.filter(x=>x.second).reduce((sum,x)=>sum+x.count,0);
     el("liveSemiHint").textContent=ss.h?"Learned cue biases foraging toward "+sm.SECTORS[ss.h[0]]+" · "+ss.h[1]+" cycles · "+ss.h[2]+"% learned confidence":"No active learned field cue. Ari chooses its own actions.";
-    rows("liveSemiLexicon",lexicon.map(x=>[x.sign,x.event.guess<0?"Uncertain":sm.EVENTS[x.event.guess],x.event.confidence+"% · "+x.event.n+" observations",x.sector.guess<0?"Uncertain":sm.SECTORS[x.sector.guess],x.sector.confidence+"% · "+x.sector.n+" observations"]));
+    el("liveSemiShowing").textContent="Showing "+Math.min(50,lexicon.length)+" most recent of "+lexicon.length+" learned signs; full memory is included in the state export.";
+    rows("liveSemiLexicon",lexicon.slice(-50).reverse().map(x=>[x.sign,x.event.guess<0?"Uncertain":sm.EVENTS[x.event.guess],x.event.confidence+"% · "+x.event.n+" observations",x.sector.guess<0?"Uncertain":sm.SECTORS[x.sector.guess],x.sector.confidence+"% · "+x.sector.n+" observations"]));
     rows("liveSemiCombinationTable",combos.sort((a,b)=>b.count-a.count).map(x=>[cm.NEEDS[x.need],cm.PATTERNS[x.first]+(x.second?" → "+cm.PATTERNS[x.second]:""),x.count,x.value.toFixed(2)]));
     const trace=el("liveObservations");trace.replaceChildren();
     for(const [tick,energy,reserve,fatigue,action,env,cognition] of [...l.observations].reverse()){
