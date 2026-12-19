@@ -2,14 +2,14 @@
 // Keeps the version-1 snapshot envelope for the existing RLS-protected table.
 (function(root){
   "use strict";
-  const body=root.AriMorphogenesis, base=root.AriLife, VERSION=2, STEP_MS=base.STEP_MS, RESERVE_MAX=.35, I=7,H=6,A=5,N=H*(I+1)+A*(H+1);
+  const communication=root.AriCommunication, body=root.AriMorphogenesis, base=root.AriLife, VERSION=2, STEP_MS=base.STEP_MS, RESERVE_MAX=.35, I=7,H=6,A=5,N=H*(I+1)+A*(H+1);
   const clamp=base.clamp, round=x=>Math.round(x*10000)/10000, unit=(x,f=0)=>clamp(Number.isFinite(x)?x:f);
   const bounded=(x,min,max,f)=>Number.isFinite(x)?clamp(x,min,max):f;
   const integer=(x,max=10000000)=>Math.floor(bounded(x,0,max,0));
   const seedWeights=seed=>Array.from({length:N},(_,i)=>round((base.noise(seed,i,51)-.5)*.45));
   const ENV=["stable","shift","scarcity"];
   function initial(s){
-    return {v:VERSION,body:body.seed(),lastCycleAt:s.updatedAt,reserve:.18,fatigue:.22,weights:seedWeights(s.seed),pred:Array.from({length:4},()=>[1,0]),updates:0,
+    return {v:VERSION,body:body.seed(),comm:communication.seed(),lastCycleAt:s.updatedAt,reserve:.18,fatigue:.22,weights:seedWeights(s.seed),pred:Array.from({length:4},()=>[1,0]),updates:0,
       thinkingCycles:0,thinkingSignals:0,activeCycles:0,dormantCycles:0,restCycles:0,forageCycles:0,
       drive:0,forecastError:.2,lastChoice:4,activation:Array(H).fill(0),
       // Inherited appearance traits remain individual; morphology plastically follows lived activity.
@@ -19,7 +19,7 @@
   function hydrate(raw,seed,now=Date.now()){
     const s=base.hydrate(raw,seed,now),fresh=initial(s),v=raw?.seed===s.seed&&raw?.live?.v===VERSION?raw.live:null;
     if(!v)return {...s,live:{...fresh,morphology:s.growth}};
-    const clean={...fresh,body:body.hydrate(v.body)};
+    const clean={...fresh,body:body.hydrate(v.body),comm:communication.hydrate(v.comm)};
     clean.lastCycleAt=bounded(v.lastCycleAt,0,now,s.updatedAt);
     for(const k of ["fatigue","drive","forecastError","morphology","lastAmbient","lastHarvest","lastCost"])clean[k]=unit(v[k],fresh[k]);
     clean.reserve=bounded(v.reserve,0,RESERVE_MAX,fresh.reserve);
@@ -36,7 +36,7 @@
       clean.adaptation={generation:integer(a.generation),accepted:integer(a.accepted),rejected:integer(a.rejected),
         phase:a.phase==="variant"&&parent?"variant":"baseline",count:integer(a.count,23),sum:bounded(a.sum,0,24,0),baseline:unit(a.baseline),parent};
     }
-    clean.observations=Array.isArray(v.observations)?v.observations.slice(-16).filter(x=>Array.isArray(x)&&x.length===7&&x.every(Number.isFinite)).map(x=>[integer(x[0]),unit(x[1]),bounded(x[2],0,RESERVE_MAX,0),unit(x[3]),integer(x[4],4),integer(x[5],2),integer(x[6],1)]):[];
+    clean.observations=Array.isArray(v.observations)?v.observations.slice(-10).filter(x=>Array.isArray(x)&&x.length===7&&x.every(Number.isFinite)).map(x=>[integer(x[0]),unit(x[1]),bounded(x[2],0,RESERVE_MAX,0),unit(x[3]),integer(x[4],4),integer(x[5],2),integer(x[6],1)]):[];
     return {...s,live:clean};
   }
   function create(seed,now=Date.now()){return hydrate(base.create(seed,now),seed,now);}
@@ -120,10 +120,12 @@
     }
     return {traits,adaptation:{...a,sum:round(a.sum)}};
   }
-  function step(s,{now=s.live.lastCycleAt+STEP_MS,dormant=false,thinking=false}={}){
+  function step(s,{now=s.live.lastCycleAt+STEP_MS,dormant=false,thinking=false,signalAvailable=true}={}){
     const l=s.live,t=s.tick+1,env=l.remaining>0?l.challenge:"stable",environment=dormant?"stable":env;
     const sensed=senses(s,t,environment),choice=dormant?{action:4,forecasts:sensed.cues,activation:l.activation}:act(s,sensed,environment,thinking,t);
     const a=choice.action,rest=a===4,actual=rest?0:field(s,t,environment,a),p=physiology(s,a,actual,environment,!dormant&&thinking,t);
+    const comm=communication.step(s,t,{dormant,thinking:thinking||!signalAvailable});
+    if(comm.cost){p.energy=round(clamp(p.energy-comm.cost));p.cost=round(p.cost+comm.cost);}
     const development=dormant?null:body.develop(s,p,sensed.cues,environment,thinking,t);
     if(development){p.energy=round(clamp(p.energy-development.cost));p.cost=round(p.cost+development.cost);}
     const before=drive(s.energy,l.reserve,l.fatigue),after=drive(p.energy,p.reserve,p.fatigue);
@@ -135,7 +137,7 @@
       pred[a][1]=round(clamp(pred[a][1]+.045*e,-.5,.5));
       memory[a]=round(clamp(memory[a]+.24*(actual-memory[a])));discoveries+=visits[a]===0?1:0;visits[a]++;
     }
-    const live={...l,body:development?.body??l.body,lastCycleAt:now,reserve:p.reserve,fatigue:p.fatigue,drive:round(after),forecastError:error,
+    const live={...l,body:development?.body??l.body,comm:comm.comm,lastCycleAt:now,reserve:p.reserve,fatigue:p.fatigue,drive:round(after),forecastError:error,
       activation:choice.activation,pred,lastChoice:a,lastAmbient:p.ambient,lastHarvest:p.harvest,lastCost:p.cost,
       dormantCycles:l.dormantCycles+(dormant?1:0),activeCycles:l.activeCycles+(dormant?0:1),thinkingCycles:l.thinkingCycles+(!dormant&&thinking?1:0),
       restCycles:l.restCycles+(!dormant&&rest?1:0),forageCycles:l.forageCycles+(!dormant&&!rest?1:0),remaining:dormant?l.remaining:Math.max(0,l.remaining-1)};
@@ -149,7 +151,7 @@
       live.updates=l.updates+1;
       if(env==="stable"&&!thinking)Object.assign(live,adaptTraits(l,s.seed,after));
       live.morphology=round(clamp(l.morphology+.013*(clamp(.5*next.growth+.3*(1-live.fatigue)+.2*(1-error))-l.morphology)));
-      if(live.activeCycles%4===0)live.observations=[...l.observations,[t,p.energy,p.reserve,p.fatigue,a,ENV.indexOf(env),thinking?1:0]].slice(-16);
+      if(live.activeCycles%4===0)live.observations=[...l.observations,[t,p.energy,p.reserve,p.fatigue,a,ENV.indexOf(env),thinking?1:0]].slice(-10);
     }
     return next;
   }
@@ -157,12 +159,36 @@
     const elapsed=Math.max(0,Math.min(60,Math.floor((now-s.live.lastCycleAt)/STEP_MS)));
     if(!elapsed)return s;let next=s;for(let i=0;i<elapsed;i++)next=step(next,{dormant:true});return {...next,updatedAt:Math.max(s.updatedAt+1,now),live:{...next.live,lastCycleAt:now}};
   }
-  function touch(s,now=Date.now()){return {...base.touch(s,now),live:{...s.live,fatigue:round(clamp(s.live.fatigue-.025))}};}
-  function thinkingSignal(s,now=Date.now()){return {...s,updatedAt:now,live:{...s.live,thinkingSignals:s.live.thinkingSignals+1}};}
+  function respond(s,kind,now=Date.now()){
+    if(!Number.isInteger(kind)||kind<1||kind>4||(kind>=2&&s.live.comm.aid===s.tick+1))return s;
+    let next={...s,updatedAt:now,live:{...s.live}};
+    if(kind===1){next={...base.touch(s,now),live:{...s.live,fatigue:round(clamp(s.live.fatigue-.025))}};}
+    if(kind===2)next.energy=round(clamp(s.energy+.12));
+    if(kind===3)next.live.fatigue=round(clamp(s.live.fatigue-.18));
+    if(kind===4){
+      // Provide labeled examples from the actual synthetic field, then measure post-update residual.
+      const env=s.live.remaining?s.live.challenge:"stable",t=s.tick+1,{cues}=senses(s,t,env);
+      let total=0;
+      next.live.pred=s.live.pred.map(([w,b],i)=>{
+        const actual=field(s,t,env,i),e=actual-clamp(w*cues[i]+b),nw=round(clamp(w+.15*e*cues[i],0,1.5)),nb=round(clamp(b+.12*e,-.5,.5));
+        total+=Math.abs(actual-clamp(nw*cues[i]+nb));return [nw,nb];
+      });
+      next.live.forecastError=round(.65*s.live.forecastError+.35*total/4);next.predictionError=next.live.forecastError;
+    }
+    next.live.drive=round(drive(next.energy,next.live.reserve,next.live.fatigue));
+    next.stability=round(clamp(1-next.live.drive));
+    next.live.comm=communication.response(s,next,kind);
+    if(kind>=2)next.live.comm={...next.live.comm,aid:s.tick+1};
+    return next;
+  }
+  function touch(s,now=Date.now()){return respond(s,1,now);}
+  function communicationTrial(s,on,now=Date.now()){return {...s,updatedAt:now,live:{...s.live,comm:communication.trial(s.live.comm,on)}};}
+  function suspendCommunication(s,now=Date.now()){const comm=communication.abort(s.live.comm);return comm===s.live.comm?s:{...s,updatedAt:now,live:{...s.live,comm}};}
+  function thinkingSignal(s,now=Date.now()){return {...s,updatedAt:now,live:{...s.live,thinkingSignals:s.live.thinkingSignals+1,comm:communication.abort(s.live.comm)}};}
   function challenge(s,kind,now=Date.now()){
     if(!ENV.includes(kind))return s;
     return {...s,updatedAt:now,live:{...s.live,challenge:kind,remaining:kind==="stable"?0:12}};
   }
   function isolate(s,k,now=Date.now()){return {...s,updatedAt:now,live:{...s.live,body:body.isolate(s.live.body,k)}};}
-  root.AriLifeRuntime=Object.freeze({isolate,VERSION,STEP_MS,RESERVE_MAX,create,hydrate,step,catchUp,touch,thinkingSignal,challenge,drive,senses,physiology});
+  root.AriLifeRuntime=Object.freeze({respond,communicationTrial,suspendCommunication,isolate,VERSION,STEP_MS,RESERVE_MAX,create,hydrate,step,catchUp,touch,thinkingSignal,challenge,drive,senses,physiology});
 })(globalThis);

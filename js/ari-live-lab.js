@@ -3,7 +3,7 @@
   "use strict";
   const el=id=>document.getElementById(id),pct=x=>Number.isFinite(x)?Math.round(x*100)+"%":"—";
   let session=null,state=null,dispose=null;
-  const interventions=["liveScarcity","liveShift","liveRestore","liveContact","liveExport","liveSync","liveIsolateMetabolism","liveIsolateTransport","liveIsolateSensing","liveIsolateRepair","liveRestoreFunction"];
+  const interventions=["liveScarcity","liveShift","liveRestore","liveContact","liveExport","liveSync","liveIsolateMetabolism","liveIsolateTransport","liveIsolateSensing","liveIsolateRepair","liveRestoreFunction","liveCommContact","liveCommResources","liveCommRecovery","liveCommCue","liveCommTrial","liveCommStopTrial"];
   function update(s,status){
     state=s;const l=s.live;
     el("liveStatus").textContent=status+" · "+(l.remaining?l.challenge+" · "+l.remaining+" active cycles remaining":"Normal environment");
@@ -18,6 +18,17 @@
     el("liveNeeds").textContent="Unmet needs: "+b.needs.map((v,i)=>m.names[i+2]+" "+pct(v)).join(" · ");
     el("liveFunctions").textContent="Active function: "+[f.metabolism,f.transport,f.sensing,f.repair].map((v,i)=>m.names[i+2]+" "+pct(v)).join(" · ");
     el("liveIsolation").textContent=b.remaining?m.names[b.isolation]+" function suppressed · "+b.remaining+" cycles left":"All cell functions enabled.";
+    const c=l.comm,cm=window.AriCommunication,code=cm.visible(c),w=c.w;
+    el("liveCommAction").textContent=w?(code?cm.PATTERNS[code]:w[0]?"Muted pattern":"Silence window"):"Quiet";
+    const totals=c.stats.slice(1).reduce((a,x)=>a.map((v,i)=>v+x[i]),[0,0,0]);
+    el("liveCommCount").textContent=totals[0];el("liveCommHelpful").textContent=totals[2];el("liveCommAborted").textContent=c.aborted;
+    const needs=cm.needs(s),ctx=needs.indexOf(Math.max(...needs));
+    el("liveCommValues").textContent="Current need: "+cm.NEEDS[ctx]+" · Learned reward estimates: "+c.q.slice(ctx*5,ctx*5+5).map((v,i)=>cm.PATTERNS[i]+" "+v.toFixed(3)).join(" · ");
+    el("liveCommControl").textContent=(c.trial?c.trial+" active cycles left · ":"No active trial · ")+c.control.map((x,i)=>(i?"Visible":"Muted")+": "+x[1]+"/"+x[0]+" responses, "+x[2]+" helpful").join(" · ");
+    ["liveCommResources","liveCommRecovery","liveCommCue"].forEach(id=>el(id).disabled=c.aid===s.tick+1);
+    const rows=(id,values)=>{const target=el(id);target.replaceChildren();for(const cells of values){const row=document.createElement("tr");for(const value of cells){const cell=document.createElement("td");cell.textContent=String(value);row.append(cell);}target.append(row);}};
+    rows("liveCommStats",c.stats.map((x,i)=>[cm.PATTERNS[i],...x]));
+    rows("liveCommTrace",[...c.trace].reverse().map(([tick,a,need,v,res,delta,reward,trial])=>[tick,cm.PATTERNS[a],cm.NEEDS[need],a?(v?"Visible":"Muted"):"Quiet",cm.RESPONSES[res],delta.toFixed(3),reward.toFixed(3)]));
     const trace=el("liveObservations");trace.replaceChildren();
     for(const [tick,energy,reserve,fatigue,action,env,cognition] of [...l.observations].reverse()){
       const row=document.createElement("tr");
@@ -26,7 +37,7 @@
   }
   function lock(){
     session?.close();session=null;dispose?.();dispose=null;state=null;
-    for(const id of interventions)el(id).disabled=true;el("liveObservations").replaceChildren();
+    for(const id of interventions)el(id).disabled=true;el("liveObservations").replaceChildren();el("liveCommStats").replaceChildren();el("liveCommTrace").replaceChildren();
     el("liveStatus").textContent="Owner verification required.";
   }
   function unlock(id){
@@ -38,6 +49,9 @@
   }
   ["liveIsolateMetabolism","liveIsolateTransport","liveIsolateSensing","liveIsolateRepair"].forEach((id,i)=>el(id).addEventListener("click",()=>{if(session&&window.confirm("Temporarily suppress this function in your own Ari for 12 active cycles? Its cells remain intact."))session.isolate(i+2);}));
   el("liveRestoreFunction").addEventListener("click",()=>session?.isolate(0));
+  ["liveCommContact","liveCommResources","liveCommRecovery","liveCommCue"].forEach((id,i)=>el(id).addEventListener("click",()=>session?.respond(i+1)));
+  el("liveCommTrial").addEventListener("click",()=>session?.communicationTrial(true));
+  el("liveCommStopTrial").addEventListener("click",()=>session?.communicationTrial(false));
   el("liveScarcity").addEventListener("click",()=>{if(session&&window.confirm("Apply scarcity to your own living Ari for 12 active cycles (about 48 seconds on an open page)? The normal environment returns automatically."))session.challenge("scarcity");});
   el("liveShift").addEventListener("click",()=>{if(session&&window.confirm("Change your own Ari's resource locations for 12 active cycles?"))session.challenge("shift");});
   el("liveRestore").addEventListener("click",()=>session?.challenge("stable"));

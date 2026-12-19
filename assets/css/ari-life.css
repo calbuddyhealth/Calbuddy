@@ -16,3 +16,19 @@
 .ari-life-caption {position:absolute;bottom:7%;left:0;right:0;text-align:center;font:600 10px/1.15 system-ui;letter-spacing:.20em;color:#344da1;text-transform:uppercase;pointer-events:none;}
 @media (max-height:650px){.ari-life-home-hero{min-height:90px}.ari-life-caption{bottom:4%}}
 @media (prefers-reduced-motion:reduce){.ari-life-home-hero:active{transform:none}}
+/* Optional, account-only organism interaction. Positioned away from the composer. */
+.ari-communicate {position:absolute;z-index:6;right:clamp(12px,4vw,30px);top:clamp(9px,4%,28px);pointer-events:auto;max-width:calc(100vw - 24px);font-family:system-ui,sans-serif;}
+.ari-communicate[hidden],.ari-interact-panel[hidden]{display:none!important}
+.ari-communicate-toggle{border:1px solid #bdc9eb;background:rgba(250,253,255,.96);box-shadow:0 3px 14px #3a68ad17;border-radius:999px;color:#213b88;padding:8px 12px;font-size:12px;font-weight:650;min-height:36px;cursor:pointer}
+.ari-communicate-toggle[data-signaling="true"]{border-color:#5a7fce;box-shadow:0 0 14px #38c9eb5c}
+.ari-interact-panel{position:absolute;top:calc(100% + 7px);right:0;width:min(290px,calc(100vw - 28px));padding:12px;border:1px solid #c8d5ee;border-radius:17px;background:#f8fbff;box-shadow:0 10px 30px #223d7c26;color:#182b62;font-size:13px}
+.ari-interact-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.ari-interact-head button{background:transparent;border:0;color:#263b6b;font-size:23px;line-height:1;min-width:32px;min-height:32px;cursor:pointer}
+.ari-interact-panel p{margin:6px 0 9px;line-height:1.35}
+.ari-interact-actions{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.ari-interact-actions button,.ari-sound-toggle{border:1px solid #c5d3ed;background:#fff;border-radius:10px;color:#25458a;font-size:12px;font-weight:600;padding:8px 7px;min-height:37px;cursor:pointer}
+.ari-interact-actions button:disabled{opacity:.55;cursor:default}
+.ari-sound-toggle{margin-top:7px;width:100%}
+.ari-interact-note{font-size:11px;color:#5c688b}
+.conversation-mode .ari-communicate,.ari-keyboard-mode .ari-communicate{visibility:hidden;pointer-events:none}
+@media(max-height:650px){.ari-interact-panel{max-height:35vh;overflow:auto}}

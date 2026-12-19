@@ -1,26 +1,66 @@
 // Actual homepage organism uses the same persistent runtime and account record as the owner lab.
 (function(root){
   "use strict";
-  const life=root.AriLifeRuntime;
-  if(!life||!root.AriLifeSession)return;
+  const life=root.AriLifeRuntime,comm=root.AriCommunication;
+  if(!life||!comm||!root.AriLifeSession)return;
   // Account storage namespace remains arixp.life.v1: (managed by AriLifeSession).
-  let session=null,state=life.create("preview"),mode="idle",mounted=false;
-  function deactivate(){session?.close();session=null;state=life.create("preview");mode="idle";}
+  let session=null,state=life.create("preview"),mode="idle",mounted=false,audio=null,sound=false,lastSound=-1;
+  const el=id=>document.getElementById(id);
+  const canSignal=()=>{const app=el("ariApp");return !document.hidden&&mode!=="thinking"&&!!app?.classList.contains("welcome-mode")&&!app.classList.contains("ari-keyboard-mode");};
+  const renderState=()=>canSignal()||!state.live.comm.w?state:{...state,live:{...state.live,comm:comm.abort(state.live.comm)}};
+  function panel(open){
+    const p=el("ariInteractPanel"),b=el("ariInteractToggle");if(!p||!b)return;
+    p.hidden=!open;b.setAttribute("aria-expanded",String(open));
+  }
+  function playSignal(code,id){
+    if(!sound||!audio||audio.state!=="running"||!code||id===lastSound||!canSignal())return;
+    lastSound=id;
+    // Quiet, short, original tones; sound requires explicit opt-in in this page session.
+    const frequencies=[[0],[440],[523,523],[330,495],[660,440]][code],start=audio.currentTime;
+    for(let i=0;i<frequencies.length;i++){
+      const osc=audio.createOscillator(),gain=audio.createGain(),t=start+i*.22;
+      osc.type="sine";osc.frequency.value=frequencies[i];gain.gain.setValueAtTime(0,t);gain.gain.linearRampToValueAtTime(.035,t+.025);gain.gain.exponentialRampToValueAtTime(.0001,t+.18);osc.connect(gain);gain.connect(audio.destination);osc.start(t);osc.stop(t+.20);
+    }
+  }
+  function update(next){
+    state=next;const c=next.live.comm,code=canSignal()?comm.visible(c):0,caption=el("ariLifeCaption"),hero=el("ariHero"),toggle=el("ariInteractToggle"),status=el("ariSignalStatus");
+    if(hero)hero.setAttribute("aria-label","Interact with Ari. "+(code?"Signal pattern "+code+".":next.lastAction==="rest"?"Resting.":"Exploring."));
+    if(caption)caption.textContent=code?"ARI · SIGNAL "+code:"ARI";
+    if(toggle){toggle.textContent=code?"Ari signal "+code+" · Interact":"Interact with Ari";toggle.dataset.signaling=String(!!code);}
+    if(status){const message=code?"Signal "+code+" · "+comm.PATTERNS[code]:"Ari is quiet.";if(status.textContent!==message)status.textContent=message;}
+    document.querySelectorAll("[data-ari-life-response]").forEach(b=>{b.disabled=Number(b.dataset.ariLifeResponse)>=2&&c.aid===next.tick+1;});
+    try{playSignal(code,c.w?.[5]);}catch{/* audio is optional */}
+  }
+  function deactivate(){
+    session?.close();session=null;state=life.create("preview");mode="idle";panel(false);lastSound=-1;sound=false;
+    if(audio){try{void audio.close().catch(()=>{});}catch{}audio=null;}
+    if(el("ariSoundToggle")){el("ariSoundToggle").textContent="Signal sound off";el("ariSoundToggle").setAttribute("aria-pressed","false");}
+    if(el("ariCommunicate"))el("ariCommunicate").hidden=true;update(state);
+  }
   function activate(id){
     if(!id||session?.id===id)return;
     deactivate();
-    session=root.AriLifeSession.open(id,(next)=>{
-      state=next;const hero=document.getElementById("ariHero");
-      if(hero)hero.setAttribute("aria-label","Interact with Ari. "+(next.lastAction==="rest"?"Resting":"Exploring")+".");
-    });
+    session=root.AriLifeSession.open(id,update,{canSignal});
+    if(el("ariCommunicate"))el("ariCommunicate").hidden=false;
+  }
+  function respond(kind){
+    if(!session||!canSignal())return;
+    session.respond(kind);
+    el("ariHeroCanvas")?.dispatchEvent(new Event("ari-life-pulse"));
   }
   function setup(){
     if(mounted)return;mounted=true;
-    for(const id of ["ariHeroCanvas","ariThinkingSequence"])root.AriLifeRenderer?.mount(document.getElementById(id),()=>state,()=>mode);
-    document.getElementById("ariHero")?.addEventListener("click",()=>{
-      if(!session)return;session.touch();document.getElementById("ariHeroCanvas")?.dispatchEvent(new Event("ari-life-pulse"));
-      const subtitle=document.getElementById("ariLifeCaption");
-      if(subtitle){subtitle.textContent="Signal received";root.setTimeout(()=>{subtitle.textContent="ARI";},1600);}
+    for(const id of ["ariHeroCanvas","ariThinkingSequence"])root.AriLifeRenderer?.mount(el(id),renderState,()=>mode);
+    if(root.MutationObserver&&el("ariApp"))new root.MutationObserver(()=>{if(!canSignal()){panel(false);session?.suspendSignal();}update(state);}).observe(el("ariApp"),{attributes:true,attributeFilter:["class"]});
+    el("ariHero")?.addEventListener("click",()=>respond(1));
+    el("ariInteractToggle")?.addEventListener("click",()=>panel(el("ariInteractPanel")?.hidden));
+    el("ariInteractClose")?.addEventListener("click",()=>{panel(false);el("ariInteractToggle")?.focus();});
+    document.querySelectorAll("[data-ari-life-response]").forEach(b=>b.addEventListener("click",()=>respond(Number(b.dataset.ariLifeResponse))));
+    el("ariSoundToggle")?.addEventListener("click",async()=>{
+      if(!session)return;
+      if(sound){sound=false;el("ariSoundToggle").textContent="Signal sound off";el("ariSoundToggle").setAttribute("aria-pressed","false");return;}
+      const Constructor=root.AudioContext||root.webkitAudioContext;if(!Constructor){el("ariSoundToggle").textContent="Sound unavailable";return;}
+      try{if(!audio)audio=new Constructor();await audio.resume();if(!session||audio.state!=="running")return;sound=true;el("ariSoundToggle").textContent="Signal sound on";el("ariSoundToggle").setAttribute("aria-pressed","true");}catch{el("ariSoundToggle").textContent="Sound unavailable";}
     });
     root.calbuddySupabase?.auth?.onAuthStateChange?.((event,s)=>{
       if(event==="SIGNED_OUT")deactivate();
@@ -30,5 +70,5 @@
       }
     });
   }
-  root.AriLifeHome=Object.freeze({setup,activate,deactivate,setMode(value){mode=value==="thinking"?"thinking":"idle";session?.setMode(mode);}});
+  root.AriLifeHome=Object.freeze({setup,activate,deactivate,setMode(value){mode=value==="thinking"?"thinking":"idle";if(mode==="thinking")panel(false);session?.setMode(mode);}});
 })(globalThis);
