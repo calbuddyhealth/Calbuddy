@@ -73,7 +73,7 @@
     finally{busy=false;buttonState();}
   }
   function lock(message){
-    stop();dispose?.();sessionId=null;history=[];el("lifeLabWorkspace").hidden=true;el("lifeLabAccess").textContent=message;
+    stop();dispose?.();window.AriGenesisLab?.lock();sessionId=null;history=[];el("lifeLabWorkspace").hidden=true;el("lifeLabAccess").textContent=message;
   }
   async function init(){
     try{
@@ -86,6 +86,7 @@
       try{state=life.hydrate(JSON.parse(localStorage.getItem("arixp.owner.life.specimen:"+sessionId)||"null"),"owner-specimen");history=JSON.parse(localStorage.getItem("arixp.owner.life.history:"+sessionId)||"[]");if(!Array.isArray(history))history=[];}catch{history=[];}
       el("lifeLabAccess").textContent="Owner verified · experiments are isolated from member organisms.";
       el("lifeLabWorkspace").hidden=false;
+      window.AriGenesisLab?.unlock(sessionId);
       dispose=window.AriLifeRenderer.mount(el("lifeLabCanvas"),()=>state,()=>handle?"thinking":"idle");
       el("lifeProviderState").textContent="OpenAI: "+(config.openai?"configured":"not configured")+" · Token Pass: "+(config.tokenPass?"configured":"requires a scoped key and model");
       refresh();renderHistory();buttonState();
