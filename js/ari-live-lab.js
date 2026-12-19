@@ -31,6 +31,10 @@
     el("liveMotorReach").textContent=pct(f.motorReach);el("liveSupportReach").textContent=pct(f.supportReach);el("liveTransportReach").textContent=pct(f.transportReach);
     el("liveIntegratedMuscle").textContent=f.integratedMuscle+" / "+f.counts[7];
     el("liveIntegrationStatus").textContent="Integrated muscles: local excitation "+pct(f.integratedExcitation)+" · nutrient availability "+pct(f.integratedNutrients)+".";
+    const nav=l.nav,countBits=x=>x.toString(2).replaceAll("0","").length;
+    el("liveNavDistance").textContent=nav.distance.toFixed(3);el("liveNavRegions").textContent=countBits(nav.seen)+" / 16";
+    el("liveNavProgress").textContent=nav.progress.toFixed(3);el("liveNavAttempts").textContent=nav.n.reduce((a,b)=>a+b,0);
+    el("liveNavGait").textContent=(nav.gait<0?"Resting":"Motor rhythm "+(nav.gait+1))+" · Learned progress estimates: "+nav.q.map((v,i)=>(i+1)+": "+v.toFixed(3)+" ("+nav.n[i]+" trials)").join(" · ");
     drawHabitat(f);
     el("liveCapacity").value=String(f.limit);el("liveCapacityCount").textContent=f.n+" / "+f.limit;el("liveCandidateChecks").textContent=f.checks.toLocaleString();el("liveSnapshotBytes").textContent=(new TextEncoder().encode(JSON.stringify(s)).length/1024).toFixed(1)+" KB";el("liveCapacityStatus").textContent=f.n>=f.limit?"Growth ceiling reached; existing tissue will continue remodeling.":"Births depend on internal needs and resources.";
     el("liveCellTypes").textContent=f.counts.slice(1).map((n,i)=>m.names[i+1]+" "+n).join(" · ");
@@ -84,7 +88,7 @@
   el("liveOrganProbe").addEventListener("click",()=>{
     if(!session||!state)return;const at=state.tick,rows=window.AriLifeRuntime.organProbe(state),target=el("liveOrganProbeRows");target.replaceChildren();
     for(const {label,available,enabled,suppressed} of rows){const row=document.createElement("tr");for(const value of [label,available?enabled.toFixed(4):"Not developed",available?suppressed.toFixed(4):"—"]){const cell=document.createElement("td");cell.textContent=value;row.append(cell);}target.append(row);}
-    probeHistory=[{at:Date.now(),tick:at,modelRevision:3,rows},...probeHistory].slice(0,20);try{localStorage.setItem("arixp.owner.life.probes.v1:"+session.id,JSON.stringify(probeHistory));}catch{};
+    probeHistory=[{at:Date.now(),tick:at,modelRevision:4,rows},...probeHistory].slice(0,20);try{localStorage.setItem("arixp.owner.life.probes.v1:"+session.id,JSON.stringify(probeHistory));}catch{};
     el("liveProbeStatus").textContent="Matched one-cycle comparison from tick "+at+". A difference is model evidence, not independent validation or proof of an organ.";
   });
   el("liveRestoreFunction").addEventListener("click",()=>session?.isolate(0));

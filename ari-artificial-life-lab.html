@@ -34,10 +34,10 @@
 </div></details><details class="lab-fold"><summary>Cell mechanics</summary><div class="lab-fold-content">      <h3>Cell mechanics</h3>
       <p class="lab-note">Cells move off-grid, adhere, repel under compression, and form local supporting matrix. Actual contacts determine delivery and differentiation. Growth is limited by space, energy and matter.</p>
       <div class="lab-metrics"><div><span>Physical contacts</span><strong id="liveContacts">—</strong></div><div><span>Compression index</span><strong id="livePressure">—</strong></div><div><span>Matrix coverage</span><strong id="liveMatrix">—</strong></div><div><span>Remodeling / cycle</span><strong id="liveMovement">—</strong></div></div>
-</div></details><details class="lab-fold"><summary>Tissues and organ functions</summary><div class="lab-fold-content">      <h3>Functional integration</h3><div class="lab-metrics"><div><span>Muscles reached by sensory relay</span><strong id="liveMotorReach">—</strong></div><div><span>Muscles connected to support</span><strong id="liveSupportReach">—</strong></div><div><span>Muscles near transport</span><strong id="liveTransportReach">—</strong></div><div><span>Muscles with all three pathways</span><strong id="liveIntegratedMuscle">—</strong></div></div><p id="liveIntegrationStatus" class="lab-note"></p><p class="lab-note">These measurements come from actual cell contacts. Sensory relay, structural attachment, and nutrient availability now constrain muscle work. Pathway coverage is not independent proof of organ function.</p><h3>Organogenesis</h3>
+</div></details><details class="lab-fold"><summary>Tissues and organ functions</summary><div class="lab-fold-content">      <h3>Functional integration</h3><div class="lab-metrics"><div><span>Muscles reached by sensory relay</span><strong id="liveMotorReach">—</strong></div><div><span>Muscles connected to support</span><strong id="liveSupportReach">—</strong></div><div><span>Muscles near transport</span><strong id="liveTransportReach">—</strong></div><div><span>Muscles with all three pathways</span><strong id="liveIntegratedMuscle">—</strong></div></div><p id="liveIntegrationStatus" class="lab-note"></p><p class="lab-note">These measurements come from actual cell contacts. Sensory relay, structural attachment, and nutrient availability now constrain muscle work. Pathway coverage is not independent proof of organ function.</p><h3>Locomotion and spatial learning</h3><div class="lab-metrics"><div><span>Distance since habitat upgrade</span><strong id="liveNavDistance">—</strong></div><div><span>Habitat regions visited</span><strong id="liveNavRegions">—</strong></div><div><span>Net progress toward resources</span><strong id="liveNavProgress">—</strong></div><div><span>Motor learning attempts</span><strong id="liveNavAttempts">—</strong></div></div><p id="liveNavGait" class="lab-note"></p><h3>Organogenesis</h3>
       <p class="lab-note">Support cells mineralize under load; contractile cells spend energy to pull on neighbors. Local excitation, carrier transfer and waste clearance operate through real contacts. Junctions are evidence of organization, not proof of mature organs.</p>
       <canvas id="liveHabitat" width="360" height="240" aria-label="Digital habitat: four resource patches, obstacles and current Ari position"></canvas>
-      <p class="lab-note">Cyan: Ari’s position · green: resource patches · slate: obstacles. Movement changes resource access. Distance is measured in abstract habitat units.</p>
+      <p class="lab-note">Cyan: Ari’s position · green: resource patches · slate: obstacles. The actual homepage uses the same habitat. Movement changes resource access; distance is in abstract habitat units. Motor rhythms learn from realized progress, not animations.</p>
       <div class="lab-metrics"><div><span>Support links</span><strong id="liveSupportLinks">—</strong></div><div><span>Mineral stiffness</span><strong id="liveStiffness">—</strong></div><div><span>Contractile links</span><strong id="liveMuscleLinks">—</strong></div><div><span>Sensory–muscle junctions</span><strong id="liveMotorLinks">—</strong></div><div><span>Support–muscle attachments</span><strong id="liveAttachments">—</strong></div><div><span>Transport junctions</span><strong id="liveConduits">—</strong></div><div><span>Distance traveled</span><strong id="liveDistance">—</strong></div><div><span>Contraction / cycle</span><strong id="liveContraction">—</strong></div><div><span>Contractile energy cost</span><strong id="liveWork">—</strong></div><div><span>Carrier availability</span><strong id="liveNutrients">—</strong></div><div><span>Carrier flux / cycle</span><strong id="liveFlux">—</strong></div><div><span>Waste burden</span><strong id="liveWaste">—</strong></div><div><span>Waste cleared / cycle</span><strong id="liveClearance">—</strong></div><div><span>Mechanical load</span><strong id="liveLoad">—</strong></div><div><span>Local excitation</span><strong id="liveExcitation">—</strong></div></div>
 </div></details></section></section><section class="lab-view" id="lab-panel-language" role="tabpanel" aria-labelledby="lab-tab-language" hidden><section class="lab-panel live-organism-panel "><h2>Communication & learning</h2>      <h3>Emergent communication</h3>
       <p class="lab-note">Ari chooses a pattern or silence according to its internal needs and learns from actual responses. There are no preset signal meanings. New signals allow up to 32 seconds of active visibility for a response. Responses are optional and affect only this digital organism.</p>
@@ -131,16 +131,16 @@
 <script src="supabase-config.js"></script>
 <script src="js/ari-life-engine.js?v=1.0.0"></script>
 <script src="js/ari-mechanogenesis.js?v=1.2.0"></script>
-<script src="js/ari-organogenesis.js?v=1.2.0"></script>
-<script src="js/ari-morphogenesis.js?v=1.4.0"></script>
+<script src="js/ari-organogenesis.js?v=1.3.0"></script>
+<script src="js/ari-morphogenesis.js?v=1.5.0"></script>
 <script src="js/ari-communication.js?v=1.3.0"></script>
 <script src="js/ari-semiogenesis.js?v=1.1.0"></script>
-<script src="js/ari-life-renderer.js?v=1.7.0"></script>
+<script src="js/ari-life-renderer.js?v=1.8.0"></script>
 <script src="js/ari-genesis-lab.js?v=1.1.0"></script>
-<script src="js/ari-life-runtime.js?v=1.8.0"></script>
-<script src="js/ari-life-session.js?v=1.7.0"></script>
+<script src="js/ari-life-runtime.js?v=1.9.0"></script>
+<script src="js/ari-life-session.js?v=1.8.0"></script>
 <script src="js/ari-semi-ui.js?v=1.1.0"></script>
-<script src="js/ari-live-lab.js?v=1.9.0"></script>
-<script src="js/ari-lab-report.js?v=1.1.0"></script>
+<script src="js/ari-live-lab.js?v=2.0.0"></script>
+<script src="js/ari-lab-report.js?v=1.2.0"></script>
 <script src="js/ari-life-lab.js?v=1.3.0"></script>
 </body></html>

@@ -8,8 +8,36 @@
   const integer=(x,max=10000000)=>Math.floor(bounded(x,0,max,0));
   const seedWeights=seed=>Array.from({length:N},(_,i)=>round((base.noise(seed,i,51)-.5)*.45));
   const ENV=["stable","shift","scarcity"];
+  const NAV_ALPHABET="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+  const navSeed=()=>({v:1,q:[0,0,0],n:[0,0,0],gait:-1,seen:0,sampled:0,blocked:0,atlas:"A".repeat(16),distance:0,progress:0,lastProgress:0,lastThrust:0,attempt:0});
+  function hydrateNav(raw){
+    const n=navSeed();if(raw?.v!==1)return n;
+    const atlas=typeof raw.atlas==="string"&&raw.atlas.length===16&&[...raw.atlas].every(x=>NAV_ALPHABET.includes(x))?raw.atlas:n.atlas;
+    return {...n,q:n.q.map((_,i)=>round(bounded(raw.q?.[i],-1,1,0))),n:n.n.map((_,i)=>integer(raw.n?.[i])),gait:Number.isInteger(raw.gait)&&raw.gait>=0&&raw.gait<3?raw.gait:-1,seen:integer(raw.seen,65535),sampled:integer(raw.sampled,65535),blocked:integer(raw.blocked,65535),atlas,distance:round(bounded(raw.distance,0,1e6,0)),progress:round(bounded(raw.progress,-1e6,1e6,0)),lastProgress:round(bounded(raw.lastProgress,-.42,.42,0)),lastThrust:round(bounded(raw.lastThrust,0,.33,0)),attempt:round(bounded(raw.attempt,0,.42,0))};
+  }
+  function selectGait(s,t){
+    const nav=s.live.nav||navSeed(),count=nav.n.reduce((a,b)=>a+b,0);
+    if(base.noise(s.seed,t,177)<.16)return Math.floor(base.noise(s.seed,t,178)*3);
+    return nav.q.map((q,i)=>q+.15*Math.sqrt(Math.log(count+2)/(nav.n[i]+1))+.002*base.noise(s.seed,t,180+i)).map((score,i)=>({score,i})).sort((a,b)=>b.score-a.score||a.i-b.i)[0].i;
+  }
+  const region=(x,y)=>Math.min(3,Math.max(0,Math.floor((y+8)/4)))*4+Math.min(3,Math.max(0,Math.floor((x+8)/4)));
+  function updateNav(s,development,gait,action,harvest){
+    const nav=s.live.nav||navSeed(),{movement,attempted,progress,thrust,motorCost}=development.locomotion;
+    const [x,y,,distance]=movement,destination=region(x,y),previous=body.capabilities(s.live.body),i=region(previous.x,previous.y),bit=1<<i,visited=Boolean(nav.sampled&bit),q=nav.q.slice(),n=nav.n.slice();
+    let atlas=nav.atlas;
+    if(action!==4){
+      const observed=clamp(harvest/.12),old=NAV_ALPHABET.indexOf(atlas[i])/63,value=visited?.7*old+.3*observed:observed;
+      atlas=atlas.slice(0,i)+NAV_ALPHABET[Math.round(value*63)]+atlas.slice(i+1);
+      // Credit only real progress towards the selected resource minus work/drag. Rest and tiny twitches do not train gait.
+      if(attempted>.001&&!s.live.body.remaining){
+        const reward=clamp(progress/.42-.12*(motorCost/.006),-1,1);
+        n[gait]=Math.min(1e7,n[gait]+1);q[gait]=round(q[gait]+Math.max(.05,1/n[gait])*(reward-q[gait]));
+      }
+    }
+    return {...nav,q,n,gait:action===4?-1:gait,seen:nav.seen|bit|(1<<destination),sampled:action===4?nav.sampled:nav.sampled|bit,blocked:attempted>distance+.015?nav.blocked|(1<<destination):nav.blocked,atlas,distance:round(Math.min(1e6,nav.distance+distance)),progress:round(clamp(nav.progress+progress,-1e6,1e6)),lastProgress:progress,lastThrust:thrust,attempt:attempted};
+  }
   function initial(s){
-    return {v:VERSION,body:body.seed(),comm:communication.seed(),semi:signs.seed(),lastCycleAt:s.updatedAt,reserve:.18,fatigue:.22,weights:seedWeights(s.seed),pred:Array.from({length:4},()=>[1,0]),updates:0,
+    return {v:VERSION,nav:navSeed(),body:body.seed(),comm:communication.seed(),semi:signs.seed(),lastCycleAt:s.updatedAt,reserve:.18,fatigue:.22,weights:seedWeights(s.seed),pred:Array.from({length:4},()=>[1,0]),updates:0,
       thinkingCycles:0,thinkingSignals:0,activeCycles:0,dormantCycles:0,restCycles:0,forageCycles:0,
       drive:0,forecastError:.2,lastChoice:4,languageEffects:[0,0],activation:Array(H).fill(0),
       // Inherited appearance traits remain individual; morphology plastically follows lived activity.
@@ -19,7 +47,7 @@
   function hydrate(raw,seed,now=Date.now()){
     const s=base.hydrate(raw,seed,now),fresh=initial(s),v=raw?.seed===s.seed&&raw?.live?.v===VERSION?raw.live:null;
     if(!v)return {...s,live:{...fresh,morphology:s.growth}};
-    const clean={...fresh,body:body.hydrate(v.body),comm:communication.hydrate(v.comm),semi:signs.hydrate(v.semi)};
+    const clean={...fresh,nav:hydrateNav(v.nav),body:body.hydrate(v.body),comm:communication.hydrate(v.comm),semi:signs.hydrate(v.semi)};
     clean.lastCycleAt=bounded(v.lastCycleAt,0,now,s.updatedAt);
     for(const k of ["fatigue","drive","forecastError","morphology","lastAmbient","lastHarvest","lastCost"])clean[k]=unit(v[k],fresh[k]);
     clean.reserve=bounded(v.reserve,0,RESERVE_MAX,fresh.reserve);
@@ -92,7 +120,11 @@
     const candidates=Array.from({length:5},(_,a)=>{
       const predicted=physiology(s,a,a===4?0:forecasts[a],env,thinking,t);
       const reduction=before-drive(predicted.energy,predicted.reserve,predicted.fatigue);
-      const novelty=a===4?0:Math.min(.013,.005*Math.sqrt(Math.log(t+2)/(s.visits[a]+1)))*s.curiosity;
+      const f=body.capabilities(l.body),O=root.AriOrganogenesis,heading=O.steer({h:[f.x,f.y]},a),nav=l.nav||navSeed();
+      const looked=region(clamp(f.x+heading[0]*2,-8,8),clamp(f.y+heading[1]*2,-8,8)),known=Boolean(nav.seen&(1<<looked)),obstructed=Boolean(nav.blocked&(1<<looked));
+      const remembered=nav.sampled&(1<<looked)?NAV_ALPHABET.indexOf(nav.atlas[looked])/63:0;
+      const spatial=a!==4&&s.energy>.75&&s.energy+l.reserve>.9?.004*(!known?1:0)-.003*(obstructed?1:0)+.005*remembered:0;
+      const novelty=a===4?0:Math.min(.013,.005*Math.sqrt(Math.log(t+2)/(s.visits[a]+1)))*s.curiosity+spatial;
       // Separate energy/recovery, novelty and learned-value signals; the safety floor has precedence.
       const hint=l.semi.h, conveyed=a!==4&&hint?.[0]===a ? .045*hint[2]/100 : 0;
       // Only grounded prior events can bias preparation. Never give energy from a word.
@@ -144,7 +176,7 @@
     const a=choice.action,rest=a===4,actual=rest?0:field(s,t,environment,a),p=physiology(s,a,actual,environment,!dormant&&thinking,t);
     const comm=communication.step(s,t,{dormant,thinking:thinking||!signalAvailable});
     if(comm.cost){p.energy=round(clamp(p.energy-comm.cost));p.cost=round(p.cost+comm.cost);}
-    const development=dormant?null:body.develop(s,p,sensed.cues,environment,thinking,t,a);
+    const gait=selectGait(s,t),development=dormant?null:body.develop(s,p,sensed.cues,environment,thinking,t,a,gait);
     if(development){p.energy=round(clamp(p.energy-development.cost));p.cost=round(p.cost+development.cost);}
     const before=drive(s.energy,l.reserve,l.fatigue),after=drive(p.energy,p.reserve,p.fatigue);
     const memory=s.memory.slice(),visits=s.visits.slice(),pred=l.pred.map(x=>x.slice());
@@ -155,7 +187,7 @@
       pred[a][1]=round(clamp(pred[a][1]+.045*e,-.5,.5));
       memory[a]=round(clamp(memory[a]+.24*(actual-memory[a])));discoveries+=visits[a]===0?1:0;visits[a]++;
     }
-    const live={...l,body:development?.body??l.body,comm:comm.comm,languageEffects:choice.languageEligible?[Math.min(1e7,l.languageEffects[0]+1),Math.min(1e7,l.languageEffects[1]+(choice.languageChanged?1:0))]:l.languageEffects,semi:signs.step(l.semi,s.seed,t,{dormant,available:signalAvailable&&!thinking}),lastCycleAt:now,reserve:p.reserve,fatigue:p.fatigue,drive:round(after),forecastError:error,
+    const live={...l,nav:development?updateNav(s,development,gait,a,p.harvest):l.nav,body:development?.body??l.body,comm:comm.comm,languageEffects:choice.languageEligible?[Math.min(1e7,l.languageEffects[0]+1),Math.min(1e7,l.languageEffects[1]+(choice.languageChanged?1:0))]:l.languageEffects,semi:signs.step(l.semi,s.seed,t,{dormant,available:signalAvailable&&!thinking}),lastCycleAt:now,reserve:p.reserve,fatigue:p.fatigue,drive:round(after),forecastError:error,
       activation:choice.activation,pred,lastChoice:a,lastAmbient:p.ambient,lastHarvest:p.harvest,lastCost:p.cost,
       dormantCycles:l.dormantCycles+(dormant?1:0),activeCycles:l.activeCycles+(dormant?0:1),thinkingCycles:l.thinkingCycles+(!dormant&&thinking?1:0),
       restCycles:l.restCycles+(!dormant&&rest?1:0),forageCycles:l.forageCycles+(!dormant&&!rest?1:0),remaining:dormant?l.remaining:Math.max(0,l.remaining-1)};
@@ -225,5 +257,5 @@
       return {label,available:true,enabled:baseline[key],suppressed:isolated.get(role)[key]};
     });
   }
-  root.AriLifeRuntime=Object.freeze({setCapacity,organProbe,receiveSign,revealSign,respond,communicationTrial,suspendCommunication,isolate,VERSION,STEP_MS,RESERVE_MAX,create,hydrate,step,catchUp,touch,thinkingSignal,challenge,drive,senses,physiology});
+  root.AriLifeRuntime=Object.freeze({setCapacity,organProbe,field,selectGait,region,receiveSign,revealSign,respond,communicationTrial,suspendCommunication,isolate,VERSION,STEP_MS,RESERVE_MAX,create,hydrate,step,catchUp,touch,thinkingSignal,challenge,drive,senses,physiology});
 })(globalThis);

@@ -7,7 +7,7 @@
   const finite=(v,a,b,f=0)=>Number.isFinite(v)?clamp(v,a,b):f;
   const code=x=>A[Math.round(clamp(x)*63)],k=v=>v>>3,signal=v=>(v&7)/7;
   const directions=[[1,0],[0,1],[-1,0],[0,-1]],patches=directions.map(([x,y])=>[x*6,y*6]);
-  const obstacles=[[2.6,2.6,1.05],[-3,1.8,.85],[1.8,-3.2,.9]];
+  const obstacles=[[2.6,2.6,1.05],[-3,1.8,.85],[1.8,-3.2,.9]],GAITS=[{frequency:1.15,wavelength:.72},{frequency:1.65,wavelength:.95},{frequency:2.2,wavelength:1.24}];
   function valid(g,raw){return raw?.v===1&&typeof raw.c==="string"&&raw.c.length===M.ids(g).length*5&&[...raw.c].every(x=>A.includes(x));}
   function effective(g,raw){
     if(!valid(g,raw))return g;
@@ -43,18 +43,59 @@
     // Ambient sector harvesting remains available to immature bodies; movement improves access.
     return {access:clamp(1.16-.026*d,.82,1.16),traction:1-.35*Math.max(0,...obstacles.map(([a,b,c])=>clamp(1-(Math.hypot(x-a,y-b)-c)/2)))};
   }
-  function move(o,dx,dy){
-    const old=o.h,x=clamp(old[0]+dx,-8,8),y=clamp(old[1]+dy,-8,8);
-    // Collision is on the represented body center; obstacles are not merely visual.
-    let xx=x,yy=y;
-    for(const [a,b,c] of obstacles){
-      if(Math.hypot(xx-a,yy-b)<c){
-        if(Math.hypot(old[0]-a,yy-b)>=c)xx=old[0];
-        else if(Math.hypot(xx-a,old[1]-b)>=c)yy=old[1];
-        else{xx=old[0];yy=old[1];}
+  // Sense a nearby obstacle, and deflect around its edge rather than teleport past it.
+  function steer(o,action){
+    const target=patches[action];if(!target)return [0,0];
+    const [x,y]=o.h,dx=target[0]-x,dy=target[1]-y,d=Math.hypot(dx,dy);
+    if(d<.12)return [0,0];
+    let ax=dx/d,ay=dy/d;
+    for(const [a,b,radius] of obstacles){
+      const ox=a-x,oy=b-y,dist=Math.hypot(ox,oy);
+      if(dist>radius+2.1||dist<.001)continue;
+      const ux=ox/dist,uy=oy/dist,forward=ax*ux+ay*uy;
+      if(forward>.15){
+        const side=ax*(-uy)+ay*ux>=0?1:-1,avoid=clamp((radius+2.1-dist)/1.65)*forward;
+        ax=ax*(1-avoid)-uy*side*avoid-ux*.28*avoid;
+        ay=ay*(1-avoid)+ux*side*avoid-uy*.28*avoid;
+        const norm=Math.hypot(ax,ay);if(norm>.001){ax/=norm;ay/=norm;}
       }
     }
-    const d=Math.hypot(xx-old[0],yy-old[1]);return [r(xx),r(yy),r(clamp(old[2]+d,0,1e6)),r(d)];
+    return [ax,ay];
+  }
+  function move(o,dx,dy){
+    const old=o.h;let xx=old[0],yy=old[1];
+    // Sweep the represented center in bounded substeps. No crossing a solid obstacle by a large jump.
+    const steps=Math.min(32,Math.max(1,Math.ceil(Math.hypot(dx,dy)/.24)));
+    const clear=(x,y)=>obstacles.every(([a,b,c])=>Math.hypot(x-a,y-b)>=c);
+    let traveled=0;
+    for(let j=0;j<steps;j++){
+      const x=clamp(xx+dx/steps,-8,8),y=clamp(yy+dy/steps,-8,8),beforeX=xx,beforeY=yy;
+      if(clear(x,y)){xx=x;yy=y;}else if(clear(x,yy)){xx=x;}else if(clear(xx,y)){yy=y;}
+      traveled+=Math.hypot(xx-beforeX,yy-beforeY);
+    }
+    return [r(xx),r(yy),r(clamp(old[2]+traveled,0,1e6)),r(traveled)];
+  }
+  // Convert measured local actuation to substrate-coupled thrust in habitat units.
+  // There is no waypoint translation: without a contracting body there is no locomotion.
+  function locomote(g,p,net,o,prepared,motion,action,isolation){
+    const paths=integration(g,net,o,isolation),axis=prepared.axis,dist=Math.hypot(...axis),n=Math.max(1,net.ids.length);
+    if(action===4||!prepared.work||dist<.001)return {movement:move(o,0,0),attempted:0,progress:0,thrust:0,motorCost:prepared.work};
+    let tension=0;
+    for(const i of net.ids)if(k(g[i])===7&&prepared.active[i]>0){
+      const neighbors=net.adj[i],alignment=neighbors.reduce((sum,j)=>{
+        const dx=p[j][0]-p[i][0],dy=p[j][1]-p[i][1],d=Math.hypot(dx,dy);
+        return sum+Math.abs((dx*axis[0]+dy*axis[1])/Math.max(.001,d));
+      },0)/Math.max(1,neighbors.length);
+      const grip=paths.anchored.has(i)?1:.25,relay=paths.motor.has(i)?1:.18,carrier=paths.supplied(i)?1:.50;
+      tension+=prepared.active[i]*alignment*grip*relay*carrier;
+    }
+    const traction=habitat(o,action).traction,thrust=Math.min(.33,35*tension/n)*traction;
+    const drift=motion.drift.map(v=>v*2.5*traction);
+    let dx=drift[0]+axis[0]*thrust,dy=drift[1]+axis[1]*thrust;
+    const magnitude=Math.hypot(dx,dy),scale=magnitude>.42?.42/magnitude:1;dx*=scale;dy*=scale;
+    const movement=move(o,dx,dy),target=patches[action];
+    const progress=Math.hypot(o.h[0]-target[0],o.h[1]-target[1])-Math.hypot(movement[0]-target[0],movement[1]-target[1]);
+    return {movement,attempted:r(Math.hypot(dx,dy)),progress:r(progress),thrust:r(thrust),motorCost:r(prepared.work+.003*movement[3])};
   }
   // All paths use actual contact edges. Role activation can be suppressed without deleting anatomy.
   function integration(g,net,o,isolation=0){
@@ -83,8 +124,8 @@
     }};
   }
   // Local sensory/contractile excitation and load-dependent mineral deposition.
-  function prepare(g,p,net,o,energy,action,t,cues,isolation){
-    const stiff=o.stiff.slice(),exc=o.exc.slice(),active=[],load=[],axis=directions[action]||[0,0];
+  function prepare(g,p,net,o,energy,action,t,cues,isolation,gait=1){
+    const pattern=GAITS[gait]||GAITS[1],stiff=o.stiff.slice(),exc=o.exc.slice(),active=[],load=[],axis=steer(o,action);
     const ids=net.ids,paths=integration(g,net,o,isolation);let mineralCost=0,work=0,contraction=0;
     for(const i of ids){
       const role=k(g[i]),ns=net.adj[i],s=signal(g[i]),q=o.nut[i]||0;
@@ -99,7 +140,7 @@
         stiff[i]=Math.round(next*7)/7;mineralCost+=Math.max(0,stiff[i]-prev)*.00045;
       }else stiff[i]=0;
       const linked=ns.filter(j=>k(g[j])===4||k(g[j])===7),relay=isolation===4?0:linked.reduce((a,j)=>a+(o.exc[j]||0),0)/Math.max(1,linked.length);
-      const wave=.5+.5*Math.sin(t*1.65-(p[i][0]*axis[0]+p[i][1]*axis[1])*.95);
+      const wave=.5+.5*Math.sin(t*pattern.frequency-(p[i][0]*axis[0]+p[i][1]*axis[1])*pattern.wavelength);
       const local=role===4&&isolation!==4&&action!==4?wave*(.35+.65*cues[action])*(.4+.6*net.exposure[i]):0;
       exc[i]=role===4||role===7?clamp(.20*(o.exc[i]||0)+.52*relay+local):0;
       if(role===7&&action!==4&&isolation!==7&&energy>.34){
@@ -113,7 +154,7 @@
     }
     // Hard energy ceiling prevents contraction from draining an organism in one cycle.
     const scale=work>.004?.004/work:1;if(scale<1)for(const i of ids)active[i]*=scale;
-    return {stiff,exc,active,load,work:work>0?Math.max(.0001,r(Math.min(work,.004))):0,mineralCost:r(Math.min(.002,mineralCost)),contraction:r(contraction*scale/Math.max(1,ids.filter(i=>k(g[i])===7).length)),axis,gripPhase:Math.sin(t*1.65)>0?1:-1};
+    return {stiff,exc,active,load,work:work>0?Math.max(.0001,r(Math.min(work,.004))):0,mineralCost:r(Math.min(.002,mineralCost)),contraction:r(contraction*scale/Math.max(1,ids.filter(i=>k(g[i])===7).length)),axis,gripPhase:Math.sin(t*pattern.frequency)>0?1:-1};
   }
   function flow(g,net,o,energy,p,cues,env,isolation){
     const ids=net.ids,nut=o.nut.slice(),waste=o.waste.slice(),n=ids.length;let intake=0,flux=0,clearance=0;
@@ -151,5 +192,5 @@
     const transport=ids.filter(i=>k(g[i])===3),conduits=transport.reduce((a,i)=>a+net.adj[i].filter(j=>j>i&&k(g[j])===3).length,0);
     return {...integration(g,net,o,isolation).metrics,supportStrain,skeletalLinks,contractileLinks,motorLinks,attachments,conduits,stiffness:r(stiffness),nutrients:r(ids.reduce((a,i)=>a+(o.nut[i]||0),0)/n),waste:r(ids.reduce((a,i)=>a+(o.waste[i]||0),0)/n),excitation:r(ids.reduce((a,i)=>a+(o.exc[i]||0),0)/n),x:o.h[0],y:o.h[1],distance:o.h[2],lastDistance:o.h[3],work:o.h[4],flux:o.h[5],clearance:o.h[6],intake:o.h[7],contraction:o.h[8],load:o.h[9]};
   }
-  root.AriOrganogenesis=Object.freeze({effective,legacy,read,pack,integration,prepare,flow,inspect,habitat,move,patches,obstacles});
+  root.AriOrganogenesis=Object.freeze({effective,legacy,read,pack,integration,prepare,flow,inspect,habitat,move,steer,locomote,patches,obstacles,GAITS});
 })(globalThis);

@@ -4,27 +4,52 @@
   const tau = Math.PI * 2;
   const mix = (a,b,t) => a + (b-a)*t;
 
+  // Fit a 16 x 16 habitat inside the stage while leaving room for the visible body.
+  // This is a display projection, not an additional source of locomotion.
+  function habitatProjection(w,h,x,y){
+    const unit=Math.min(w,h)*.31/8;
+    return {unit,x:w/2+x*unit,y:h/2+y*unit};
+  }
+  function drawHabitat(ctx,w,h,s){
+    const O=root.AriOrganogenesis,L=root.AriLifeRuntime,view=habitatProjection(w,h,0,0),unit=view.unit,env=s.live.remaining?s.live.challenge:"stable";
+    const xy=(x,y)=>[view.x+x*unit,view.y+y*unit];
+    ctx.save();
+    ctx.strokeStyle="rgba(104,148,205,.20)";ctx.lineWidth=1;ctx.strokeRect(...xy(-8,-8),16*unit,16*unit);
+    for(let i=-4;i<=4;i+=4){ctx.beginPath();ctx.moveTo(...xy(i,-8));ctx.lineTo(...xy(i,8));ctx.moveTo(...xy(-8,i));ctx.lineTo(...xy(8,i));ctx.stroke();}
+    O.patches.forEach(([x,y],i)=>{
+      const [cx,cy]=xy(x,y),abundance=L.field(s,s.tick,env,i),r=unit*(.75+abundance*.85),glow=ctx.createRadialGradient(cx,cy,0,cx,cy,r*1.8);
+      glow.addColorStop(0,`rgba(42,192,188,${.14+.34*abundance})`);glow.addColorStop(1,"rgba(70,211,197,0)");
+      ctx.fillStyle=glow;ctx.fillRect(cx-r*1.8,cy-r*1.8,r*3.6,r*3.6);
+      ctx.beginPath();ctx.arc(cx,cy,r,0,tau);ctx.lineWidth=1;ctx.strokeStyle=`rgba(11,148,158,${.24+.40*abundance})`;ctx.stroke();
+      ctx.beginPath();ctx.arc(cx,cy,Math.max(2,unit*.14),0,tau);ctx.fillStyle=`rgba(18,154,155,${.40+.45*abundance})`;ctx.fill();
+    });
+    O.obstacles.forEach(([x,y,r])=>{const [cx,cy]=xy(x,y);ctx.beginPath();ctx.arc(cx,cy,r*unit,0,tau);ctx.fillStyle="rgba(94,112,152,.16)";ctx.fill();ctx.lineWidth=1;ctx.strokeStyle="rgba(83,108,149,.40)";ctx.stroke();});
+    ctx.restore();
+  }
   // Membranes and junctions reflect the persisted physical contact network.
-  function drawMorphology(ctx,w,h,s,phase,activity,pulse,signalTime=0){
+  function drawMorphology(ctx,w,h,s,phase,activity,pulse,signalTime=0,view=null){
     const m=root.AriMorphogenesis,b=s.live.body,{g,p,e,organ,net}=m.geometry(b),mechanics=root.AriMechanogenesis;
     const occupied=net.ids, detailed=occupied.length<=250, segments=detailed?28:12, xs=occupied.map(i=>p[i][0]),ys=occupied.map(i=>p[i][1]);
     const x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);
-    const scale=Math.min(Math.min(w,h)*.23,Math.min(w*.77/(x1-x0+1.8),h*.76/(y1-y0+1.8)));
+    const habitat=Boolean(view?.habitat),projected=habitat?habitatProjection(w,h,view.x??organ.h[0],view.y??organ.h[1]):null;
+    if(habitat)drawHabitat(ctx,w,h,s);
+    const cx=projected?.x??w/2+organ.h[0]*Math.min(w,h)*.008,cy=projected?.y??h/2+organ.h[1]*Math.min(w,h)*.008;
+    const scale=Math.min(Math.min(w,h)*(habitat?.075:.23),Math.min(w*(habitat?.35:.77)/(x1-x0+1.8),h*(habitat?.35:.76)/(y1-y0+1.8)));
     const seq=root.AriCommunication?.sequence(s.live.comm)||[],code=seq.length?(seq.length>1&&signalTime%2>1.8?0:seq[Math.floor(signalTime/2)%seq.length]):0, colors=[0,188,268,43,217];
     const cycle=signalTime%1.8;
     const wave=code===1?.5+.5*Math.sin(signalTime*Math.PI*1.25):code===2?Math.max(Math.exp(-((cycle-.22)**2)/.028),Math.exp(-((cycle-.68)**2)/.028)):code===3?.5+.5*Math.sin(signalTime*Math.PI):code===4?.5+.5*Math.sin(signalTime*Math.PI*.9):0;
     const hues=[0,197,181,258,211,282,43,332], loc={};
-    const displacement=code===3?Math.sin(signalTime*2.4)*Math.min(w,h)*.035:0, expansion=code===4?1+wave*.075:1;
+    const displacement=!habitat&&code===3?Math.sin(signalTime*2.4)*Math.min(w,h)*.035:0, expansion=code===4?1+wave*.075:1;
     for(const i of occupied){
       const x=(p[i][0]-(x0+x1)/2)*scale, y=(p[i][1]-(y0+y1)/2)*scale;
       const offset=root.AriLife.noise(s.seed,i,97)*tau;
-      loc[i]=[w/2+organ.h[0]*Math.min(w,h)*.008+x*expansion+displacement+Math.sin(phase*1.1+offset)*scale*.022,h/2+organ.h[1]*Math.min(w,h)*.008+y*expansion+Math.cos(phase*.9+offset)*scale*.022];
+      loc[i]=[cx+x*expansion+displacement+(habitat?0:Math.sin(phase*1.1+offset)*scale*.022),cy+y*expansion+(habitat?0:Math.cos(phase*.9+offset)*scale*.022)];
     }
     ctx.save();ctx.lineCap="round";ctx.lineJoin="round";
     if(code){
-      const rr=Math.min(w,h)*(.31+.045*wave), halo=ctx.createRadialGradient(w/2,h/2,rr*.15,w/2,h/2,rr*1.4);
+      const rr=habitat?Math.max(scale*2,scale*Math.max(x1-x0+1.5,y1-y0+1.5)*(.60+.06*wave)):Math.min(w,h)*(.31+.045*wave), halo=ctx.createRadialGradient(cx,cy,rr*.15,cx,cy,rr*1.4);
       halo.addColorStop(0,`hsla(${colors[code]},95%,63%,${.12+.15*wave})`);halo.addColorStop(1,`hsla(${colors[code]},95%,63%,0)`);
-      ctx.fillStyle=halo;ctx.fillRect(0,0,w,h);ctx.beginPath();ctx.arc(w/2,h/2,rr,0,tau);ctx.lineWidth=Math.max(1.4,Math.min(w,h)*.007);ctx.strokeStyle=`hsla(${colors[code]},88%,47%,${.38+.38*wave})`;ctx.stroke();
+      ctx.fillStyle=halo;ctx.fillRect(0,0,w,h);ctx.beginPath();ctx.arc(cx,cy,rr,0,tau);ctx.lineWidth=Math.max(1.4,Math.min(w,h)*.007);ctx.strokeStyle=`hsla(${colors[code]},88%,47%,${.38+.38*wave})`;ctx.stroke();
     }
     // A continuous tissue envelope follows real cell contacts; matrix reinforces those junctions.
     for(const i of occupied){
@@ -69,12 +94,12 @@
     ctx.restore();
   }
 
-  function mount(canvas, readState, readMode = () => "idle") {
+  function mount(canvas, readState, readMode = () => "idle",options={}) {
     if (!canvas) return () => {};
     const ctx = canvas.getContext("2d");
     if (!ctx) return () => {};
     const reduce = root.matchMedia("(prefers-reduced-motion: reduce)");
-    let disposed = false, frame = 0, last = 0, renderInterval=32, phase = 0, activity = 0, pulse = 0, signalTime=0, signalId=-1;
+    let disposed = false, frame = 0, last = 0, renderInterval=32, phase = 0, activity = 0, pulse = 0, signalTime=0, signalId=-1, displayPos=null, displaySeed=null;
     const onPulse = () => { pulse = 1; };
     canvas.addEventListener("ari-life-pulse", onPulse);
     function render(now) {
@@ -96,7 +121,16 @@
       const W = Math.max(1, Math.floor(w*dpr)), H = Math.max(1, Math.floor(h*dpr));
       if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
       ctx.setTransform(dpr,0,0,dpr,0,0); ctx.clearRect(0,0,w,h);
-      if(live?.body&&root.AriMorphogenesis){drawMorphology(ctx,w,h,s,phase,activity,pulse,signalTime);return;}
+      if(live?.body&&root.AriMorphogenesis){
+        let view=null;
+        if(options.habitat){
+          const f=root.AriMorphogenesis.inspect(live.body),target=[f.x,f.y];
+          if(!displayPos||displaySeed!==s.seed||reduce.matches||Math.hypot(displayPos[0]-f.x,displayPos[1]-f.y)>1.5)displayPos=target;
+          else displayPos=displayPos.map((v,i)=>mix(v,target[i],Math.min(1,dt/180)));
+          displaySeed=s.seed;view={habitat:true,x:displayPos[0],y:displayPos[1]};
+        }
+        drawMorphology(ctx,w,h,s,phase,activity,pulse,signalTime,view);return;
+      }
       const r = Math.min(w,h) * (0.225 + morphology*0.045);
       const cx = w/2 + Math.cos(phase*0.45)*r*0.08, cy = h/2 + Math.sin(phase*0.62)*r*0.09;
       const violet = 245 + (s.seed % 32), cyan = 181 + (s.seed % 15);
@@ -176,5 +210,5 @@
     frame=root.requestAnimationFrame(render);
     return () => { disposed=true; root.cancelAnimationFrame(frame);canvas.removeEventListener("ari-life-pulse",onPulse); };
   }
-  root.AriLifeRenderer = Object.freeze({ mount, drawMorphology });
+  root.AriLifeRenderer = Object.freeze({ mount, drawMorphology, habitatProjection });
 })(globalThis);

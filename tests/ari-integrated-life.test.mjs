@@ -48,7 +48,7 @@ test("trait measurement migration preserves prior lifetime/body and reverts only
 test("export distinguishes revision and observed integration without modifying account",()=>{
   let s=L.create("report",0);for(let i=0;i<80;i++)s=L.step(s);
   const before=JSON.stringify(s),rows=L.organProbe(s),report=R.liveReport(s,"test",[{modelRevision:3,rows}]);
-  assert.equal(report.modelRevision,3);assert.equal(report.language.responseWindowActiveCycles,8);
+  assert.equal(report.modelRevision,4);assert.equal(report.language.responseWindowActiveCycles,8);
   assert.equal(report.summary.integratedMuscles,B.inspect(s.live.body).integratedMuscle);
   assert.equal(JSON.stringify(s),before);
 });

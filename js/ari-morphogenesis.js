@@ -48,29 +48,29 @@
     const metrics={n,limit:b.limit||MAX,checks:net.checks,counts,delivery:r(total/n),poor:r(poor/n),tissues,largest,contacts:net.contacts,pressure:r(net.ids.reduce((a,i)=>a+net.pressure[i],0)/n),matrix:r(net.ids.reduce((a,i)=>a+e[i],0)/n),movement,...O.inspect(g,net,organ,b.remaining?b.isolation:0,p),metabolism:f[2],transport:f[3],sensing:f[4],repair:f[5]};cache.set(b,metrics);return metrics;
   }
   const capabilities=inspect;
-  function develop(s,p,cues,env,thinking,t,action=4){
+  function develop(s,p,cues,env,thinking,t,action=4,gait=1){
     const b=s.live.body,g=decode(b),stats=inspect(b),noise=(i,j)=>root.AriLife.noise(s.seed,t+i,j);
     // Matter enters only through resource acquisition. It is distinct from energy.
     const matter=r(clamp(p.ambient*23+p.harvest*12,0,2));
     let material=Math.min(12,b.material+matter),births=b.births,losses=b.losses,specialized=b.specialized;
     let n=stats.n,spent=0,grew=0;
     const view=geometry(b),raw={p:view.p.map(a=>a.slice()),e:view.e},organ=view.organ,initialNet=view.net,isolation=b.remaining?b.isolation:0;
-    const prepared=O.prepare(g,raw.p,initialNet,organ,p.energy,action,t,cues,isolation);
+    const prepared=O.prepare(g,raw.p,initialNet,organ,p.energy,action,t,cues,isolation,gait);
     // Mineral deposition requires acquired matter. Do not create support material from nothing.
     if(material<prepared.mineralCost*100){prepared.stiff=organ.stiff.slice();prepared.mineralCost=0;}
     material-=prepared.mineralCost*100;
     const motion=M.relax(g,raw.p,raw.e,noise,cues,p.energy,isolation===5,{...prepared,isolateSupport:isolation===6}),pos=motion.p,matrix=motion.e,net=M.graph(g,pos);
-    const habitat=O.habitat(organ,action),movement=O.move(organ,motion.drift[0]*habitat.traction,motion.drift[1]*habitat.traction);
+    const locomotion=O.locomote(g,raw.p,initialNet,organ,prepared,motion,action,isolation),movement=locomotion.movement;
     const flow=O.flow(g,net,organ,p.energy,p,cues,env,isolation);
     const local={stiff:prepared.stiff,exc:prepared.exc,nut:flow.nut,waste:flow.waste,h:[...movement,prepared.work,flow.flux,flow.clearance,flow.intake,prepared.contraction,r(net.ids.reduce((a,i)=>a+prepared.load[i],0)/n)]};
-    spent+=.001*motion.movement+prepared.work+prepared.mineralCost;
+    spent+=.001*motion.movement+prepared.work+prepared.mineralCost+.003*movement[3];
     const needs=[
       clamp(.23+Math.max(0,.81-p.energy)*1.4+Math.max(0,.20-p.reserve)*.9-stats.metabolism*.24+.18*(1-stats.metabolism)),
       clamp(.12+stats.poor*.54+Math.min(.43,(n-1)/38)*(1-stats.transport)-.12*stats.transport+.14*(stats.counts[7]?1-stats.transportReach:0)),
       clamp(.23+s.live.forecastError*1.9+(thinking?.34:0)-stats.sensing*.24+.18*(1-stats.sensing)+.16*(stats.counts[7]?1-stats.motorReach:0)),
       clamp(.20+p.fatigue*.85+stats.poor*.25+stats.waste*.18-stats.repair*.24+.12*(1-stats.repair)),
       clamp(.12+stats.pressure*1.25+local.h[9]*.38+Math.min(.08,(n-1)/160)-stats.stiffness*.16+.13*(stats.counts[7]?1-stats.supportReach:0)),
-      clamp(.10+Math.max(...cues)*.35+Math.max(0,.80-p.energy)*.40+(action!==4?.12:0)-Math.min(.18,stats.distance*.025)-stats.contractileLinks*.006/Math.max(1,n/100))
+      clamp(.10+Math.max(...cues)*.35+Math.max(0,.80-p.energy)*.40+(action!==4?.12:0)-Math.min(.18,stats.lastDistance*.65)-stats.contractileLinks*.006/Math.max(1,n/100))
     ];
     const sector=([dx,dy])=>Math.abs(dx)>=Math.abs(dy)?(dx>=0?0:2):(dy>=0?1:3);
     const degrees=i=>net.adj[i].length;
@@ -126,7 +126,7 @@
 
     }
     const remaining=Math.max(0,b.remaining-1);
-    return {body:{...b,grid:encode(next),mech:M.pack(next,pos,matrix,motion.movement),org:O.pack(next,local),material:r(material),births,losses,specialized,needs:needs.map(r),lastMatter:matter,lastGrowth:grew,lastEnergy:r(spent),isolation:remaining?b.isolation:0,remaining},cost:r(spent)};
+    return {locomotion,body:{...b,grid:encode(next),mech:M.pack(next,pos,matrix,motion.movement),org:O.pack(next,local),material:r(material),births,losses,specialized,needs:needs.map(r),lastMatter:matter,lastGrowth:grew,lastEnergy:r(spent),isolation:remaining?b.isolation:0,remaining},cost:r(spent)};
   }
   function setLimit(b,limit){return LIMITS.includes(limit)?{...b,limit}:b;}
   function isolate(b,k){return [2,3,4,5,6,7].includes(k)?{...b,isolation:k,remaining:12}:{...b,isolation:0,remaining:0};}

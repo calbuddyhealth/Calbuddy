@@ -26,7 +26,7 @@
   function update(next){
     state=next;const c=next.live.comm,sequence=canSignal()?comm.sequence(c):[],code=sequence[0]||0,pattern=sequence.join(" → "),glyph=sequence.length?root.AriSemiogenesis.display(root.AriSemiogenesis.token("g:"+sequence.join(""))):"",caption=el("ariLifeCaption"),hero=el("ariHero"),toggle=el("ariInteractToggle"),status=el("ariSignalStatus");
     if(hero)hero.setAttribute("aria-label","Interact with Ari. "+(code?"Signal pattern "+pattern+".":next.lastAction==="rest"?"Resting.":"Exploring."));
-    if(caption)caption.textContent=code?"ARI · SIGNAL "+glyph:"ARI";
+    if(caption)caption.textContent=code?"ARI · SIGNAL "+glyph:next.lastAction==="rest"?"ARI · RESTING":"ARI · EXPLORING";
     if(toggle){toggle.textContent=code?"Ari signal "+glyph+" · Interact":"Interact with Ari";toggle.dataset.signaling=String(!!code);}
     if(status){const message=code?"Signal "+glyph+" ("+pattern+") · "+sequence.map(x=>comm.PATTERNS[x]).join(" then "):"Ari is quiet.";if(status.textContent!==message)status.textContent=message;}
     document.querySelectorAll("[data-ari-life-response]").forEach(b=>{b.disabled=Number(b.dataset.ariLifeResponse)>=2&&c.aid===next.tick+1;});
@@ -53,7 +53,7 @@
   function setup(){
     if(mounted)return;mounted=true;
     signUI=root.AriSemiUI?.mount(el("ariSemiExchange"),()=>session,{available:canSignal});
-    for(const id of ["ariHeroCanvas","ariThinkingSequence"])root.AriLifeRenderer?.mount(el(id),renderState,()=>mode);
+    for(const id of ["ariHeroCanvas","ariThinkingSequence"])root.AriLifeRenderer?.mount(el(id),renderState,()=>mode,{habitat:id==="ariHeroCanvas"});
     if(root.MutationObserver&&el("ariApp"))new root.MutationObserver(()=>{if(!canSignal()){panel(false);session?.suspendSignal();}update(state);}).observe(el("ariApp"),{attributes:true,attributeFilter:["class"]});
     el("ariHero")?.addEventListener("click",()=>respond(1));
     el("ariInteractToggle")?.addEventListener("click",()=>panel(el("ariInteractPanel")?.hidden));
