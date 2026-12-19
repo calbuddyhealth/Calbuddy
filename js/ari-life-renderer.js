@@ -10,7 +10,7 @@
     const occupied=g.map((x,i)=>i).filter(i=>g[i]), xs=occupied.map(i=>i%m.W),ys=occupied.map(i=>Math.floor(i/m.W));
     const x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);
     const scale=Math.min(Math.min(w,h)*.23,Math.min(w*.77/(x1-x0+1.8),h*.76/(y1-y0+1.8)));
-    const code=root.AriCommunication?.visible(s.live.comm)||0, colors=[0,188,268,43,217];
+    const seq=root.AriCommunication?.sequence(s.live.comm)||[],code=seq.length?(seq.length>1&&signalTime%2>1.8?0:seq[Math.floor(signalTime/2)%seq.length]):0, colors=[0,188,268,43,217];
     const cycle=signalTime%1.8;
     const wave=code===1?.5+.5*Math.sin(signalTime*Math.PI*1.25):code===2?Math.max(Math.exp(-((cycle-.22)**2)/.028),Math.exp(-((cycle-.68)**2)/.028)):code===3?.5+.5*Math.sin(signalTime*Math.PI):code===4?.5+.5*Math.sin(signalTime*Math.PI*.9):0;
     const hues=[0,197,181,258,211,282], loc={};

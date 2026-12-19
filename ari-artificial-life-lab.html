@@ -6,6 +6,7 @@
 <meta name="theme-color" content="#0a1328">
 <title>Artificial Life Laboratory · ARI XP</title>
 <link rel="stylesheet" href="assets/css/ari-life-lab.css?v=1.2.0">
+<link rel="stylesheet" href="assets/css/ari-life.css?v=1.2.0">
 </head>
 <body>
 <main class="life-lab">
@@ -43,6 +44,13 @@
       <div class="lab-actions"><button id="liveCommTrial" type="button" disabled>Start visibility trial</button><button id="liveCommStopTrial" type="button" class="lab-secondary" disabled>Stop trial</button></div>
       <p id="liveCommControl" class="lab-note"></p>
       <div class="genesis-scroll" role="region" aria-label="Recent communication outcomes" tabindex="0"><table class="genesis-table"><thead><tr><th>Tick</th><th>Pattern</th><th>Need</th><th>Output</th><th>Response</th><th>Need reduction</th><th>Net reward</th></tr></thead><tbody id="liveCommTrace"></tbody></table></div>
+      <h3>ARI Semiogenesis · learned signs</h3>
+      <p class="lab-note">Use a sign before providing an interaction or teach a sign for a field sector. A recall probe scores Ari’s committed recognition before revealing the randomly chosen sector. Probes never train the vocabulary. No raw text or microphone data are collected.</p>
+      <div id="liveSemiExchange"></div>
+      <div class="lab-metrics"><div><span>Learned sign slots</span><strong id="liveSemiSlots">—</strong></div><div><span>Event recognition</span><strong id="liveSemiEvents">—</strong></div><div><span>Sector teaching</span><strong id="liveSemiTeaching">—</strong></div><div><span>Blind recall</span><strong id="liveSemiProbe">—</strong></div><div><span>Random comparison</span><strong id="liveSemiRandom">—</strong></div><div><span>Compound attempts</span><strong id="liveSemiCombos">—</strong></div></div>
+      <p id="liveSemiHint" class="lab-note"></p>
+      <div class="genesis-scroll" role="region" aria-label="Learned sign associations" tabindex="0"><table class="genesis-table"><thead><tr><th>Sign</th><th>Expected interaction</th><th>Confidence</th><th>Sector</th><th>Confidence</th></tr></thead><tbody id="liveSemiLexicon"></tbody></table></div>
+      <div class="genesis-scroll" role="region" aria-label="Learned output combinations" tabindex="0"><table class="genesis-table"><thead><tr><th>Need</th><th>Output sequence</th><th>Completed</th><th>Estimated reward</th></tr></thead><tbody id="liveSemiCombinationTable"></tbody></table></div>
       <h3>Live interventions</h3>
       <div class="lab-actions"><button id="liveScarcity" type="button" disabled>Scarcity · 12 cycles</button><button id="liveShift" type="button" disabled>Shift resource field</button><button id="liveRestore" type="button" class="lab-secondary" disabled>Restore normal</button><button id="liveContact" type="button" class="lab-secondary" disabled>Contact</button></div>
       <p class="lab-note">A challenge ends after 12 active cycles (about 48 seconds in an open page). It carries into the homepage. No reset, paid model calls, or member data.</p>
@@ -108,11 +116,13 @@
 <script src="supabase-config.js"></script>
 <script src="js/ari-life-engine.js?v=1.0.0"></script>
 <script src="js/ari-morphogenesis.js?v=1.0.0"></script>
-<script src="js/ari-communication.js?v=1.0.0"></script>
-<script src="js/ari-life-renderer.js?v=1.3.0"></script>
+<script src="js/ari-communication.js?v=1.1.0"></script>
+<script src="js/ari-semiogenesis.js?v=1.0.0"></script>
+<script src="js/ari-life-renderer.js?v=1.4.0"></script>
 <script src="js/ari-genesis-lab.js?v=1.0.0"></script>
-<script src="js/ari-life-runtime.js?v=1.2.0"></script>
-<script src="js/ari-life-session.js?v=1.2.0"></script>
-<script src="js/ari-live-lab.js?v=1.2.0"></script>
+<script src="js/ari-life-runtime.js?v=1.3.0"></script>
+<script src="js/ari-life-session.js?v=1.3.0"></script>
+<script src="js/ari-semi-ui.js?v=1.0.0"></script>
+<script src="js/ari-live-lab.js?v=1.3.0"></script>
 <script src="js/ari-life-lab.js?v=1.2.0"></script>
 </body></html>

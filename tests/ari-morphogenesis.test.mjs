@@ -4,6 +4,7 @@ import fs from "node:fs";
 import "../js/ari-life-engine.js";
 import "../js/ari-morphogenesis.js";
 import "../js/ari-communication.js";
+import "../js/ari-semiogenesis.js";
 import "../js/ari-life-runtime.js";
 const m=globalThis.AriMorphogenesis,l=globalThis.AriLifeRuntime;
 const tick=(s,n,thinking=false)=>{for(let i=0;i<n;i++)s=l.step(s,{thinking});return s;};
@@ -15,7 +16,7 @@ test("born from a single cell; resource- and need-driven development produces di
   assert.equal(f.n,1+adult.live.body.births-adult.live.body.losses);
   assert.deepEqual(l.hydrate(JSON.parse(JSON.stringify(adult)),"owner",adult.updatedAt),adult);
   // Database JSONB textual representation includes separator spaces.
-  assert.ok(Buffer.byteLength(JSON.stringify(adult).replaceAll('":','": ').replaceAll(",",", "))<4096);
+  assert.ok(Buffer.byteLength(JSON.stringify(adult).replaceAll('":','": ').replaceAll(",",", "))<8192);
 });
 test("growth consumes matter and energy, stops when insufficient; no cycle-count stage changes",()=>{
   const seed=l.create("owner",0),body={...seed.live.body,material:0};

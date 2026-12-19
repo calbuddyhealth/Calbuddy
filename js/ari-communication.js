@@ -3,18 +3,23 @@
 (function(root){
   "use strict";
   const PATTERNS=["Silence","Slow cyan pulse","Double violet pulse","Amber sweep","Blue expansion"], NEEDS=["Energy","Recovery","Uncertainty"], RESPONSES=["None","Contact","Resources","Recovery","Field cue"];
-  const COST=.004, WINDOW=3, ARMS=5, LEN=15;
+  const COST=.004, EXTRA=.002, WINDOW=3, ARMS=5, LEN=15, ALPHA="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_", COMBO=60;
   const clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x)), r=x=>Math.round(x*10000)/10000;
   const bounded=(x,a,b)=>Number.isFinite(x)?clamp(x,a,b):0, integer=(x,b=10000000)=>Math.floor(bounded(x,0,b));
-  function seed(){return {v:1,q:Array(LEN).fill(0),n:Array(LEN).fill(0),w:null,cool:0,trial:0,stats:Array.from({length:ARMS},()=>[0,0,0]),control:[[0,0,0],[0,0,0]],trace:[],aborted:0,aid:0};}
+  const comboSeed=()=> "gA".repeat(COMBO);
+  const comboIndex=(ctx,a,b)=>(ctx*4+a-1)*5+b;
+  const comboValue=(packed,i)=>(ALPHA.indexOf(packed[i*2])-32)/100;
+  const comboCount=(packed,i)=>ALPHA.indexOf(packed[i*2+1]);
+  function seed(){return {v:1,c:comboSeed(),q:Array(LEN).fill(0),n:Array(LEN).fill(0),w:null,cool:0,trial:0,stats:Array.from({length:ARMS},()=>[0,0,0]),control:[[0,0,0],[0,0,0]],trace:[],aborted:0,aid:0};}
   function hydrate(raw){
     if(raw?.v!==1)return seed();
     const c=seed(),rows=(a,len)=>Array.from({length:len},(_,i)=>Array.from({length:3},(_,j)=>integer(a?.[i]?.[j])));
+    if(typeof raw.c==="string"&&raw.c.length===COMBO*2&&Array.from(raw.c).every(x=>ALPHA.includes(x)))c.c=raw.c;
     c.q=Array.from({length:LEN},(_,i)=>bounded(raw.q?.[i],-1,1));c.n=Array.from({length:LEN},(_,i)=>integer(raw.n?.[i]));
     c.stats=rows(raw.stats,ARMS);c.control=rows(raw.control,2);c.cool=integer(raw.cool,2);c.trial=integer(raw.trial,48);c.aborted=integer(raw.aborted);c.aid=integer(raw.aid,10000001);
     const w=raw.w;
-    if(Array.isArray(w)&&w.length===6&&w.every(Number.isFinite)&&w[2]>0)c.w=[integer(w[0],4),integer(w[1],2),integer(w[2],WINDOW),w[0]>0?integer(w[3],1):0,integer(w[4],1),integer(w[5])];
-    c.trace=Array.isArray(raw.trace)?raw.trace.slice(-5).filter(x=>Array.isArray(x)&&x.length===8&&x.every(Number.isFinite)).map(x=>[integer(x[0]),integer(x[1],4),integer(x[2],2),integer(x[3],1),integer(x[4],4),bounded(x[5],-1,1),bounded(x[6],-1,1),integer(x[7],1)]):[];
+    if(Array.isArray(w)&&(w.length===6||w.length===7)&&w.every(Number.isFinite)&&w[2]>0)c.w=[integer(w[0],4),integer(w[1],2),integer(w[2],WINDOW),w[0]>0?integer(w[3],1):0,integer(w[4],1),integer(w[5]),w[0]>0?integer(w[6],4):0];
+    c.trace=Array.isArray(raw.trace)?raw.trace.slice(-5).filter(x=>Array.isArray(x)&&(x.length===8||x.length===9)&&x.every(Number.isFinite)).map(x=>[integer(x[0]),integer(x[1],4),integer(x[2],2),integer(x[3],1),integer(x[4],4),bounded(x[5],-1,1),bounded(x[6],-1,1),integer(x[7],1),integer(x[8],4)]):[];
     return c;
   }
   function needs(s){
@@ -22,7 +27,7 @@
   }
   function finish(c,tick,response,delta){
     if(!c.w)return c;
-    const [a,ctx,,visible,trial]=c.w,idx=ctx*ARMS+a,reward=r(clamp(delta-(a?COST:0),-1,1));
+    const [a,ctx,,visible,trial,,second=0]=c.w,idx=ctx*ARMS+a,reward=r(clamp(delta-(a?COST:0)-(second?EXTRA:0),-1,1));
     const q=c.q.slice(),n=c.n.slice(),stats=c.stats.map(x=>x.slice()),control=c.control.map(x=>x.slice());
     // Muted experimental outputs do not penalize a policy for a message it could not deliver.
     if(!a||visible){
@@ -30,7 +35,9 @@
       stats[a][0]=Math.min(1e7,stats[a][0]+1);stats[a][1]=Math.min(1e7,stats[a][1]+(response?1:0));stats[a][2]=Math.min(1e7,stats[a][2]+(delta>.001?1:0));
     }
     if(a&&trial){const row=control[visible?1:0];row[0]=Math.min(1e7,row[0]+1);row[1]=Math.min(1e7,row[1]+(response?1:0));row[2]=Math.min(1e7,row[2]+(delta>.001?1:0));}
-    return {...c,q,n,stats,control,w:null,cool:2,trace:[...c.trace,[tick,a,ctx,visible,response,r(delta),reward,trial]].slice(-5)};
+    let packed=c.c;
+    if(a&&visible){const i=comboIndex(ctx,a,second),count=Math.min(63,comboCount(packed,i)+1),old=comboValue(packed,i),v=clamp(old+Math.max(.18,1/count)*(reward-old),-.32,.31);const at=i*2;packed=packed.slice(0,at)+ALPHA[Math.round(v*100)+32]+ALPHA[count]+packed.slice(at+2);}
+    return {...c,c:packed,q,n,stats,control,w:null,cool:2,trace:[...c.trace,[tick,a,ctx,visible,response,r(delta),reward,trial,second]].slice(-5)};
   }
   function abort(c){return c.w?{...c,w:null,cool:2,aborted:Math.min(1e7,c.aborted+1)}:c;}
   function step(s,t,{dormant=false,thinking=false}={}){
@@ -53,7 +60,13 @@
       }
     }
     const trial=old.trial>0&&a>0?1:0,visible=a>0&&(!trial||noise(s.seed,t,141)<.5)?1:0;
-    return {comm:{...c,w:[a,ctx,WINDOW,visible,trial,t]},cost:a?COST:0};
+    // Optional second symbol is a separately learned choice, including "no extension".
+    let second=0;
+    if(a&&s.energy>.57&&s.energy+s.live.reserve>.74){
+      const indices=Array.from({length:5},(_,j)=>comboIndex(ctx,a,j)),counts=indices.map(i=>comboCount(c.c,i)),sum=counts.reduce((x,y)=>x+y,0);
+      if(sum>=2){if(noise(s.seed,t,151)<.22)second=Math.floor(noise(s.seed,t,152)*5);else{let best=-Infinity;for(let j=0;j<5;j++){const score=comboValue(c.c,indices[j])+.026*Math.sqrt(Math.log(sum+2)/(counts[j]+1))-.002*(j>0)+.001*noise(s.seed,t,160+j);if(score>best){best=score;second=j;}}}}
+    }
+    return {comm:{...c,w:[a,ctx,WINDOW,visible,trial,t,second]},cost:a?COST+(second?EXTRA:0):0};
   }
   function response(before,after,kind){
     const c=before.live.comm;
@@ -63,5 +76,7 @@
   }
   function trial(c,on){return {...abort(c),trial:on?48:0};}
   const visible=c=>c?.w?.[3]===1?c.w[0]:0;
-  root.AriCommunication=Object.freeze({PATTERNS,NEEDS,RESPONSES,COST,WINDOW,seed,hydrate,needs,step,response,abort,trial,visible});
+  const sequence=c=>visible(c)?[visible(c),c.w[6]||0].filter(Boolean):[];
+  const combinations=c=>Array.from({length:COMBO},(_,i)=>({need:Math.floor(i/20),first:Math.floor(i%20/5)+1,second:i%5,value:comboValue(c.c,i),count:comboCount(c.c,i)})).filter(x=>x.count>0);
+  root.AriCommunication=Object.freeze({sequence,combinations,EXTRA,PATTERNS,NEEDS,RESPONSES,COST,WINDOW,seed,hydrate,needs,step,response,abort,trial,visible});
 })(globalThis);
