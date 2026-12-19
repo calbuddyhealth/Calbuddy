@@ -69,13 +69,14 @@
   // Food and ambient resources supply energy; resting reduces expenditure, not free energy.
   function physiology(s,action,resource,environment,thinking,t){
     const rest=action===4, scarcity=environment==="scarcity",l=s.live,f=body.capabilities(l.body);
+    const habitat=root.AriOrganogenesis.habitat({h:[f.x,f.y]},action);
     const ambient=(.019+.007*base.noise(s.seed,t,31))*(scarcity?.32:1);
-    const harvest=rest?0:resource*(.077+(l.traits[0]-.5)*.01)*(1+.30*f.metabolism);
-    const cost=(rest?.010:.034+.006*l.fatigue)+(thinking?.009:0)+.000045*f.n;
+    const harvest=rest?0:resource*(.077+(l.traits[0]-.5)*.01)*(1+.30*f.metabolism)*habitat.access;
+    const cost=(rest?.010:.034+.006*l.fatigue)+(thinking?.009:0)+.000045*f.n+.003*f.waste;
     let energy=clamp(s.energy+ambient+harvest-cost),reserve=l.reserve;
     if(energy>.82){const stored=Math.min(energy-.82,RESERVE_MAX-reserve,.045+.025*f.transport);energy-=stored;reserve+=stored;}
     if(energy<.48){const released=Math.min(.48-energy,reserve,.045+.025*f.transport);energy+=released;reserve-=released;}
-    const fatigue=clamp(l.fatigue+(rest?-(.078+.028*(l.traits[1]-.5)+.025*f.repair):.032)+(thinking?.013:0));
+    const fatigue=clamp(l.fatigue+(rest?-(.078+.028*(l.traits[1]-.5)+.025*f.repair):.032)+(thinking?.013:0)+.006*f.waste);
     return {energy:round(energy),reserve:round(reserve),fatigue:round(fatigue),ambient:round(ambient),harvest:round(harvest),cost:round(cost)};
   }
   function drive(energy,reserve,fatigue){
@@ -127,7 +128,7 @@
     const a=choice.action,rest=a===4,actual=rest?0:field(s,t,environment,a),p=physiology(s,a,actual,environment,!dormant&&thinking,t);
     const comm=communication.step(s,t,{dormant,thinking:thinking||!signalAvailable});
     if(comm.cost){p.energy=round(clamp(p.energy-comm.cost));p.cost=round(p.cost+comm.cost);}
-    const development=dormant?null:body.develop(s,p,sensed.cues,environment,thinking,t);
+    const development=dormant?null:body.develop(s,p,sensed.cues,environment,thinking,t,a);
     if(development){p.energy=round(clamp(p.energy-development.cost));p.cost=round(p.cost+development.cost);}
     const before=drive(s.energy,l.reserve,l.fatigue),after=drive(p.energy,p.reserve,p.fatigue);
     const memory=s.memory.slice(),visits=s.visits.slice(),pred=l.pred.map(x=>x.slice());
@@ -194,5 +195,18 @@
     return {...s,updatedAt:now,live:{...s.live,challenge:kind,remaining:kind==="stable"?0:12}};
   }
   function isolate(s,k,now=Date.now()){return {...s,updatedAt:now,live:{...s.live,body:body.isolate(s.live.body,k)}};}
-  root.AriLifeRuntime=Object.freeze({receiveSign,revealSign,respond,communicationTrial,suspendCommunication,isolate,VERSION,STEP_MS,RESERVE_MAX,create,hydrate,step,catchUp,touch,thinkingSignal,challenge,drive,senses,physiology});
+  // Owner diagnostic: a paired single-cycle counterfactual from the same saved state.
+  // Never writes, trains, advances, or mutates the account organism.
+  function organProbe(s){
+    const clean=isolate(s,0,s.updatedAt),t=s.tick+1,env=s.live.remaining?s.live.challenge:"stable",cues=senses(clean,t,env).cues;
+    const action=cues.indexOf(Math.max(...cues)),p=physiology(clean,action,field(clean,t,env,action),env,false,t);
+    const measure=state=>body.inspect(body.develop(state,{...p},cues,env,false,t,action).body);
+    const baseline=measure(clean),metrics=[[6,"Support · link strain","supportStrain"],[6,"Support · deformation","movement"],[7,"Contractile · displacement","lastDistance"],[7,"Contractile · energy work","work"],[3,"Transport · carrier flux","flux"],[4,"Sensory · excitation","excitation"],[5,"Repair · waste clearance","clearance"]];
+    const isolated=new Map();return metrics.map(([role,label,key])=>{
+      if(!body.inspect(clean.live.body).counts[role])return {label,available:false};
+      if(!isolated.has(role))isolated.set(role,measure(isolate(clean,role,s.updatedAt)));
+      return {label,available:true,enabled:baseline[key],suppressed:isolated.get(role)[key]};
+    });
+  }
+  root.AriLifeRuntime=Object.freeze({organProbe,receiveSign,revealSign,respond,communicationTrial,suspendCommunication,isolate,VERSION,STEP_MS,RESERVE_MAX,create,hydrate,step,catchUp,touch,thinkingSignal,challenge,drive,senses,physiology});
 })(globalThis);

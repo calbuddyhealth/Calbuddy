@@ -4,6 +4,7 @@ import fs from "node:fs";
 import vm from "node:vm";
 import "../js/ari-life-engine.js";
 import "../js/ari-mechanogenesis.js";
+import "../js/ari-organogenesis.js";
 import "../js/ari-morphogenesis.js";
 import "../js/ari-communication.js";
 import "../js/ari-semiogenesis.js";
@@ -101,7 +102,7 @@ test("lexicon capacity and migration preserve organism; persisted learned vocabu
 test("same account handoff persists sign learning and fresh account has no vocabulary",()=>{
   const storage=new Map(),timers=new Map();let clock=1000,index=0;class DateMock extends Date{static now(){return clock;}}
   const c=vm.createContext({Date:DateMock,localStorage:{getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},document:{hidden:false,addEventListener(){},removeEventListener(){}},setInterval:fn=>{timers.set(++index,fn);return index;},clearInterval:i=>timers.delete(i),addEventListener(){},removeEventListener(){}});
-  for(const p of ["ari-life-engine","ari-mechanogenesis","ari-morphogenesis","ari-communication","ari-semiogenesis","ari-life-runtime","ari-life-session"])vm.runInContext(read("js/"+p+".js"),c);
+  for(const p of ["ari-life-engine","ari-mechanogenesis","ari-organogenesis","ari-morphogenesis","ari-communication","ari-semiogenesis","ari-life-runtime","ari-life-session"])vm.runInContext(read("js/"+p+".js"),c);
   let session=c.AriLifeSession.open("owner");for(let i=0;i<4;i++)assert.equal(session.signTrial("g:14",3),true);
   session.close();clock+=1000;session=c.AriLifeSession.open("owner");
   assert.equal(session.signTrial("g:14",3,true),true);assert.equal(session.getState().live.semi.m[6],1);session.close();

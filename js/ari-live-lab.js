@@ -4,7 +4,17 @@
   const el=id=>document.getElementById(id),pct=x=>Number.isFinite(x)?Math.round(x*100)+"%":"—";
   let session=null,state=null,dispose=null;
   const signUI=window.AriSemiUI?.mount(el("liveSemiExchange"),()=>session,{owner:true});
-  const interventions=["liveScarcity","liveShift","liveRestore","liveContact","liveExport","liveSync","liveIsolateMetabolism","liveIsolateTransport","liveIsolateSensing","liveIsolateRepair","liveRestoreFunction","liveCommContact","liveCommResources","liveCommRecovery","liveCommCue","liveCommTrial","liveCommStopTrial"];
+  const interventions=["liveScarcity","liveShift","liveRestore","liveContact","liveExport","liveSync","liveIsolateMetabolism","liveIsolateTransport","liveIsolateSensing","liveIsolateRepair","liveIsolateSupport","liveIsolateMuscle","liveOrganProbe","liveRestoreFunction","liveCommContact","liveCommResources","liveCommRecovery","liveCommCue","liveCommTrial","liveCommStopTrial"];
+  function drawHabitat(f){
+    const c=el("liveHabitat"),ctx=c.getContext("2d");if(!ctx)return;
+    const W=c.width,H=c.height,S=(H-26)/16,x=v=>W/2+v*S,y=v=>H/2+v*S,O=window.AriOrganogenesis;
+    ctx.clearRect(0,0,W,H);ctx.fillStyle="#0b1729";ctx.fillRect(0,0,W,H);
+    ctx.strokeStyle="#315575";ctx.lineWidth=1;ctx.strokeRect(x(-8),y(-8),S*16,S*16);
+    ctx.strokeStyle="#20364c";for(let i=-6;i<=6;i+=2){ctx.beginPath();ctx.moveTo(x(i),y(-8));ctx.lineTo(x(i),y(8));ctx.moveTo(x(-8),y(i));ctx.lineTo(x(8),y(i));ctx.stroke();}
+    O.patches.forEach(([a,b],i)=>{ctx.beginPath();ctx.arc(x(a),y(b),S*1.2,0,Math.PI*2);ctx.fillStyle="#1e8f69";ctx.fill();ctx.strokeStyle="#6fe1a9";ctx.stroke();ctx.fillStyle="#e4fff0";ctx.font="11px sans-serif";ctx.textAlign="center";ctx.fillText(String(i+1),x(a),y(b)+4);});
+    O.obstacles.forEach(([a,b,r])=>{ctx.beginPath();ctx.arc(x(a),y(b),S*r,0,Math.PI*2);ctx.fillStyle="#53637a";ctx.fill();});
+    ctx.beginPath();ctx.arc(x(f.x),y(f.y),5,0,Math.PI*2);ctx.fillStyle="#6de9f6";ctx.fill();ctx.strokeStyle="#e1fbff";ctx.lineWidth=1.5;ctx.stroke();
+  }
   function update(s,status){
     state=s;const l=s.live;
     el("liveStatus").textContent=status+" · "+(l.remaining?l.challenge+" · "+l.remaining+" active cycles remaining":"Normal environment");
@@ -16,6 +26,8 @@
     const b=l.body,m=window.AriMorphogenesis,f=m.inspect(b);
     el("liveMorphology").textContent=pct(f.delivery);el("liveCells").textContent=f.n;el("liveTissues").textContent=f.tissues+" · largest "+f.largest;el("liveMatter").textContent=b.material.toFixed(2);el("liveBirths").textContent=b.births+" / "+b.losses;el("liveSpecialized").textContent=b.specialized;el("liveGrowthCost").textContent=b.lastEnergy.toFixed(3);
     el("liveContacts").textContent=f.contacts;el("livePressure").textContent=pct(f.pressure);el("liveMatrix").textContent=pct(f.matrix);el("liveMovement").textContent=f.movement.toFixed(3)+" cell units";
+    for(const [id,value] of [["liveSupportLinks",f.skeletalLinks],["liveStiffness",pct(f.stiffness)],["liveMuscleLinks",f.contractileLinks],["liveMotorLinks",f.motorLinks],["liveAttachments",f.attachments],["liveConduits",f.conduits],["liveDistance",f.distance.toFixed(3)],["liveContraction",pct(f.contraction)],["liveWork",f.work.toFixed(4)],["liveNutrients",pct(f.nutrients)],["liveFlux",f.flux.toFixed(3)],["liveWaste",pct(f.waste)],["liveClearance",f.clearance.toFixed(3)],["liveLoad",pct(f.load)],["liveExcitation",pct(f.excitation)]])el(id).textContent=value;
+    drawHabitat(f);
     el("liveCellTypes").textContent=f.counts.slice(1).map((n,i)=>m.names[i+1]+" "+n).join(" · ");
     el("liveNeeds").textContent="Unmet needs: "+b.needs.map((v,i)=>m.names[i+2]+" "+pct(v)).join(" · ");
     el("liveFunctions").textContent="Active function: "+[f.metabolism,f.transport,f.sensing,f.repair].map((v,i)=>m.names[i+2]+" "+pct(v)).join(" · ");
@@ -45,7 +57,7 @@
   }
   function lock(){
     session?.close();session=null;dispose?.();dispose=null;state=null;
-    for(const id of interventions)el(id).disabled=true;el("liveObservations").replaceChildren();el("liveCommStats").replaceChildren();el("liveCommTrace").replaceChildren();el("liveSemiLexicon").replaceChildren();el("liveSemiCombinationTable").replaceChildren();signUI?.reset();
+    for(const id of interventions)el(id).disabled=true;el("liveObservations").replaceChildren();el("liveCommStats").replaceChildren();el("liveCommTrace").replaceChildren();el("liveSemiLexicon").replaceChildren();el("liveSemiCombinationTable").replaceChildren();el("liveOrganProbeRows").replaceChildren();el("liveProbeStatus").textContent="";signUI?.reset();
     el("liveStatus").textContent="Owner verification required.";
   }
   function unlock(id){
@@ -55,7 +67,12 @@
     dispose=window.AriLifeRenderer.mount(el("liveCanvas"),()=>state,()=>state?.live.lastChoice===4?"idle":"thinking");
     for(const id of interventions)el(id).disabled=false;update(session.getState(),session.getStatus());
   }
-  ["liveIsolateMetabolism","liveIsolateTransport","liveIsolateSensing","liveIsolateRepair"].forEach((id,i)=>el(id).addEventListener("click",()=>{if(session&&window.confirm("Temporarily suppress this function in your own Ari for 12 active cycles? Its cells remain intact."))session.isolate(i+2);}));
+  ["liveIsolateMetabolism","liveIsolateTransport","liveIsolateSensing","liveIsolateRepair","liveIsolateSupport","liveIsolateMuscle"].forEach((id,i)=>el(id).addEventListener("click",()=>{if(session&&window.confirm("Temporarily suppress this function in your own Ari for 12 active cycles? Its cells remain intact."))session.isolate(i+2);}));
+  el("liveOrganProbe").addEventListener("click",()=>{
+    if(!session||!state)return;const at=state.tick,rows=window.AriLifeRuntime.organProbe(state),target=el("liveOrganProbeRows");target.replaceChildren();
+    for(const {label,available,enabled,suppressed} of rows){const row=document.createElement("tr");for(const value of [label,available?enabled.toFixed(4):"Not developed",available?suppressed.toFixed(4):"—"]){const cell=document.createElement("td");cell.textContent=value;row.append(cell);}target.append(row);}
+    el("liveProbeStatus").textContent="Matched one-cycle comparison from tick "+at+". A difference is model evidence, not independent validation or proof of an organ.";
+  });
   el("liveRestoreFunction").addEventListener("click",()=>session?.isolate(0));
   ["liveCommContact","liveCommResources","liveCommRecovery","liveCommCue"].forEach((id,i)=>el(id).addEventListener("click",()=>session?.respond(i+1)));
   el("liveCommTrial").addEventListener("click",()=>session?.communicationTrial(true));
