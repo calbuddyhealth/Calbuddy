@@ -6,3 +6,5 @@ A bounded, local cellular development model layered onto the existing account or
 - Homepage rendering follows lattice positions and adjacent cell junctions; phase only animates the membranes and junctions. No timed morphs, image assets, or fixed stages.
 - Owner-only live laboratory shows body metrics and reversible function isolation for 12 active cycles. These are interventions in the owner's actual account organism; no access to other users. Isolation is an exploratory perturbation, not a controlled causal study on its own.
 - Active steps occur locally every four seconds; dormant catch-up does not change the lattice or count down isolation. Existing account-row synchronization and size constraint remain. No new endpoints, model calls, background jobs or database schema. No consciousness, biological replication, or open-ended evolution is claimed.
+
+The Semiogenesis extension expands the snapshot safety cap to 8192 bytes without changing body or account ownership rules.

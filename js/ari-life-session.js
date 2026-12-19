@@ -50,7 +50,7 @@
           syncStatus="Cloud state reconciled";notify();return;
         }
         // Conditional update guards against a concurrent write from another device.
-        if(remote&&valid(remote)&&remote.updatedAt===snapshot.updatedAt&&remote.live?.v===life.VERSION&&remote.live?.body?.v===1&&remote.live?.comm?.v===1){
+        if(remote&&valid(remote)&&remote.updatedAt===snapshot.updatedAt&&remote.live?.v===life.VERSION&&remote.live?.body?.v===1&&remote.live?.comm?.v===1&&remote.live?.semi?.v===1){
           syncStatus="Cloud synced";notify();return;
         }
         let result;
@@ -89,6 +89,9 @@
         mode=next;
       },
       suspendSignal(){if(stopped)return;importSnapshot(rawLocal());const next=life.suspendCommunication(state,nextTime());if(next!==state){state=next;save();}},
+      signTrial(raw,sector,probe=false){if(stopped||!Number.isInteger(sector)||sector<0||sector>3)return false;importSnapshot(rawLocal());const heard=life.receiveSign(state,raw,probe?2:1,nextTime());if(heard===state)return false;state=life.revealSign(heard,sector,Math.max(heard.updatedAt+1,Date.now()));save();void sync();return true;},
+      receiveSign(raw,mode=0){if(stopped)return false;importSnapshot(rawLocal());const next=life.receiveSign(state,raw,mode,nextTime());if(next===state)return false;state=next;save();void sync();return true;},
+      revealSign(sector){if(stopped)return false;importSnapshot(rawLocal());const next=life.revealSign(state,sector,nextTime());if(next===state)return false;state=next;save();void sync();return true;},
       respond(kind){if(stopped)return;importSnapshot(rawLocal());state=life.respond(state,kind,nextTime());save();void sync();},
       communicationTrial(on){if(stopped)return;importSnapshot(rawLocal());state=life.communicationTrial(state,on,nextTime());save();void sync(true);},
       challenge(kind){if(stopped)return;importSnapshot(rawLocal());state=life.challenge(state,kind,nextTime());save();void sync(true);},

@@ -1,0 +1,2 @@
+-- Preserve the existing account and RLS policies. Reserve bounded room for learned signs.
+alter table public.ari_life_organisms drop constraint ari_life_state_valid, add constraint ari_life_state_valid check (jsonb_typeof(state) = 'object' and octet_length(state::text) <= 8192 and state ? 'version' and state ->> 'version' = '1' and state ? 'updatedAt' and jsonb_typeof(state -> 'updatedAt') = 'number');

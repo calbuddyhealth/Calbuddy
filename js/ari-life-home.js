@@ -4,7 +4,7 @@
   const life=root.AriLifeRuntime,comm=root.AriCommunication;
   if(!life||!comm||!root.AriLifeSession)return;
   // Account storage namespace remains arixp.life.v1: (managed by AriLifeSession).
-  let session=null,state=life.create("preview"),mode="idle",mounted=false,audio=null,sound=false,lastSound=-1;
+  let session=null,state=life.create("preview"),mode="idle",mounted=false,audio=null,sound=false,lastSound=-1,signUI=null;
   const el=id=>document.getElementById(id);
   const canSignal=()=>{const app=el("ariApp");return !document.hidden&&mode!=="thinking"&&!!app?.classList.contains("welcome-mode")&&!app.classList.contains("ari-keyboard-mode");};
   const renderState=()=>canSignal()||!state.live.comm.w?state:{...state,live:{...state.live,comm:comm.abort(state.live.comm)}};
@@ -12,27 +12,29 @@
     const p=el("ariInteractPanel"),b=el("ariInteractToggle");if(!p||!b)return;
     p.hidden=!open;b.setAttribute("aria-expanded",String(open));
   }
-  function playSignal(code,id){
-    if(!sound||!audio||audio.state!=="running"||!code||id===lastSound||!canSignal())return;
+  function playSignal(sequence,id){
+    if(!sound||!audio||audio.state!=="running"||!sequence.length||id===lastSound||!canSignal())return;
     lastSound=id;
     // Quiet, short, original tones; sound requires explicit opt-in in this page session.
-    const frequencies=[[0],[440],[523,523],[330,495],[660,440]][code],start=audio.currentTime;
+    const start=audio.currentTime;
+    for(let j=0;j<sequence.length;j++){const frequencies=[[0],[440],[523,523],[330,495],[660,440]][sequence[j]];
     for(let i=0;i<frequencies.length;i++){
-      const osc=audio.createOscillator(),gain=audio.createGain(),t=start+i*.22;
+      const osc=audio.createOscillator(),gain=audio.createGain(),t=start+j*.85+i*.22;
       osc.type="sine";osc.frequency.value=frequencies[i];gain.gain.setValueAtTime(0,t);gain.gain.linearRampToValueAtTime(.035,t+.025);gain.gain.exponentialRampToValueAtTime(.0001,t+.18);osc.connect(gain);gain.connect(audio.destination);osc.start(t);osc.stop(t+.20);
-    }
+    }}
   }
   function update(next){
-    state=next;const c=next.live.comm,code=canSignal()?comm.visible(c):0,caption=el("ariLifeCaption"),hero=el("ariHero"),toggle=el("ariInteractToggle"),status=el("ariSignalStatus");
-    if(hero)hero.setAttribute("aria-label","Interact with Ari. "+(code?"Signal pattern "+code+".":next.lastAction==="rest"?"Resting.":"Exploring."));
-    if(caption)caption.textContent=code?"ARI · SIGNAL "+code:"ARI";
-    if(toggle){toggle.textContent=code?"Ari signal "+code+" · Interact":"Interact with Ari";toggle.dataset.signaling=String(!!code);}
-    if(status){const message=code?"Signal "+code+" · "+comm.PATTERNS[code]:"Ari is quiet.";if(status.textContent!==message)status.textContent=message;}
+    state=next;const c=next.live.comm,sequence=canSignal()?comm.sequence(c):[],code=sequence[0]||0,pattern=sequence.join(" → "),glyph=sequence.length?root.AriSemiogenesis.display(root.AriSemiogenesis.token("g:"+sequence.join(""))):"",caption=el("ariLifeCaption"),hero=el("ariHero"),toggle=el("ariInteractToggle"),status=el("ariSignalStatus");
+    if(hero)hero.setAttribute("aria-label","Interact with Ari. "+(code?"Signal pattern "+pattern+".":next.lastAction==="rest"?"Resting.":"Exploring."));
+    if(caption)caption.textContent=code?"ARI · SIGNAL "+glyph:"ARI";
+    if(toggle){toggle.textContent=code?"Ari signal "+glyph+" · Interact":"Interact with Ari";toggle.dataset.signaling=String(!!code);}
+    if(status){const message=code?"Signal "+glyph+" ("+pattern+") · "+sequence.map(x=>comm.PATTERNS[x]).join(" then "):"Ari is quiet.";if(status.textContent!==message)status.textContent=message;}
     document.querySelectorAll("[data-ari-life-response]").forEach(b=>{b.disabled=Number(b.dataset.ariLifeResponse)>=2&&c.aid===next.tick+1;});
-    try{playSignal(code,c.w?.[5]);}catch{/* audio is optional */}
+    signUI?.update(next);
+    try{playSignal(sequence,c.w?.[5]);}catch{/* audio is optional */}
   }
   function deactivate(){
-    session?.close();session=null;state=life.create("preview");mode="idle";panel(false);lastSound=-1;sound=false;
+    session?.close();session=null;state=life.create("preview");mode="idle";panel(false);lastSound=-1;sound=false;signUI?.reset();
     if(audio){try{void audio.close().catch(()=>{});}catch{}audio=null;}
     if(el("ariSoundToggle")){el("ariSoundToggle").textContent="Signal sound off";el("ariSoundToggle").setAttribute("aria-pressed","false");}
     if(el("ariCommunicate"))el("ariCommunicate").hidden=true;update(state);
@@ -41,7 +43,7 @@
     if(!id||session?.id===id)return;
     deactivate();
     session=root.AriLifeSession.open(id,update,{canSignal});
-    if(el("ariCommunicate"))el("ariCommunicate").hidden=false;
+    if(el("ariCommunicate"))el("ariCommunicate").hidden=false;update(session.getState());
   }
   function respond(kind){
     if(!session||!canSignal())return;
@@ -50,6 +52,7 @@
   }
   function setup(){
     if(mounted)return;mounted=true;
+    signUI=root.AriSemiUI?.mount(el("ariSemiExchange"),()=>session,{available:canSignal});
     for(const id of ["ariHeroCanvas","ariThinkingSequence"])root.AriLifeRenderer?.mount(el(id),renderState,()=>mode);
     if(root.MutationObserver&&el("ariApp"))new root.MutationObserver(()=>{if(!canSignal()){panel(false);session?.suspendSignal();}update(state);}).observe(el("ariApp"),{attributes:true,attributeFilter:["class"]});
     el("ariHero")?.addEventListener("click",()=>respond(1));

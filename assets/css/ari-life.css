@@ -32,3 +32,21 @@
 .ari-interact-note{font-size:11px;color:#5c688b}
 .conversation-mode .ari-communicate,.ari-keyboard-mode .ari-communicate{visibility:hidden;pointer-events:none}
 @media(max-height:650px){.ari-interact-panel{max-height:35vh;overflow:auto}}
+/* Sign exchange: accessible neutral glyphs, optional word and field learning. */
+.ari-interact-panel{max-height:min(55vh,460px);overflow:auto;overscroll-behavior:contain}
+.ari-sign-exchange{margin-top:9px;border:1px solid #c5d3ed;border-radius:10px;background:#f6f9ff;color:#25458a;font:12px/1.35 system-ui,sans-serif}
+.ari-sign-exchange summary{cursor:pointer;padding:10px;font-weight:700}
+.ari-sign-body{padding:0 9px 9px;display:grid;gap:6px}
+.ari-sign-body p{margin:2px 0}
+.ari-sign-body label{display:grid;gap:4px;font-weight:600}
+.ari-sign-body input,.ari-sign-body select,.ari-sign-body button{border:1px solid #c5d3ed;background:#fff;color:#25458a;border-radius:8px;padding:8px;font:inherit;min-height:34px;box-sizing:border-box;min-width:0}
+.ari-sign-body input,.ari-sign-body select{width:100%;font-size:16px}
+.ari-sign-body button{cursor:pointer;font-weight:600}
+.ari-sign-body button:disabled{opacity:.5;cursor:default}
+.ari-sign-body [hidden]{display:none!important}
+.ari-sign-glyphs{display:grid;grid-template-columns:repeat(4,1fr);gap:5px}
+.ari-sign-glyphs button:nth-child(-n+4){font-size:22px;line-height:1}
+.ari-sign-glyphs button:nth-last-child(-n+2){grid-column:span 2}
+.ari-sign-body [data-sign-send]{background:#315caa;color:white;border-color:#315caa}
+.ari-sign-note{color:#53668a;font-size:11px}
+@media(max-height:650px){.ari-interact-panel{max-height:42vh}}
