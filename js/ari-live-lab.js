@@ -2,7 +2,7 @@
 (function(){
   "use strict";
   const el=id=>document.getElementById(id),pct=x=>Number.isFinite(x)?Math.round(x*100)+"%":"—";
-  let session=null,state=null,dispose=null;
+  let session=null,state=null,dispose=null,probeHistory=[];
   const signUI=window.AriSemiUI?.mount(el("liveSemiExchange"),()=>session,{owner:true});
   const interventions=["liveCapacity","liveScarcity","liveShift","liveRestore","liveContact","liveExport","liveSync","liveIsolateMetabolism","liveIsolateTransport","liveIsolateSensing","liveIsolateRepair","liveIsolateSupport","liveIsolateMuscle","liveOrganProbe","liveRestoreFunction","liveCommContact","liveCommResources","liveCommRecovery","liveCommCue","liveCommTrial","liveCommStopTrial"];
   function drawHabitat(f){
@@ -24,6 +24,7 @@
     el("liveFlow").textContent="Ambient +"+l.lastAmbient.toFixed(3)+" · Harvest +"+l.lastHarvest.toFixed(3)+" · Cost −"+l.lastCost.toFixed(3)+" energy units";
     el("liveGenome").textContent="Body traits: efficiency "+pct(l.traits[0])+" · recovery "+pct(l.traits[1])+" · sensitivity "+pct(l.traits[2])+" · "+l.adaptation.phase+" "+l.adaptation.count+"/24 normal idle cycles";
     const b=l.body,m=window.AriMorphogenesis,f=m.inspect(b);
+    el("labOverviewCells").textContent=f.n+"/"+f.limit;el("labOverviewAction").textContent=el("liveAction").textContent;
     el("liveMorphology").textContent=pct(f.delivery);el("liveCells").textContent=f.n;el("liveTissues").textContent=f.tissues+" · largest "+f.largest;el("liveMatter").textContent=b.material.toFixed(2);el("liveBirths").textContent=b.births+" / "+b.losses;el("liveSpecialized").textContent=b.specialized;el("liveGrowthCost").textContent=b.lastEnergy.toFixed(3);
     el("liveContacts").textContent=f.contacts;el("livePressure").textContent=pct(f.pressure);el("liveMatrix").textContent=pct(f.matrix);el("liveMovement").textContent=f.movement.toFixed(3)+" cell units";
     for(const [id,value] of [["liveSupportLinks",f.skeletalLinks],["liveStiffness",pct(f.stiffness)],["liveMuscleLinks",f.contractileLinks],["liveMotorLinks",f.motorLinks],["liveAttachments",f.attachments],["liveConduits",f.conduits],["liveDistance",f.distance.toFixed(3)],["liveContraction",pct(f.contraction)],["liveWork",f.work.toFixed(4)],["liveNutrients",pct(f.nutrients)],["liveFlux",f.flux.toFixed(3)],["liveWaste",pct(f.waste)],["liveClearance",f.clearance.toFixed(3)],["liveLoad",pct(f.load)],["liveExcitation",pct(f.excitation)]])el(id).textContent=value;
@@ -35,6 +36,7 @@
     el("liveIsolation").textContent=b.remaining?m.names[b.isolation]+" function suppressed · "+b.remaining+" cycles left":"All cell functions enabled.";
     const c=l.comm,cm=window.AriCommunication,code=cm.visible(c),w=c.w;
     el("liveCommAction").textContent=w?(code?cm.sequence(c).map(x=>cm.PATTERNS[x]).join(" → "):w[0]?"Muted pattern":"Silence window"):"Quiet";
+    el("labOverviewSignal").textContent=el("liveCommAction").textContent;
     const totals=c.stats.slice(1).reduce((a,x)=>a.map((v,i)=>v+x[i]),[0,0,0]);
     el("liveCommCount").textContent=totals[0];el("liveCommHelpful").textContent=totals[2];el("liveCommAborted").textContent=c.aborted;
     const needs=cm.needs(s),ctx=needs.indexOf(Math.max(...needs));
@@ -43,12 +45,12 @@
     el("liveLanguageInfluence").textContent=l.languageEffects[1]+" / "+l.languageEffects[0]+" eligible live choices changed versus the no-sign scoring baseline.";
     el("liveCommControl").textContent=(c.trial?c.trial+" active cycles left · ":"No active trial · ")+c.control.map((x,i)=>(i?"Visible":"Muted")+": "+x[1]+"/"+x[0]+" responses, "+x[2]+" helpful").join(" · ");
     ["liveCommResources","liveCommRecovery","liveCommCue"].forEach(id=>el(id).disabled=c.aid===s.tick+1);
-    const rows=(id,values)=>{const target=el(id);target.replaceChildren();for(const cells of values){const row=document.createElement("tr");for(const value of cells){const cell=document.createElement("td");cell.textContent=String(value);row.append(cell);}target.append(row);}};
+    const rows=(id,values)=>{const target=el(id);target.replaceChildren();if(!values.length){const row=document.createElement("tr"),cell=document.createElement("td");cell.colSpan=target.closest("table")?.querySelectorAll("thead th").length||1;cell.textContent="No observations yet.";row.append(cell);target.append(row);return;}for(const cells of values){const row=document.createElement("tr");for(const value of cells){const cell=document.createElement("td");cell.textContent=String(value);row.append(cell);}target.append(row);}};
     rows("liveLanguageDictionary",cm.dictionary(c).map(x=>[x.glyph,x.need<0?"Unresolved":cm.NEEDS[x.need]+" association",x.n?pct(x.share)+" · "+x.n+" windows":"No visible windows",x.replies+" replied / "+x.helpful+" helpful",x.action?cm.RESPONSES[x.action]+" · "+x.actionCount+"/"+x.benefits+" relevant improvements":"Not established",x.visible[0]&&x.muted[0]?"Visible "+x.visible[1]+"/"+x.visible[0]+" vs muted "+x.muted[1]+"/"+x.muted[0]:"Awaiting both trial arms"]));
     rows("liveCommStats",c.stats.map((x,i)=>[cm.PATTERNS[i],...x]));
     rows("liveCommTrace",[...c.trace].reverse().map(([tick,a,need,v,res,delta,reward,trial,second=0])=>[tick,cm.PATTERNS[a]+(second?" → "+cm.PATTERNS[second]:""),cm.NEEDS[need],a?(v?"Visible":"Muted"):"Quiet",cm.RESPONSES[res],delta.toFixed(3),reward.toFixed(3)]));
     const sm=window.AriSemiogenesis,ss=l.semi,lexicon=sm.inspect(ss),combos=cm.combinations(c),metrics=ss.m;
-    signUI?.update(s);
+    signUI?.update(s);el("labOverviewSigns").textContent=lexicon.length+"/"+sm.MAX;
     el("liveSemiSlots").textContent=lexicon.length+"/"+sm.MAX;el("liveSemiEvents").textContent=metrics[3]+"/"+metrics[2]+" · "+metrics[1]+" observed";el("liveSemiTeaching").textContent=metrics[4];el("liveSemiProbe").textContent=metrics[6]+"/"+metrics[5]+" · "+metrics[7]+" abstained";el("liveSemiRandom").textContent=metrics[8]+"/"+metrics[5];el("liveSemiCombos").textContent=combos.filter(x=>x.second).reduce((sum,x)=>sum+x.count,0);
     el("liveSemiHint").textContent=ss.h?"Learned cue biases foraging toward "+sm.SECTORS[ss.h[0]]+" · "+ss.h[1]+" cycles · "+ss.h[2]+"% learned confidence":"No active learned field cue. Ari chooses its own actions.";
     el("liveSemiShowing").textContent="Showing "+Math.min(50,lexicon.length)+" most recent of "+lexicon.length+" learned signs; full memory is included in the state export.";
@@ -61,13 +63,15 @@
     }
   }
   function lock(){
-    session?.close();session=null;dispose?.();dispose=null;state=null;
+    session?.close();session=null;dispose?.();dispose=null;state=null;probeHistory=[];
+    el("liveLanguageDictionary").replaceChildren();
     for(const id of interventions)el(id).disabled=true;el("liveObservations").replaceChildren();el("liveCommStats").replaceChildren();el("liveCommTrace").replaceChildren();el("liveSemiLexicon").replaceChildren();el("liveSemiCombinationTable").replaceChildren();el("liveOrganProbeRows").replaceChildren();el("liveProbeStatus").textContent="";signUI?.reset();
     el("liveStatus").textContent="Owner verification required.";
   }
   function unlock(id){
     if(!id||session?.id===id)return;lock();
     if(!window.AriLifeSession){el("liveStatus").textContent="Runtime unavailable. Refresh the page.";return;}
+    try{const results=JSON.parse(localStorage.getItem("arixp.owner.life.probes.v1:"+id)||"[]");probeHistory=Array.isArray(results)?results.filter(x=>Number.isFinite(x?.tick)&&Array.isArray(x?.rows)).slice(0,20):[];}catch{probeHistory=[];}
     session=window.AriLifeSession.open(id,update);
     dispose=window.AriLifeRenderer.mount(el("liveCanvas"),()=>state,()=>state?.live.lastChoice===4?"idle":"thinking");
     for(const id of interventions)el(id).disabled=false;update(session.getState(),session.getStatus());
@@ -77,6 +81,7 @@
   el("liveOrganProbe").addEventListener("click",()=>{
     if(!session||!state)return;const at=state.tick,rows=window.AriLifeRuntime.organProbe(state),target=el("liveOrganProbeRows");target.replaceChildren();
     for(const {label,available,enabled,suppressed} of rows){const row=document.createElement("tr");for(const value of [label,available?enabled.toFixed(4):"Not developed",available?suppressed.toFixed(4):"—"]){const cell=document.createElement("td");cell.textContent=value;row.append(cell);}target.append(row);}
+    probeHistory=[{at:Date.now(),tick:at,rows},...probeHistory].slice(0,20);try{localStorage.setItem("arixp.owner.life.probes.v1:"+session.id,JSON.stringify(probeHistory));}catch{};
     el("liveProbeStatus").textContent="Matched one-cycle comparison from tick "+at+". A difference is model evidence, not independent validation or proof of an organ.";
   });
   el("liveRestoreFunction").addEventListener("click",()=>session?.isolate(0));
@@ -92,5 +97,6 @@
     if(!session||!state)return;const payload={exportedAt:Date.now(),runtimeVersion:window.AriLifeRuntime.VERSION,origin:"live-account-organism",state};
     const url=URL.createObjectURL(new Blob([JSON.stringify(payload,null,2)],{type:"application/json"}));const a=document.createElement("a");a.href=url;a.download="ari-live-organism.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
   });
-  window.AriLiveLab=Object.freeze({unlock,lock});
+  function report(){return session&&state?window.AriLabReport.liveReport(state,session.getStatus(),probeHistory):null;}
+  window.AriLiveLab=Object.freeze({unlock,lock,report});
 })();

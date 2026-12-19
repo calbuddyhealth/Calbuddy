@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0a1328">
 <title>Artificial Life Laboratory · ARI XP</title>
-<link rel="stylesheet" href="assets/css/ari-life-lab.css?v=1.3.0">
+<link rel="stylesheet" href="assets/css/ari-life-lab.css?v=1.4.0">
 <link rel="stylesheet" href="assets/css/ari-life.css?v=1.2.0">
 </head>
 <body>
@@ -14,19 +14,15 @@
   <h1>Artificial Life Laboratory</h1>
   <p id="lifeLabAccess" role="status" class="lab-access">Verifying owner access…</p>
   <section id="lifeLabWorkspace" hidden>
-    <section class="lab-chamber lab-panel live-organism-panel" id="live-organism">
-      <div class="lab-section-head"><h2>Your living Ari</h2><span class="lab-state">Account organism</span></div>
-      <p>Observe the same organism on your homepage. Stimulation changes its actual persistent state, not a disposable test specimen. Other accounts are unaffected.</p>
-      <p id="liveStatus" role="status">Verifying owner access…</p>
-      <canvas id="liveCanvas" aria-label="Your persistent Ari organism"></canvas>
-      <div class="lab-metrics">
-        <div><span>Energy</span><strong id="liveEnergy">—</strong></div><div><span>Reserve</span><strong id="liveReserve">—</strong></div><div><span>Fatigue</span><strong id="liveFatigue">—</strong></div><div><span>Homeostatic imbalance ↓</span><strong id="liveDrive">—</strong></div><div><span>Resource prediction error</span><strong id="livePrediction">—</strong></div><div><span>Cellular delivery</span><strong id="liveMorphology">—</strong></div>
-      </div>
-      <dl class="lab-details">
+<div class="lab-command"><div class="lab-report-bar"><div><strong>Lab report</strong><span>Live state + results on this device</span></div><button type="button" class="lab-download" id="labExportAll" disabled><span aria-hidden="true">↓</span> Download report</button></div><p id="labExportStatus" class="lab-note lab-export-status" role="status" hidden></p><div class="lab-tabs" role="tablist" aria-label="Laboratory sections"><button type="button" id="lab-tab-overview" role="tab" aria-controls="lab-panel-overview" aria-selected="true" tabindex="0">Overview</button><button type="button" id="lab-tab-body" role="tab" aria-controls="lab-panel-body" aria-selected="false" tabindex="-1">Body</button><button type="button" id="lab-tab-language" role="tab" aria-controls="lab-panel-language" aria-selected="false" tabindex="-1">Language</button><button type="button" id="lab-tab-experiments" role="tab" aria-controls="lab-panel-experiments" aria-selected="false" tabindex="-1">Experiments</button></div></div><section class="lab-view" id="lab-panel-overview" role="tabpanel" aria-labelledby="lab-tab-overview"><section class="lab-chamber lab-panel live-organism-panel lab-overview" id="live-organism"><div class="lab-section-head"><h2>Your Ari</h2><span class="lab-state">Live organism</span></div><p id="liveStatus" role="status">Verifying owner access…</p><canvas id="liveCanvas" aria-label="Your persistent Ari organism"></canvas><div class="lab-metrics lab-overview-metrics"><div><span>Energy</span><strong id="liveEnergy">—</strong></div><div><span>Fatigue</span><strong id="liveFatigue">—</strong></div><div><span>Living cells</span><strong id="labOverviewCells">—</strong></div><div><span>Learned signs</span><strong id="labOverviewSigns">—</strong></div></div><div class="lab-current"><div><span>Current activity</span><strong id="labOverviewAction">—</strong></div><div><span>Communication</span><strong id="labOverviewSignal">—</strong></div></div><details class="lab-fold"><summary>Health and lifetime details</summary><div class="lab-fold-content"><div class="lab-metrics"><div><span>Reserve</span><strong id="liveReserve">—</strong></div><div><span>Homeostatic imbalance ↓</span><strong id="liveDrive">—</strong></div><div><span>Resource prediction error</span><strong id="livePrediction">—</strong></div><div><span>Cellular delivery</span><strong id="liveMorphology">—</strong></div></div>      <dl class="lab-details">
         <div><dt>Lifetime ticks</dt><dd id="liveTicks">—</dd></div><div><dt>Active runtime cycles</dt><dd id="liveActive">—</dd></div><div><dt>Neural updates</dt><dd id="liveUpdates">—</dd></div><div><dt>Thinking signals</dt><dd id="liveSignals">—</dd></div><div><dt>Thinking cycles</dt><dd id="liveThinking">—</dd></div><div><dt>Rest cycles</dt><dd id="liveRest">—</dd></div><div><dt>Forage cycles</dt><dd id="liveExplore">—</dd></div><div><dt>Dormant cycles</dt><dd id="liveDormant">—</dd></div><div><dt>Current action</dt><dd id="liveAction">—</dd></div><div><dt>Trait selection rounds</dt><dd id="liveGenerations">—</dd></div><div><dt>Variants retained</dt><dd id="liveAccepted">—</dd></div><div><dt>Variants reverted</dt><dd id="liveRejected">—</dd></div>
       </dl>
       <p id="liveFlow" class="lab-note"></p><p id="liveGenome" class="lab-note"></p>
-      <h3>Need-driven morphogenesis</h3>
+</div></details><details class="lab-fold"><summary>Recent lived cycles</summary><div class="lab-fold-content">      
+      <div class="genesis-scroll" role="region" aria-label="Recent live organism observations" tabindex="0"><table class="genesis-table"><thead><tr><th>Tick</th><th>Energy</th><th>Reserve</th><th>Fatigue</th><th>Action</th><th>World</th><th>Chat load</th></tr></thead><tbody id="liveObservations"></tbody></table></div>
+      <div class="lab-actions"><button class="lab-secondary" type="button" id="liveSync" disabled>Sync account state</button></div>
+      <p class="lab-note">The organism learns on active pages. Closed or hidden time receives bounded dormant catch-up; it does not run continuously on a server.</p>
+</div></details></section></section><section class="lab-view" id="lab-panel-body" role="tabpanel" aria-labelledby="lab-tab-body" hidden><section class="lab-panel live-organism-panel "><h2>Body & physiology</h2><details class="lab-fold" open><summary>Growth and cell types</summary><div class="lab-fold-content">      <h3>Need-driven morphogenesis</h3>
       <p class="lab-note">Cells spend matter and energy to divide. Local resource signals and unmet internal needs drive differentiation. There are no age-based shape stages.</p>
       <div class="lab-metrics"><div><span>Living cells</span><strong id="liveCells">—</strong></div><div><span>Tissue-like clusters</span><strong id="liveTissues">—</strong></div><div><span>Material reserve</span><strong id="liveMatter">—</strong></div><div><span>Cell births / losses</span><strong id="liveBirths">—</strong></div><div><span>Specialization events</span><strong id="liveSpecialized">—</strong></div><div><span>Development energy cost</span><strong id="liveGrowthCost">—</strong></div></div>
       <p id="liveCellTypes" class="lab-note"></p><p id="liveNeeds" class="lab-note"></p><p id="liveFunctions" class="lab-note"></p>
@@ -35,66 +31,49 @@
       <div class="lab-actions"><label for="liveCapacity">Growth ceiling</label><select id="liveCapacity" disabled><option value="100">100 cells</option><option value="250">250 cells</option><option value="500">500 cells</option><option value="1000">1,000 cells</option></select></div>
       <div class="lab-metrics"><div><span>Cells / ceiling</span><strong id="liveCapacityCount">—</strong></div><div><span>Contact candidate checks</span><strong id="liveCandidateChecks">—</strong></div><div><span>Snapshot size (approx.)</span><strong id="liveSnapshotBytes">—</strong></div></div>
       <p id="liveCapacityStatus" class="lab-note" role="status"></p>
-      <h3>Cell mechanics</h3>
+</div></details><details class="lab-fold"><summary>Cell mechanics</summary><div class="lab-fold-content">      <h3>Cell mechanics</h3>
       <p class="lab-note">Cells move off-grid, adhere, repel under compression, and form local supporting matrix. Actual contacts determine delivery and differentiation. Growth is limited by space, energy and matter.</p>
       <div class="lab-metrics"><div><span>Physical contacts</span><strong id="liveContacts">—</strong></div><div><span>Compression index</span><strong id="livePressure">—</strong></div><div><span>Matrix coverage</span><strong id="liveMatrix">—</strong></div><div><span>Remodeling / cycle</span><strong id="liveMovement">—</strong></div></div>
-      <h3>Organogenesis</h3>
+</div></details><details class="lab-fold"><summary>Tissues and organ functions</summary><div class="lab-fold-content">      <h3>Organogenesis</h3>
       <p class="lab-note">Support cells mineralize under load; contractile cells spend energy to pull on neighbors. Local excitation, carrier transfer and waste clearance operate through real contacts. Junctions are evidence of organization, not proof of mature organs.</p>
       <canvas id="liveHabitat" width="360" height="240" aria-label="Digital habitat: four resource patches, obstacles and current Ari position"></canvas>
       <p class="lab-note">Cyan: Ari’s position · green: resource patches · slate: obstacles. Movement changes resource access. Distance is measured in abstract habitat units.</p>
       <div class="lab-metrics"><div><span>Support links</span><strong id="liveSupportLinks">—</strong></div><div><span>Mineral stiffness</span><strong id="liveStiffness">—</strong></div><div><span>Contractile links</span><strong id="liveMuscleLinks">—</strong></div><div><span>Sensory–muscle junctions</span><strong id="liveMotorLinks">—</strong></div><div><span>Support–muscle attachments</span><strong id="liveAttachments">—</strong></div><div><span>Transport junctions</span><strong id="liveConduits">—</strong></div><div><span>Distance traveled</span><strong id="liveDistance">—</strong></div><div><span>Contraction / cycle</span><strong id="liveContraction">—</strong></div><div><span>Contractile energy cost</span><strong id="liveWork">—</strong></div><div><span>Carrier availability</span><strong id="liveNutrients">—</strong></div><div><span>Carrier flux / cycle</span><strong id="liveFlux">—</strong></div><div><span>Waste burden</span><strong id="liveWaste">—</strong></div><div><span>Waste cleared / cycle</span><strong id="liveClearance">—</strong></div><div><span>Mechanical load</span><strong id="liveLoad">—</strong></div><div><span>Local excitation</span><strong id="liveExcitation">—</strong></div></div>
-      <h3>Matched function diagnostic</h3>
-      <p class="lab-note">Compare one active cycle with a function enabled versus suppressed, starting from the same current body, energy, cues and action. This comparison does not change Ari’s living state or train it; use functional isolation below to observe actual lived effects.</p>
-      <div class="lab-actions"><button id="liveOrganProbe" type="button" disabled>Compare current functions</button></div>
-      <p id="liveProbeStatus" class="lab-note" role="status"></p>
-      <div class="genesis-scroll" role="region" aria-label="Matched function diagnostic results" tabindex="0"><table class="genesis-table"><thead><tr><th>Metric</th><th>Enabled</th><th>Suppressed</th></tr></thead><tbody id="liveOrganProbeRows"></tbody></table></div>
-      <h3>Functional isolation</h3>
-      <p class="lab-note">Temporarily suppress a cell type's actual physiological contribution without deleting cells. Compare its energy, delivery, forecast error or fatigue. Restores after 12 active cycles.</p>
-      <div class="lab-actions"><button id="liveIsolateMetabolism" type="button" disabled>Metabolic</button><button id="liveIsolateTransport" type="button" disabled>Transport</button><button id="liveIsolateSensing" type="button" disabled>Sensory</button><button id="liveIsolateRepair" type="button" disabled>Repair</button><button id="liveIsolateSupport" type="button" disabled>Support</button><button id="liveIsolateMuscle" type="button" disabled>Contractile</button><button id="liveRestoreFunction" type="button" class="lab-secondary" disabled>Restore function</button></div>
-      <p id="liveIsolation" class="lab-note" role="status"></p>
-      <h3>Emergent communication</h3>
+</div></details></section></section><section class="lab-view" id="lab-panel-language" role="tabpanel" aria-labelledby="lab-tab-language" hidden><section class="lab-panel live-organism-panel "><h2>Communication & learning</h2>      <h3>Emergent communication</h3>
       <p class="lab-note">Ari chooses a pattern or silence according to its internal needs and learns from actual responses. There are no preset signal meanings. Responses are optional and affect only this digital organism.</p>
       <div class="lab-metrics"><div><span>Signal action</span><strong id="liveCommAction">—</strong></div><div><span>Completed signal windows</span><strong id="liveCommCount">—</strong></div><div><span>Helpful responses</span><strong id="liveCommHelpful">—</strong></div><div><span>Aborted windows</span><strong id="liveCommAborted">—</strong></div></div>
       <div class="lab-actions"><button id="liveCommContact" type="button" disabled>Contact</button><button id="liveCommResources" type="button" disabled>Offer resources</button><button id="liveCommRecovery" type="button" disabled>Support recovery</button><button id="liveCommCue" type="button" disabled>Clarify field</button></div>
       <p id="liveCommValues" class="lab-note"></p>
-      <div class="genesis-scroll" role="region" aria-label="Learned signal outcomes" tabindex="0"><table class="genesis-table"><thead><tr><th>Pattern</th><th>Completed</th><th>Responses</th><th>Helpful</th></tr></thead><tbody id="liveCommStats"></tbody></table></div>
-      <h4>Visibility experiment</h4><p class="lab-note">For 48 signal-eligible active cycles, chosen non-silent patterns are randomly visible or muted. Costs remain equal; muted trials do not train the policy. This measures response associations, not consciousness. Lab observers are not blinded.</p>
-      <div class="lab-actions"><button id="liveCommTrial" type="button" disabled>Start visibility trial</button><button id="liveCommStopTrial" type="button" class="lab-secondary" disabled>Stop trial</button></div>
-      <p id="liveCommControl" class="lab-note"></p>
-      <div class="genesis-scroll" role="region" aria-label="Recent communication outcomes" tabindex="0"><table class="genesis-table"><thead><tr><th>Tick</th><th>Pattern</th><th>Need</th><th>Output</th><th>Response</th><th>Need reduction</th><th>Net reward</th></tr></thead><tbody id="liveCommTrace"></tbody></table></div>
-      <h3>Language discovery · evidence from Ari</h3>
+      <h3>ARI Semiogenesis · learned signs</h3>
+      <p class="lab-note">Use a sign before providing an interaction or teach a sign for a field sector. A recall probe scores Ari’s committed recognition before revealing the randomly chosen sector. Probes never train the vocabulary. No raw text or microphone data are collected.</p>
+      <div id="liveSemiExchange"></div>
+<details class="lab-fold"><summary>Recognition statistics</summary><div class="lab-fold-content">      <div class="lab-metrics"><div><span>Learned sign slots</span><strong id="liveSemiSlots">—</strong></div><div><span>Event recognition</span><strong id="liveSemiEvents">—</strong></div><div><span>Sector teaching</span><strong id="liveSemiTeaching">—</strong></div><div><span>Blind recall</span><strong id="liveSemiProbe">—</strong></div><div><span>Random comparison</span><strong id="liveSemiRandom">—</strong></div><div><span>Compound attempts</span><strong id="liveSemiCombos">—</strong></div></div>
+      <p id="liveSemiHint" class="lab-note"></p><p id="liveSemiShowing" class="lab-note"></p>
+</div></details><details class="lab-fold" open><summary>Signal meanings and evidence</summary><div class="lab-fold-content">      <h3>Language discovery · evidence from Ari</h3>
       <p id="liveNeedReadings" class="lab-note"></p>
       <p class="lab-note">Needs and signals are measured separately. A provisional association requires at least eight completed visible windows and a unique dominant need (70% or more). A response association also requires at least three observed improvements within that need. Counts are compact, decaying recent evidence, not lifetime totals; they do not prove meaning or consciousness.</p>
       <div class="genesis-scroll" role="region" aria-label="Signal dictionary evidence" tabindex="0"><table class="genesis-table"><thead><tr><th>Signal</th><th>Observed need</th><th>Need frequency / evidence</th><th>Response outcomes</th><th>Helpful response association</th><th>Randomized visibility · helpful / completed</th></tr></thead><tbody id="liveLanguageDictionary"></tbody></table></div>
       <p id="liveLanguageInfluence" class="lab-note"></p>
-      <h3>ARI Semiogenesis · learned signs</h3>
-      <p class="lab-note">Use a sign before providing an interaction or teach a sign for a field sector. A recall probe scores Ari’s committed recognition before revealing the randomly chosen sector. Probes never train the vocabulary. No raw text or microphone data are collected.</p>
-      <div id="liveSemiExchange"></div>
-      <div class="lab-metrics"><div><span>Learned sign slots</span><strong id="liveSemiSlots">—</strong></div><div><span>Event recognition</span><strong id="liveSemiEvents">—</strong></div><div><span>Sector teaching</span><strong id="liveSemiTeaching">—</strong></div><div><span>Blind recall</span><strong id="liveSemiProbe">—</strong></div><div><span>Random comparison</span><strong id="liveSemiRandom">—</strong></div><div><span>Compound attempts</span><strong id="liveSemiCombos">—</strong></div></div>
-      <p id="liveSemiHint" class="lab-note"></p><p id="liveSemiShowing" class="lab-note"></p>
-      <div class="genesis-scroll" role="region" aria-label="Learned sign associations" tabindex="0"><table class="genesis-table"><thead><tr><th>Sign</th><th>Expected interaction</th><th>Confidence</th><th>Sector</th><th>Confidence</th></tr></thead><tbody id="liveSemiLexicon"></tbody></table></div>
+</div></details><details class="lab-fold"><summary>Learned vocabulary and combinations</summary><div class="lab-fold-content">      <div class="genesis-scroll" role="region" aria-label="Learned sign associations" tabindex="0"><table class="genesis-table"><thead><tr><th>Sign</th><th>Expected interaction</th><th>Confidence</th><th>Sector</th><th>Confidence</th></tr></thead><tbody id="liveSemiLexicon"></tbody></table></div>
       <div class="genesis-scroll" role="region" aria-label="Learned output combinations" tabindex="0"><table class="genesis-table"><thead><tr><th>Need</th><th>Output sequence</th><th>Completed</th><th>Estimated reward</th></tr></thead><tbody id="liveSemiCombinationTable"></tbody></table></div>
-      <h3>Live interventions</h3>
+</div></details><details class="lab-fold"><summary>All signal outcomes</summary><div class="lab-fold-content">      <div class="genesis-scroll" role="region" aria-label="Learned signal outcomes" tabindex="0"><table class="genesis-table"><thead><tr><th>Pattern</th><th>Completed</th><th>Responses</th><th>Helpful</th></tr></thead><tbody id="liveCommStats"></tbody></table></div>
+</div></details><details class="lab-fold"><summary>Signal visibility experiment</summary><div class="lab-fold-content">      <h4>Visibility experiment</h4><p class="lab-note">For 48 signal-eligible active cycles, chosen non-silent patterns are randomly visible or muted. Costs remain equal; muted trials do not train the policy. This measures response associations, not consciousness. Lab observers are not blinded.</p>
+      <div class="lab-actions"><button id="liveCommTrial" type="button" disabled>Start visibility trial</button><button id="liveCommStopTrial" type="button" class="lab-secondary" disabled>Stop trial</button></div>
+      <p id="liveCommControl" class="lab-note"></p>
+      <div class="genesis-scroll" role="region" aria-label="Recent communication outcomes" tabindex="0"><table class="genesis-table"><thead><tr><th>Tick</th><th>Pattern</th><th>Need</th><th>Output</th><th>Response</th><th>Need reduction</th><th>Net reward</th></tr></thead><tbody id="liveCommTrace"></tbody></table></div>
+</div></details></section></section><section class="lab-view" id="lab-panel-experiments" role="tabpanel" aria-labelledby="lab-tab-experiments" hidden><section class="lab-panel live-organism-panel "><h2>Experiments</h2><p>Live tests affect your own Ari; isolated experiments do not.</p><details class="lab-fold" open><summary>Live environment interventions</summary><div class="lab-fold-content">      <h3>Live interventions</h3>
       <div class="lab-actions"><button id="liveScarcity" type="button" disabled>Scarcity · 12 cycles</button><button id="liveShift" type="button" disabled>Shift resource field</button><button id="liveRestore" type="button" class="lab-secondary" disabled>Restore normal</button><button id="liveContact" type="button" class="lab-secondary" disabled>Contact</button></div>
       <p class="lab-note">A challenge ends after 12 active cycles (about 48 seconds in an open page). It carries into the homepage. No reset, paid model calls, or member data.</p>
-      <div class="lab-section-head"><h3>Recent lived cycles</h3><button id="liveExport" class="lab-secondary" type="button" disabled>Export live state</button></div>
-      <div class="genesis-scroll" role="region" aria-label="Recent live organism observations" tabindex="0"><table class="genesis-table"><thead><tr><th>Tick</th><th>Energy</th><th>Reserve</th><th>Fatigue</th><th>Action</th><th>World</th><th>Chat load</th></tr></thead><tbody id="liveObservations"></tbody></table></div>
-      <div class="lab-actions"><button class="lab-secondary" type="button" id="liveSync" disabled>Sync account state</button></div>
-      <p class="lab-note">The organism learns on active pages. Closed or hidden time receives bounded dormant catch-up; it does not run continuously on a server.</p>
-    </section>
-    <section class="lab-chamber lab-panel">
-      <div class="lab-section-head"><div><h2>Legacy observation chamber</h2><p>Isolated comparison specimen · synthetic sensory world</p></div><span id="lifeLabRunState" class="lab-state">Paused</span></div>
-      <canvas id="lifeLabCanvas" aria-label="Live experimental organism"></canvas>
-      <div class="lab-actions"><button id="lifeLabStart" type="button">Start</button><button id="lifeLabPause" type="button" disabled>Pause</button><button id="lifeLabStep" type="button">Single cycle</button><button id="lifeLabStimulus" type="button">Contact stimulus</button><button id="lifeLabReset" type="button" class="lab-secondary">Reset specimen</button></div>
-      <div class="lab-metrics" aria-label="Measured simulation state">
-        <div><span>Energy</span><strong id="lifeEnergy">—</strong><progress id="lifeEnergyBar" max="1" value="0"></progress></div>
-        <div><span>Homeostasis</span><strong id="lifeStability">—</strong><progress id="lifeStabilityBar" max="1" value="0"></progress></div>
-        <div><span>Curiosity</span><strong id="lifeCuriosity">—</strong><progress id="lifeCuriosityBar" max="1" value="0"></progress></div>
-        <div><span>Prediction error</span><strong id="lifeError">—</strong><progress id="lifeErrorBar" max="1" value="0"></progress></div>
-      </div>
-      <dl class="lab-details"><div><dt>Cycles</dt><dd id="lifeCycles">0</dd></div><div><dt>Growth</dt><dd id="lifeGrowth">—</dd></div><div><dt>Action</dt><dd id="lifeAction">—</dd></div><div><dt>Contact signals</dt><dd id="lifeContacts">0</dd></div></dl>
-    </section>
-    <section class="lab-panel">
+</div></details><details class="lab-fold"><summary>Matched function comparison</summary><div class="lab-fold-content">      <h3>Matched function diagnostic</h3>
+      <p class="lab-note">Compare one active cycle with a function enabled versus suppressed, starting from the same current body, energy, cues and action. This comparison does not change Ari’s living state or train it; use functional isolation below to observe actual lived effects.</p>
+      <div class="lab-actions"><button id="liveOrganProbe" type="button" disabled>Compare current functions</button></div>
+      <p id="liveProbeStatus" class="lab-note" role="status"></p>
+      <div class="genesis-scroll" role="region" aria-label="Matched function diagnostic results" tabindex="0"><table class="genesis-table"><thead><tr><th>Metric</th><th>Enabled</th><th>Suppressed</th></tr></thead><tbody id="liveOrganProbeRows"></tbody></table></div>
+</div></details><details class="lab-fold"><summary>Temporary function isolation</summary><div class="lab-fold-content">      <h3>Functional isolation</h3>
+      <p class="lab-note">Temporarily suppress a cell type's actual physiological contribution without deleting cells. Compare its energy, delivery, forecast error or fatigue. Restores after 12 active cycles.</p>
+      <div class="lab-actions"><button id="liveIsolateMetabolism" type="button" disabled>Metabolic</button><button id="liveIsolateTransport" type="button" disabled>Transport</button><button id="liveIsolateSensing" type="button" disabled>Sensory</button><button id="liveIsolateRepair" type="button" disabled>Repair</button><button id="liveIsolateSupport" type="button" disabled>Support</button><button id="liveIsolateMuscle" type="button" disabled>Contractile</button><button id="liveRestoreFunction" type="button" class="lab-secondary" disabled>Restore function</button></div>
+      <p id="liveIsolation" class="lab-note" role="status"></p>
+</div></details></section><details class="lab-fold"><summary>Controlled experiments · isolated</summary><div class="lab-fold-content">    <section class="lab-panel">
       <h2>Controlled experiments</h2><p>Each treatment receives identical initial seeds and 120 cycles per replicate. Measure outcomes, not self-reported consciousness.</p>
       <div class="lab-inputs"><label>Environment<select id="lifeScenario"><option value="stable">Stable resource field</option><option value="shift">Changing resource field</option><option value="scarcity">Resource scarcity</option></select></label><label>Replicates<select id="lifeReplicates"><option value="5">5</option><option value="10">10</option></select></label><label>Experiment seed<input id="lifeSeed" value="ari-lab-001" maxlength="40"></label></div>
       <div class="lab-actions"><button id="lifeRunBaseline" type="button">Run instinct vs adaptive</button><button id="lifeRunOpenAI" type="button" disabled>OpenAI strategy</button><button id="lifeRunToken" type="button" disabled>Token Pass strategy</button><button id="lifeRunBoth" type="button" disabled>Two-model strategy</button></div>
@@ -103,7 +82,7 @@
       <p id="lifeExperimentStatus" role="status"></p>
       <div id="lifeResults" class="lab-results" aria-live="polite"></div>
     </section>
-    <section class="lab-panel genesis-panel" id="genesis">
+</div></details><details class="lab-fold"><summary>ARI Genesis · local training</summary><div class="lab-fold-content">    <section class="lab-panel genesis-panel" id="genesis">
       <div class="lab-section-head"><h2>ARI Genesis</h2><span class="lab-state">Local training</span></div>
       <p>Train a neural policy and evolve a population. Then test both on unseen worlds against instinct, adaptive memory, a sensory rule, and an untrained network. Public Ari is unaffected.</p>
       <div class="genesis-controls">
@@ -126,13 +105,26 @@
         <div id="genesisTrace" class="genesis-trace"></div>
         <details><summary>Training generation scores</summary><p class="lab-note">Training worlds change each generation; this is not a fixed benchmark. Neural scores include exploration, evolutionary scores are selection fitness.</p><div class="genesis-scroll" role="region" aria-label="Training scores" tabindex="0"><table class="genesis-table"><thead><tr><th>Generation</th><th>Neural mean</th><th>Evolution best</th><th>Population mean</th></tr></thead><tbody id="genesisGenerations"></tbody></table></div></details>
       </div>
-      <div class="genesis-history"><label class="genesis-select">Saved runs<select id="genesisHistory" disabled><option>No saved Genesis runs</option></select></label><button type="button" id="genesisExport" class="lab-secondary" disabled>Export Genesis JSON</button></div>
+      <div class="genesis-history"><label class="genesis-select">Saved runs<select id="genesisHistory" disabled><option>No saved Genesis runs</option></select></label></div>
       <p class="lab-note">Training is bounded and runs on your device in a cancellable worker. Saved trials and network weights stay on this owner device. No model requests or automatic public promotion.</p>
     </section>
-    <section class="lab-panel">
-      <div class="lab-section-head"><h2>Experiment history</h2><button id="lifeExport" type="button" class="lab-secondary" disabled>Export JSON</button></div>
+</div></details><details class="lab-fold"><summary>Legacy observation chamber</summary><div class="lab-fold-content">    <section class="lab-chamber lab-panel">
+      <div class="lab-section-head"><div><h2>Legacy observation chamber</h2><p>Isolated comparison specimen · synthetic sensory world</p></div><span id="lifeLabRunState" class="lab-state">Paused</span></div>
+      <canvas id="lifeLabCanvas" aria-label="Live experimental organism"></canvas>
+      <div class="lab-actions"><button id="lifeLabStart" type="button">Start</button><button id="lifeLabPause" type="button" disabled>Pause</button><button id="lifeLabStep" type="button">Single cycle</button><button id="lifeLabStimulus" type="button">Contact stimulus</button><button id="lifeLabReset" type="button" class="lab-secondary">Reset specimen</button></div>
+      <div class="lab-metrics" aria-label="Measured simulation state">
+        <div><span>Energy</span><strong id="lifeEnergy">—</strong><progress id="lifeEnergyBar" max="1" value="0"></progress></div>
+        <div><span>Homeostasis</span><strong id="lifeStability">—</strong><progress id="lifeStabilityBar" max="1" value="0"></progress></div>
+        <div><span>Curiosity</span><strong id="lifeCuriosity">—</strong><progress id="lifeCuriosityBar" max="1" value="0"></progress></div>
+        <div><span>Prediction error</span><strong id="lifeError">—</strong><progress id="lifeErrorBar" max="1" value="0"></progress></div>
+      </div>
+      <dl class="lab-details"><div><dt>Cycles</dt><dd id="lifeCycles">0</dd></div><div><dt>Growth</dt><dd id="lifeGrowth">—</dd></div><div><dt>Action</dt><dd id="lifeAction">—</dd></div><div><dt>Contact signals</dt><dd id="lifeContacts">0</dd></div></dl>
+    </section>
+</div></details><details class="lab-fold"><summary>Saved experiment history</summary><div class="lab-fold-content">    <section class="lab-panel">
+      <div class="lab-section-head"><h2>Experiment history</h2></div>
       <p>Saved on this owner device. No public account data is included.</p><ol id="lifeHistory" class="lab-history"></ol>
     </section>
+</div></details><details class="lab-fold"><summary>Individual JSON exports</summary><div class="lab-fold-content"><div class="lab-actions"><button id="liveExport" class="lab-secondary" type="button" disabled>Live state JSON</button><button id="lifeExport" type="button" class="lab-secondary" disabled>Controlled results JSON</button><button type="button" id="genesisExport" class="lab-secondary" disabled>Genesis results JSON</button></div></div></details></section>
   </section>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -144,10 +136,11 @@
 <script src="js/ari-communication.js?v=1.2.0"></script>
 <script src="js/ari-semiogenesis.js?v=1.1.0"></script>
 <script src="js/ari-life-renderer.js?v=1.7.0"></script>
-<script src="js/ari-genesis-lab.js?v=1.0.0"></script>
+<script src="js/ari-genesis-lab.js?v=1.1.0"></script>
 <script src="js/ari-life-runtime.js?v=1.7.0"></script>
 <script src="js/ari-life-session.js?v=1.7.0"></script>
 <script src="js/ari-semi-ui.js?v=1.1.0"></script>
-<script src="js/ari-live-lab.js?v=1.7.0"></script>
-<script src="js/ari-life-lab.js?v=1.2.0"></script>
+<script src="js/ari-live-lab.js?v=1.8.0"></script>
+<script src="js/ari-lab-report.js?v=1.0.0"></script>
+<script src="js/ari-life-lab.js?v=1.3.0"></script>
 </body></html>

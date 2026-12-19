@@ -2,7 +2,7 @@
   "use strict";
   const life = window.AriLife, el = id => document.getElementById(id);
   const endpoint = "/api/ari-owner-intelligence-controls?life_lab=1";
-  let sessionId = null, state = life.create("owner-specimen"), handle = null, history = [], dispose, busy = false, config = {};
+  let ownerVerified=false,sessionId = null, state = life.create("owner-specimen"), handle = null, history = [], dispose, busy = false, config = {};
   const pct = n => n == null ? "—" : Math.round(n*100) + "%";
   function stop() {
     if(handle)clearInterval(handle);
@@ -58,7 +58,7 @@
   async function run(source){
     if(busy||!sessionId)return;
     if(source!=="local"&&!window.confirm("Run this owner-only AI strategy comparison using up to "+(source==="both"?2:1)+" model request(s)?"))return;
-    busy=true;buttonState();el("lifeExperimentStatus").textContent="Running…";
+    const runOwner=sessionId;busy=true;buttonState();el("lifeExperimentStatus").textContent="Running…";
     const scenario=el("lifeScenario").value,seed=el("lifeSeed").value.trim()||"ari-lab-001",reps=Number(el("lifeReplicates").value);
     try{
       const rows=[{label:"Instinct",...life.suite(seed,scenario,"instinct",reps)},{label:"Adaptive",...life.suite(seed,scenario,"adaptive",reps)}];
@@ -67,12 +67,14 @@
         review=await ownerRequest("POST",{scenario,source});
         for(const choice of review.strategies)rows.push({label:choice.provider+" · "+choice.strategy,...life.suite(seed,scenario,choice.strategy,reps)});
       }
+      if(!ownerVerified||sessionId!==runOwner)return;
       renderResults(rows);record({at:Date.now(),scenario,seed,source,rows,modelResults:review?.strategies||[]});
       el("lifeExperimentStatus").textContent="Complete. "+rows.length+" treatments × "+reps+" replicates × 120 cycles. Lower prediction error is better.";
     }catch(e){el("lifeExperimentStatus").textContent=e.message||"Experiment failed.";}
     finally{busy=false;buttonState();}
   }
   function lock(message){
+    ownerVerified=false;el("labExportAll").disabled=true;el("labExportStatus").hidden=true;
     stop();dispose?.();window.AriGenesisLab?.lock();window.AriLiveLab?.lock();sessionId=null;history=[];el("lifeLabWorkspace").hidden=true;el("lifeLabAccess").textContent=message;
   }
   async function init(){
@@ -90,16 +92,40 @@
       window.AriLiveLab?.unlock(sessionId);
       dispose=window.AriLifeRenderer.mount(el("lifeLabCanvas"),()=>state,()=>handle?"thinking":"idle");
       el("lifeProviderState").textContent="OpenAI: "+(config.openai?"configured":"not configured")+" · Token Pass: "+(config.tokenPass?"configured":"requires a scoped key and model");
-      refresh();renderHistory();buttonState();
+      refresh();renderHistory();buttonState();ownerVerified=true;el("labExportAll").disabled=false;
       window.calbuddySupabase.auth.onAuthStateChange((event,s)=>{if(event==="SIGNED_OUT"||!s||s.user?.id!==sessionId)lock("Owner session ended.");});
     }catch(e){lock(e.message||"Owner access could not be verified.");}
   }
+  // Accessible tabs preserve all controls and the running organism; only the visible view changes.
+  const tabs=Array.from(document.querySelectorAll(".lab-tabs [role=tab]"));
+  function selectTab(tab,focus=false){
+    for(const item of tabs){const active=item===tab;item.setAttribute("aria-selected",String(active));item.tabIndex=active?0:-1;el(item.getAttribute("aria-controls")).hidden=!active;}
+    window.scrollTo({top:0,behavior:"auto"});if(focus)tab.focus();
+  }
+  for(const [i,tab] of tabs.entries()){
+    tab.addEventListener("click",()=>selectTab(tab));
+    tab.addEventListener("keydown",event=>{
+      const next=event.key==="ArrowRight"?(i+1)%tabs.length:event.key==="ArrowLeft"?(i+tabs.length-1)%tabs.length:event.key==="Home"?0:event.key==="End"?tabs.length-1:-1;
+      if(next>=0){event.preventDefault();selectTab(tabs[next],true);}
+    });
+  }
+  el("labExportAll").addEventListener("click",()=>{
+    if(!ownerVerified||!sessionId)return;
+    const status=el("labExportStatus");status.hidden=false;
+    try{
+      const live=window.AriLiveLab.report(),now=Date.now();
+      const payload=window.AriLabReport.build({live,controlled:history,genesis:window.AriGenesisLab.results(),legacy:{origin:"isolated-legacy-specimen",state},now});
+      const url=URL.createObjectURL(new Blob([JSON.stringify(payload,null,2)],{type:"application/json"})),a=document.createElement("a");
+      a.href=url;a.download=window.AriLabReport.filename(now);document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),10000);
+      status.textContent="Report prepared — "+payload.summary.controlledRuns+" controlled and "+payload.summary.genesisRuns+" Genesis runs included. Attach the JSON file to your chat.";
+    }catch(e){status.textContent="Could not prepare report: "+(e.message||"Try again.");}
+  });
   el("lifeLabStart").addEventListener("click",start);el("lifeLabPause").addEventListener("click",stop);
   el("lifeLabStep").addEventListener("click",step);
   el("lifeLabStimulus").addEventListener("click",()=>{state=life.touch(state);refresh();el("lifeLabCanvas").dispatchEvent(new Event("ari-life-pulse"));});
   el("lifeLabReset").addEventListener("click",()=>{stop();state=life.create("owner-specimen");refresh();});
   for(const [id,source] of [["Baseline","local"],["OpenAI","openai"],["Token","token_pass"],["Both","both"]])el("lifeRun"+id).addEventListener("click",()=>run(source));
-  el("lifeExport").addEventListener("click",()=>{const url=URL.createObjectURL(new Blob([JSON.stringify(history,null,2)],{type:"application/json"}));const a=document.createElement("a");a.href=url;a.download="ari-life-experiments.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);});
+  el("lifeExport").addEventListener("click",()=>{if(!ownerVerified||!sessionId)return;const url=URL.createObjectURL(new Blob([JSON.stringify(history,null,2)],{type:"application/json"}));const a=document.createElement("a");a.href=url;a.download="ari-life-experiments.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);});
   document.addEventListener("visibilitychange",()=>{if(document.hidden)stop();});
   window.addEventListener("pagehide",stop);
   init();
