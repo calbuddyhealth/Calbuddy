@@ -1,0 +1,18 @@
+/* Shared live organism; all imagery is drawn locally. */
+.ari-life-home-hero {
+  position: relative; z-index: 2; display: grid; place-items: center;
+  align-self: center; width: min(91vw, 600px, 90vh); height: min(100%, 600px, 91vw);
+  min-height: 140px; padding: 0; border: 0; background: transparent;
+  pointer-events: auto; cursor: pointer; touch-action: manipulation; border-radius: 50%;
+}
+.ari-life-home-hero:focus-visible { outline: 2px solid #248bd6; outline-offset: -12px; }
+.ari-life-home-hero canvas {width:100%;height:100%;display:block;pointer-events:none;}
+.ari-life-home-hero:active { transform: scale(.99); }
+.conversation-mode .ari-life-home-hero {pointer-events:none;}
+.ari-thinking-backdrop .ari-life-conversation-canvas {
+  position: relative; z-index:1; display:block; width:min(100%,560px);height:100%;
+  pointer-events:none; align-self:center;
+}
+.ari-life-caption {position:absolute;bottom:7%;left:0;right:0;text-align:center;font:600 10px/1.15 system-ui;letter-spacing:.20em;color:#344da1;text-transform:uppercase;pointer-events:none;}
+@media (max-height:650px){.ari-life-home-hero{min-height:90px}.ari-life-caption{bottom:4%}}
+@media (prefers-reduced-motion:reduce){.ari-life-home-hero:active{transform:none}}

@@ -1,0 +1,104 @@
+(function () {
+  "use strict";
+  const life = window.AriLife, el = id => document.getElementById(id);
+  const endpoint = "/api/ari-owner-intelligence-controls?life_lab=1";
+  let sessionId = null, state = life.create("owner-specimen"), handle = null, history = [], dispose, busy = false, config = {};
+  const pct = n => n == null ? "—" : Math.round(n*100) + "%";
+  function stop() {
+    if(handle)clearInterval(handle);
+    handle=null;el("lifeLabRunState").textContent="Paused";el("lifeLabStart").disabled=false;el("lifeLabPause").disabled=true;
+  }
+  function refresh() {
+    for(const [id,field] of [["Energy","energy"],["Stability","stability"],["Curiosity","curiosity"],["Error","predictionError"]]){
+      el("life"+id).textContent=pct(state[field]);el("life"+id+"Bar").value=state[field];
+    }
+    el("lifeCycles").textContent=String(state.tick);el("lifeGrowth").textContent=pct(state.growth);
+    el("lifeAction").textContent=state.lastAction;el("lifeContacts").textContent=String(state.contacts);
+    if(sessionId)try{localStorage.setItem("arixp.owner.life.specimen:"+sessionId,JSON.stringify(state));}catch{}
+  }
+  function step(){state=life.step(state,{scenario:el("lifeScenario").value});refresh();}
+  function start(){if(handle)return;handle=setInterval(step,1000);el("lifeLabRunState").textContent="Running";el("lifeLabStart").disabled=true;el("lifeLabPause").disabled=false;}
+  function record(result) {
+    history.unshift(result);history=history.slice(0,40);
+    try{localStorage.setItem("arixp.owner.life.history:"+sessionId,JSON.stringify(history));}catch{}
+    renderHistory();
+  }
+  function renderHistory(){
+    const list=el("lifeHistory");list.replaceChildren();
+    for(const item of history){
+      const li=document.createElement("li");li.textContent=new Date(item.at).toLocaleString()+" · "+item.scenario+" · "+item.source+" · "+item.seed;list.appendChild(li);
+    }
+    if(!history.length){const li=document.createElement("li");li.textContent="No experiments recorded.";list.appendChild(li);}
+    el("lifeExport").disabled=!history.length;
+  }
+  function renderResults(rows){
+    const root=el("lifeResults");root.replaceChildren();
+    for(const t of rows){
+      const row=document.createElement("div");row.className="lab-treatment";
+      const name=document.createElement("strong");name.textContent=t.label;row.appendChild(name);
+      for(const [label,value] of [["Resource yield",t.metrics.reward],["Prediction error",t.metrics.predictionError],["Rest cycles",t.metrics.restFraction]]){
+        const field=document.createElement("span"),small=document.createElement("small");small.textContent=label;field.append(small,document.createTextNode(pct(value)));row.appendChild(field);
+      }
+      root.appendChild(row);
+    }
+  }
+  async function ownerRequest(method,body){
+    const {data}=await window.calbuddySupabase.auth.getSession();
+    const token=data?.session?.access_token;
+    if(!token || data.session.user.id !== sessionId)throw new Error("Owner session expired.");
+    const res=await fetch(endpoint,{method,cache:"no-store",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},...(body?{body:JSON.stringify(body)}:{})});
+    const payload=await res.json().catch(()=>({}));
+    if(!res.ok||!payload.success)throw new Error(payload.error||"Owner verification failed.");
+    return payload;
+  }
+  function buttonState(){
+    el("lifeRunBaseline").disabled=busy;el("lifeRunOpenAI").disabled=busy||!config.openai;
+    el("lifeRunToken").disabled=busy||!config.tokenPass;el("lifeRunBoth").disabled=busy||!config.openai||!config.tokenPass;
+  }
+  async function run(source){
+    if(busy||!sessionId)return;
+    if(source!=="local"&&!window.confirm("Run this owner-only AI strategy comparison using up to "+(source==="both"?2:1)+" model request(s)?"))return;
+    busy=true;buttonState();el("lifeExperimentStatus").textContent="Running…";
+    const scenario=el("lifeScenario").value,seed=el("lifeSeed").value.trim()||"ari-lab-001",reps=Number(el("lifeReplicates").value);
+    try{
+      const rows=[{label:"Instinct",...life.suite(seed,scenario,"instinct",reps)},{label:"Adaptive",...life.suite(seed,scenario,"adaptive",reps)}];
+      let review=null;
+      if(source!=="local"){
+        review=await ownerRequest("POST",{scenario,source});
+        for(const choice of review.strategies)rows.push({label:choice.provider+" · "+choice.strategy,...life.suite(seed,scenario,choice.strategy,reps)});
+      }
+      renderResults(rows);record({at:Date.now(),scenario,seed,source,rows,modelResults:review?.strategies||[]});
+      el("lifeExperimentStatus").textContent="Complete. "+rows.length+" treatments × "+reps+" replicates × 120 cycles. Lower prediction error is better.";
+    }catch(e){el("lifeExperimentStatus").textContent=e.message||"Experiment failed.";}
+    finally{busy=false;buttonState();}
+  }
+  function lock(message){
+    stop();dispose?.();sessionId=null;history=[];el("lifeLabWorkspace").hidden=true;el("lifeLabAccess").textContent=message;
+  }
+  async function init(){
+    try{
+      const {data}=await window.calbuddySupabase.auth.getSession();
+      sessionId=data?.session?.user?.id;
+      if(!sessionId){lock("Sign in with the owner account to enter.");return;}
+      const result=await ownerRequest("GET");
+      if(!result.ownerOnly){lock("Owner access required.");return;}
+      config=result.providers||{};
+      try{state=life.hydrate(JSON.parse(localStorage.getItem("arixp.owner.life.specimen:"+sessionId)||"null"),"owner-specimen");history=JSON.parse(localStorage.getItem("arixp.owner.life.history:"+sessionId)||"[]");if(!Array.isArray(history))history=[];}catch{history=[];}
+      el("lifeLabAccess").textContent="Owner verified · experiments are isolated from member organisms.";
+      el("lifeLabWorkspace").hidden=false;
+      dispose=window.AriLifeRenderer.mount(el("lifeLabCanvas"),()=>state,()=>handle?"thinking":"idle");
+      el("lifeProviderState").textContent="OpenAI: "+(config.openai?"configured":"not configured")+" · Token Pass: "+(config.tokenPass?"configured":"requires a scoped key and model");
+      refresh();renderHistory();buttonState();
+      window.calbuddySupabase.auth.onAuthStateChange((event,s)=>{if(event==="SIGNED_OUT"||!s||s.user?.id!==sessionId)lock("Owner session ended.");});
+    }catch(e){lock(e.message||"Owner access could not be verified.");}
+  }
+  el("lifeLabStart").addEventListener("click",start);el("lifeLabPause").addEventListener("click",stop);
+  el("lifeLabStep").addEventListener("click",step);
+  el("lifeLabStimulus").addEventListener("click",()=>{state=life.touch(state);refresh();el("lifeLabCanvas").dispatchEvent(new Event("ari-life-pulse"));});
+  el("lifeLabReset").addEventListener("click",()=>{stop();state=life.create("owner-specimen");refresh();});
+  for(const [id,source] of [["Baseline","local"],["OpenAI","openai"],["Token","token_pass"],["Both","both"]])el("lifeRun"+id).addEventListener("click",()=>run(source));
+  el("lifeExport").addEventListener("click",()=>{const url=URL.createObjectURL(new Blob([JSON.stringify(history,null,2)],{type:"application/json"}));const a=document.createElement("a");a.href=url;a.download="ari-life-experiments.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);});
+  document.addEventListener("visibilitychange",()=>{if(document.hidden)stop();});
+  window.addEventListener("pagehide",stop);
+  init();
+})();

@@ -1,0 +1,110 @@
+// One organic canvas renderer for the public home and owner laboratory.
+(function (root) {
+  "use strict";
+  const tau = Math.PI * 2;
+  const mix = (a,b,t) => a + (b-a)*t;
+
+  function mount(canvas, readState, readMode = () => "idle") {
+    if (!canvas) return () => {};
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return () => {};
+    const reduce = root.matchMedia("(prefers-reduced-motion: reduce)");
+    let disposed = false, frame = 0, last = 0, phase = 0, activity = 0, pulse = 0;
+    const onPulse = () => { pulse = 1; };
+    canvas.addEventListener("ari-life-pulse", onPulse);
+    function render(now) {
+      if (disposed) return;
+      frame = root.requestAnimationFrame(render);
+      if (document.hidden || !canvas.getClientRects().length || !canvas.clientWidth || !canvas.clientHeight ||
+          getComputedStyle(canvas).visibility === "hidden") { last = now; return; }
+      if (now - last < (reduce.matches ? 200 : 32)) return;
+      const dt = Math.min(100, now - last || 32); last = now;
+      const s = readState(), thinking = readMode() === "thinking";
+      activity = mix(activity, thinking ? 1 : 0, 0.08);
+      pulse *= 0.94;
+      if (!reduce.matches) phase += dt * (0.00045 + activity * 0.0008 + pulse * 0.0007);
+      const w = canvas.clientWidth, h = canvas.clientHeight;
+      const dpr = Math.min(root.devicePixelRatio || 1, 1.75, 950 / Math.max(w,h));
+      const W = Math.max(1, Math.floor(w*dpr)), H = Math.max(1, Math.floor(h*dpr));
+      if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
+      ctx.setTransform(dpr,0,0,dpr,0,0); ctx.clearRect(0,0,w,h);
+      const r = Math.min(w,h) * (0.225 + s.growth*0.045);
+      const cx = w/2 + Math.cos(phase*0.45)*r*0.08, cy = h/2 + Math.sin(phase*0.62)*r*0.09;
+      const violet = 245 + (s.seed % 32), cyan = 181 + (s.seed % 15);
+      ctx.save(); ctx.translate(cx,cy);
+      const halo = ctx.createRadialGradient(0,0,r*0.1,0,0,r*1.9);
+      halo.addColorStop(0,"rgba(43,171,240,.18)"); halo.addColorStop(0.42,"rgba(82,101,236,.14)"); halo.addColorStop(1,"rgba(76,164,230,0)");
+      ctx.fillStyle = halo; ctx.fillRect(-r*2,-r*2,r*4,r*4);
+      const points = 112, lobes = 4 + s.seed % 5;
+      const radiusAt = a => r * (1 + 0.13*Math.sin(a*lobes+phase*1.7)
+        + 0.075*Math.cos(a*3-phase*1.1) + 0.035*Math.sin(a*11+phase)
+        + (0.04+pulse*0.045)*Math.sin(phase*2));
+      // Translucent membrane, not a prerecorded pose.
+      ctx.beginPath();
+      for (let i=0;i<=points;i++) {
+        const a = i/points*tau, rr = radiusAt(a);
+        const x = Math.cos(a)*rr, y = Math.sin(a)*rr;
+        if (i===0) ctx.moveTo(x,y); else ctx.lineTo(x,y);
+      }
+      ctx.closePath();
+      const body = ctx.createRadialGradient(-r*.2,-r*.27,r*.04,0,0,r*1.26);
+      body.addColorStop(0,"rgba(241,254,255,.94)");
+      body.addColorStop(.22,"rgba(93,220,255,.57)");
+      body.addColorStop(.55,"rgba(57,97,219,.57)");
+      body.addColorStop(.83,"rgba(67,43,153,.68)");
+      body.addColorStop(1,"rgba(22,44,112,.24)");
+      ctx.fillStyle=body;ctx.fill();
+      ctx.strokeStyle=`hsla(${cyan},95%,49%,.84)`;ctx.lineWidth=Math.max(1.4,r*.012);ctx.stroke();
+
+      // Branching filaments vary with the genome, state and sensory direction.
+      const branches = 13 + Math.floor(s.growth*17);
+      for(let i=0;i<branches;i++){
+        const a = i/branches*tau + phase*.18;
+        const n = root.AriLife.noise(s.seed,i,4);
+        const facing = Math.max(0,Math.cos(a - s.direction*tau/4));
+        const len = r*(0.3+n*0.40 + facing*s.curiosity*.18 + activity*.22);
+        let px = Math.cos(a)*radiusAt(a)*.83, py=Math.sin(a)*radiusAt(a)*.83;
+        ctx.beginPath();ctx.moveTo(px,py);
+        for(let j=1;j<=13;j++){
+          const f=j/13, bend=a+Math.sin(f*2.9+phase+i*.7)*(.24+activity*.10);
+          px+=Math.cos(bend)*len/13;py+=Math.sin(bend)*len/13;ctx.lineTo(px,py);
+        }
+        ctx.lineWidth=Math.max(.7,r*.010*(1-n*.4));
+        ctx.strokeStyle=`hsla(${i%3===0?violet:cyan},85%,50%,${.38+n*.42})`;ctx.stroke();
+        ctx.beginPath();ctx.arc(px,py,Math.max(1.2,r*(.014+n*.009)),0,tau);
+        ctx.fillStyle=`hsla(${i%3===0?violet:cyan},95%,60%,.8)`;ctx.fill();
+      }
+      // Internal network. Stable biological topology with changing excitation.
+      ctx.save();ctx.beginPath();ctx.arc(0,0,r*.87,0,tau);ctx.clip();
+      const nodes = 31, coords=[];
+      for(let i=0;i<nodes;i++){
+        const a=root.AriLife.noise(s.seed,i,6)*tau+phase*.10;
+        const rr=r*Math.sqrt(root.AriLife.noise(s.seed,i,7))*.8;
+        coords.push([Math.cos(a)*rr+Math.sin(phase*1.3+i)*r*.025,Math.sin(a)*rr]);
+      }
+      for(let i=0;i<nodes;i++){
+        const [x,y]=coords[i];
+        for(let j=i+1;j<nodes;j++){
+          const [xx,yy]=coords[j];
+          if(Math.hypot(xx-x,yy-y)>r*.40)continue;
+          ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(xx,yy);
+          ctx.strokeStyle=`rgba(205,245,255,${.10+.09*activity})`;
+          ctx.lineWidth=Math.max(.6,r*.006);ctx.stroke();
+        }
+        const light = .27+.65*(.5+.5*Math.sin(phase*3+i*.94))*mix(.65,1,activity);
+        ctx.beginPath();ctx.arc(x,y,Math.max(1.4,r*.015*(1+light)),0,tau);
+        ctx.fillStyle=`rgba(224,251,255,${light})`;ctx.fill();
+      }
+      ctx.restore();
+      const nucleus = ctx.createRadialGradient(0,0,0,0,0,r*.35);
+      nucleus.addColorStop(0,"rgba(255,255,255,.96)");
+      nucleus.addColorStop(.17,`rgba(116,238,255,${.55+activity*.28+s.energy*.15})`);
+      nucleus.addColorStop(.6,"rgba(107,89,240,.32)");nucleus.addColorStop(1,"rgba(64,77,210,0)");
+      ctx.fillStyle=nucleus;ctx.beginPath();ctx.arc(0,0,r*.35,0,tau);ctx.fill();
+      ctx.restore();
+    }
+    frame=root.requestAnimationFrame(render);
+    return () => { disposed=true; root.cancelAnimationFrame(frame);canvas.removeEventListener("ari-life-pulse",onPulse); };
+  }
+  root.AriLifeRenderer = Object.freeze({ mount });
+})(globalThis);
