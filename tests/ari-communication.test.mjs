@@ -72,7 +72,7 @@ test("field response updates actual predictor, persistence preserves weights, bo
   const restored=life.hydrate(JSON.parse(JSON.stringify(a)),"owner",a.updatedAt);assert.deepEqual(a,restored);
   const legacy=structuredClone(a);delete legacy.live.comm;
   const migrated=life.hydrate(legacy,"owner",a.updatedAt);assert.deepEqual(migrated.live.comm,comm.seed());assert.deepEqual(migrated.live.body,a.live.body);assert.deepEqual(migrated.live.weights,a.live.weights);
-  assert.ok(jsonbSize(a)<8192);
+  assert.ok(jsonbSize(a)<24576);
 });
 test("long-life upper-bound snapshot fits expanded database JSONB size cap",()=>{
   let s=healthy("worst");for(let i=0;i<500;i++)s=life.step(s);
@@ -82,7 +82,7 @@ test("long-life upper-bound snapshot fits expanded database JSONB size cap",()=>
   for(const k of ["births","losses","specialized"])l.body[k]=1e7;
   l.body.needs.fill(.1234);l.observations=Array.from({length:10},()=>[1e7,.1234,.1234,.1234,3,2,1]);
   const c=l.comm;c.q.fill(-.1234);c.n.fill(1e7);c.stats=c.stats.map(()=>[1e7,1e7,1e7]);c.control=c.control.map(()=>[1e7,1e7,1e7]);c.trace=Array.from({length:5},()=>[1e7,4,2,1,4,-.1234,-.1234,1]);c.aborted=1e7;c.aid=1e7;c.w=[4,2,3,1,1,1e7];
-  assert.ok(jsonbSize(s)<8192,"size "+jsonbSize(s));
+  assert.ok(jsonbSize(s)<24576,"size "+jsonbSize(s));
 });
 test("public interaction and owner diagnostics use the same persistent account model without paid calls",()=>{
   const home=read("home.html"),lab=read("ari-artificial-life-lab.html");

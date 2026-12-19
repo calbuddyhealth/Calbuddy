@@ -194,6 +194,7 @@
     if(!ENV.includes(kind))return s;
     return {...s,updatedAt:now,live:{...s.live,challenge:kind,remaining:kind==="stable"?0:12}};
   }
+  function setCapacity(s,limit,now=Date.now()){const next=body.setLimit(s.live.body,limit);return next===s.live.body?s:{...s,updatedAt:now,live:{...s.live,body:next}};}
   function isolate(s,k,now=Date.now()){return {...s,updatedAt:now,live:{...s.live,body:body.isolate(s.live.body,k)}};}
   // Owner diagnostic: a paired single-cycle counterfactual from the same saved state.
   // Never writes, trains, advances, or mutates the account organism.
@@ -208,5 +209,5 @@
       return {label,available:true,enabled:baseline[key],suppressed:isolated.get(role)[key]};
     });
   }
-  root.AriLifeRuntime=Object.freeze({organProbe,receiveSign,revealSign,respond,communicationTrial,suspendCommunication,isolate,VERSION,STEP_MS,RESERVE_MAX,create,hydrate,step,catchUp,touch,thinkingSignal,challenge,drive,senses,physiology});
+  root.AriLifeRuntime=Object.freeze({setCapacity,organProbe,receiveSign,revealSign,respond,communicationTrial,suspendCommunication,isolate,VERSION,STEP_MS,RESERVE_MAX,create,hydrate,step,catchUp,touch,thinkingSignal,challenge,drive,senses,physiology});
 })(globalThis);

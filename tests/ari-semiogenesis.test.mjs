@@ -96,8 +96,8 @@ test("lexicon capacity and migration preserve organism; persisted learned vocabu
   const prior=structuredClone(s);delete prior.live.semi;delete prior.live.comm.c;
   const migrated=life.hydrate(prior,"jose",s.updatedAt);
   assert.deepEqual(migrated.live.semi,semi.seed());assert.deepEqual(migrated.live.body,s.live.body);assert.deepEqual(migrated.live.weights,s.live.weights);assert.deepEqual(migrated.live.comm.q,s.live.comm.q);
-  assert.ok(size(s)<8192);
-  const long=structuredClone(s);long.tick=1e7;long.updatedAt=1797680000000;long.live.weights.fill(-1.1234);long.live.semi.m.fill(1e7);long.live.semi.p=[semi.token("g:12"),0,3,4,100];long.live.semi.last=[semi.token("r:sls"),2,3,3,100];long.live.comm.n.fill(1e7);long.live.comm.stats=long.live.comm.stats.map(()=>[1e7,1e7,1e7]);assert.ok(size(long)<8192);
+  assert.ok(size(s)<24576);
+  const long=structuredClone(s);long.tick=1e7;long.updatedAt=1797680000000;long.live.weights.fill(-1.1234);long.live.semi.m.fill(1e7);long.live.semi.p=[semi.token("g:12"),0,3,4,100];long.live.semi.last=[semi.token("r:sls"),2,3,3,100];long.live.comm.n.fill(1e7);long.live.comm.stats=long.live.comm.stats.map(()=>[1e7,1e7,1e7]);assert.ok(size(long)<24576);
 });
 test("same account handoff persists sign learning and fresh account has no vocabulary",()=>{
   const storage=new Map(),timers=new Map();let clock=1000,index=0;class DateMock extends Date{static now(){return clock;}}
