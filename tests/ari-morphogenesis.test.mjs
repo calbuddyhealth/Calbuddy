@@ -18,7 +18,7 @@ test("born from a single cell; resource- and need-driven development produces di
   assert.equal(f.n,1+adult.live.body.births-adult.live.body.losses);
   assert.deepEqual(l.hydrate(JSON.parse(JSON.stringify(adult)),"owner",adult.updatedAt),adult);
   // Database JSONB textual representation includes separator spaces.
-  assert.ok(Buffer.byteLength(JSON.stringify(adult).replaceAll('":','": ').replaceAll(",",", "))<8192);
+  assert.ok(Buffer.byteLength(JSON.stringify(adult).replaceAll('":','": ').replaceAll(",",", "))<24576);
 });
 test("growth consumes matter and energy, stops when insufficient; no cycle-count stage changes",()=>{
   const seed=l.create("owner",0),body={...seed.live.body,material:0};

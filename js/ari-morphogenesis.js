@@ -2,7 +2,7 @@
 // Each cell records its type and a quantized local delivery signal (not an energy balance).
 (function(root){
   "use strict";
-  const M=root.AriMechanogenesis,O=root.AriOrganogenesis, W=21, C=220, MAX=100, A="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+  const M=root.AriMechanogenesis,O=root.AriOrganogenesis, W=21, C=220, MAX=1000, LIMITS=[100,250,500,1000], A="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
   const names=["Empty","Stem","Metabolic","Transport","Sensory","Repair","Support","Contractile"];
   const clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x)), r=x=>Math.round(x*10000)/10000;
   const num=(x,max)=>Number.isFinite(x)?clamp(x,0,max):0, int=(x,max)=>Math.floor(num(x,max));
@@ -10,9 +10,9 @@
   const adj=Array.from({length:W*W},(_,i)=>[i%W>0?i-1:-1,i%W<W-1?i+1:-1,i>=W?i-W:-1,i<W*(W-1)?i+W:-1].filter(x=>x>=0));
   const baseDecode=b=>Array.from(b.grid,x=>A.indexOf(x)),decode=b=>O.effective(baseDecode(b),b.org), encode=g=>O.legacy(g).map(x=>A[x]).join("");
   const count=g=>g.reduce((n,x)=>n+(x>0?1:0),0);
-  function seed(){const g=Array(W*W).fill(0);g[C]=cell(1,.7);return {v:1,grid:encode(g),mech:M.pack(g,M.read(g).p,[]),org:O.pack(g,O.read(g)),material:1,births:0,losses:0,specialized:0,needs:[0,0,0,0,0,0],lastMatter:0,lastGrowth:0,lastEnergy:0,isolation:0,remaining:0};}
+  function seed(){const g=Array(W*W).fill(0);g[C]=cell(1,.7);return {v:1,scale:1,limit:MAX,grid:encode(g),mech:M.pack(g,M.read(g).p,[]),org:O.pack(g,O.read(g)),material:1,births:0,losses:0,specialized:0,needs:[0,0,0,0,0,0],lastMatter:0,lastGrowth:0,lastEnergy:0,isolation:0,remaining:0};}
   function hydrate(b){
-    if(b?.v!==1||typeof b.grid!=="string"||b.grid.length!==W*W)return seed();
+    if(b?.v!==1||typeof b.grid!=="string"||![W*W,MAX].includes(b.grid.length))return seed();
     const g=decode(b).map(x=>x>=8&&x<64?x:0);g[C]=cell(1,g[C]?signal(g[C]):.7);
     // Migrate existing coordinates without changing cell IDs or specialization.
     const raw=M.read(g,b.mech),organ=O.read(g,b.org),net=M.graph(g,raw.p);
@@ -20,7 +20,7 @@
     for(let k=0;k<queue.length;k++)for(const j of net.adj[queue[k]])if(!visited.has(j)&&queue.length<MAX){visited.add(j);queue.push(j);}
     for(let i=0;i<g.length;i++)if(!visited.has(i))g[i]=0;
     const isolation=[2,3,4,5,6,7].includes(b.isolation)?b.isolation:0, remaining=isolation?int(b.remaining,12):0;
-    return {v:1,grid:encode(g),mech:M.pack(g,raw.p,raw.e,raw.movement),org:O.pack(g,organ),material:num(b.material,12),births:int(b.births,1e7),losses:int(b.losses,1e7),specialized:int(b.specialized,1e7),
+    return {v:1,scale:1,limit:LIMITS.includes(b.limit)?b.limit:MAX,grid:encode(g),mech:M.pack(g,raw.p,raw.e,raw.movement),org:O.pack(g,organ),material:num(b.material,12),births:int(b.births,1e7),losses:int(b.losses,1e7),specialized:int(b.specialized,1e7),
       needs:Array.from({length:6},(_,i)=>num(b.needs?.[i],1)),lastMatter:num(b.lastMatter,2),lastGrowth:int(b.lastGrowth,1),lastEnergy:num(b.lastEnergy,.015),isolation:remaining?isolation:0,remaining};
   }
   // Capabilities arise solely from cell type, placement and delivery; loss changes actual runtime.
@@ -44,8 +44,8 @@
       }
     }
     const n=counts.slice(1).reduce((a,x)=>a+x,0);
-    const f=[0,0,...[2,3,4,5].map(k=>b.remaining&&b.isolation===k?0:clamp(strength[k]/(k===3?6:8)))];
-    const metrics={n,counts,delivery:r(total/n),poor:r(poor/n),tissues,largest,contacts:net.contacts,pressure:r(net.ids.reduce((a,i)=>a+net.pressure[i],0)/n),matrix:r(net.ids.reduce((a,i)=>a+e[i],0)/n),movement,...O.inspect(g,net,organ,b.remaining?b.isolation:0,p),metabolism:f[2],transport:f[3],sensing:f[4],repair:f[5]};cache.set(b,metrics);return metrics;
+    const f=[0,0,...[2,3,4,5].map(k=>b.remaining&&b.isolation===k?0:clamp(strength[k]/((k===3?6:8)*Math.max(1,n/100))))];
+    const metrics={n,limit:b.limit||MAX,checks:net.checks,counts,delivery:r(total/n),poor:r(poor/n),tissues,largest,contacts:net.contacts,pressure:r(net.ids.reduce((a,i)=>a+net.pressure[i],0)/n),matrix:r(net.ids.reduce((a,i)=>a+e[i],0)/n),movement,...O.inspect(g,net,organ,b.remaining?b.isolation:0,p),metabolism:f[2],transport:f[3],sensing:f[4],repair:f[5]};cache.set(b,metrics);return metrics;
   }
   const capabilities=inspect;
   function develop(s,p,cues,env,thinking,t,action=4){
@@ -54,7 +54,7 @@
     const matter=r(clamp(p.ambient*23+p.harvest*12,0,2));
     let material=Math.min(12,b.material+matter),births=b.births,losses=b.losses,specialized=b.specialized;
     let n=stats.n,spent=0,grew=0;
-    const raw=M.read(g,b.mech),organ=O.read(g,b.org),initialNet=M.graph(g,raw.p),isolation=b.remaining?b.isolation:0;
+    const view=geometry(b),raw={p:view.p.map(a=>a.slice()),e:view.e},organ=view.organ,initialNet=view.net,isolation=b.remaining?b.isolation:0;
     const prepared=O.prepare(g,raw.p,initialNet,organ,p.energy,action,t,cues,isolation);
     // Mineral deposition requires acquired matter. Do not create support material from nothing.
     if(material<prepared.mineralCost*100){prepared.stiff=organ.stiff.slice();prepared.mineralCost=0;}
@@ -70,7 +70,7 @@
       clamp(.23+s.live.forecastError*1.9+(thinking?.34:0)-stats.sensing*.24+.18*(1-stats.sensing)),
       clamp(.20+p.fatigue*.85+stats.poor*.25+stats.waste*.18-stats.repair*.24+.12*(1-stats.repair)),
       clamp(.12+stats.pressure*1.25+local.h[9]*.38+Math.min(.08,(n-1)/160)-stats.stiffness*.16),
-      clamp(.10+Math.max(...cues)*.35+Math.max(0,.80-p.energy)*.40+(action!==4?.12:0)-Math.min(.18,stats.distance*.025)-stats.contractileLinks*.006)
+      clamp(.10+Math.max(...cues)*.35+Math.max(0,.80-p.energy)*.40+(action!==4?.12:0)-Math.min(.18,stats.distance*.025)-stats.contractileLinks*.006/Math.max(1,n/100))
     ];
     const sector=([dx,dy])=>Math.abs(dx)>=Math.abs(dy)?(dx>=0?0:2):(dy>=0?1:3);
     const degrees=i=>net.adj[i].length;
@@ -92,8 +92,8 @@
     // Re-specialization is driven by the need signal, not a developmental clock.
     let change=null;
     for(let i=0;i<g.length;i++)if(g[i]&&i!==C){
-      const old=kind(g[i]);let best=2;for(let k=3;k<=7;k++)if(score(i,k)>score(i,best))best=k;
-      const gain=score(i,best)-(old===1?.35:score(i,old)+.16+(old===6?.12*(prepared.stiff[i]||0):0));
+      const old=kind(g[i]),scores=Array.from({length:6},(_,j)=>score(i,j+2));let best=2;for(let k=3;k<=7;k++)if(scores[k-2]>scores[best-2])best=k;
+      const gain=scores[best-2]-(old===1?.35:scores[old-2]+.16+(old===6?.12*(prepared.stiff[i]||0):0));
       if(best!==old&&gain>.10&&(!change||gain>change.gain))change={i,best,gain};
     }
     if(change&&p.energy>.47){next[change.i]=cell(change.best,signal(next[change.i]));if(change.best===6)local.stiff[change.i]=0;if(change.best!==6)local.stiff[change.i]=0;specialized++;spent+=.001;}
@@ -103,15 +103,17 @@
       if(tips.length){next[tips[0]]=0;losses++;n--;material=Math.min(12,material+.4);}
     }
     // Growth competes with homeostasis. New tissue must have matter, energy and a local supply path.
-    else if(n<MAX&&material>=1&&p.energy>.60&&p.energy+p.reserve>.74&&Math.max(...needs)>.19){
+    else if(n<Math.min(MAX,b.limit||MAX)&&material>=1&&p.energy>.60&&p.energy+p.reserve>.74&&Math.max(...needs)>.19){
       let best=null;
       // Identity slots are unrelated to physical placement. A daughter buds from a viable surface.
-      const free=next.findIndex((v,i)=>!v&&i!==C);
+      let free=next.findIndex((v,i)=>!v&&i!==C);
+      if(free<0&&next.length<MAX){free=next.length;while(next.length<MAX)next.push(0);}
       for(const i of net.ids)if(signal(next[i])>=.28&&net.pressure[i]<.62){
         for(let a=0;a<12;a++){
           const angle=(a+noise(i,92))*Math.PI/6,candidate=[M.quant(pos[i][0]+.92*Math.cos(angle)),M.quant(pos[i][1]+.92*Math.sin(angle))];
-          if(candidate.some(v=>Math.abs(v)>29)||net.ids.some(j=>M.dist(candidate,pos[j])<.70))continue;
-          const parents=net.ids.filter(j=>M.dist(candidate,pos[j])<=M.CONTACT),q=Math.max(...parents.map(j=>signal(next[j])));
+          if(candidate.some(v=>Math.abs(v)>29))continue;
+          const parents=net.index.query(candidate,M.CONTACT);if(parents.some(j=>M.dist(candidate,pos[j])<.70))continue;
+          const q=Math.max(...parents.map(j=>signal(next[j])));
           if(!parents.length||q<.28)continue;
           const value=.43*q+.28*cues[sector(candidate)]+.22*Math.max(...parents.map(j=>kind(next[j])>=2?needs[kind(next[j])-2]:Math.max(...needs)))+.20*noise(i,a+94)+.14*Math.min(3,parents.length)-.12*net.pressure[i];
           if(!best||value>best.value)best={candidate,q,value};
@@ -123,6 +125,7 @@
     const remaining=Math.max(0,b.remaining-1);
     return {body:{...b,grid:encode(next),mech:M.pack(next,pos,matrix,motion.movement),org:O.pack(next,local),material:r(material),births,losses,specialized,needs:needs.map(r),lastMatter:matter,lastGrowth:grew,lastEnergy:r(spent),isolation:remaining?b.isolation:0,remaining},cost:r(spent)};
   }
+  function setLimit(b,limit){return LIMITS.includes(limit)?{...b,limit}:b;}
   function isolate(b,k){return [2,3,4,5,6,7].includes(k)?{...b,isolation:k,remaining:12}:{...b,isolation:0,remaining:0};}
-  root.AriMorphogenesis=Object.freeze({W,MAX,names,adj,decode,kind,signal,seed,hydrate,geometry,inspect,capabilities,develop,isolate});
+  root.AriMorphogenesis=Object.freeze({W,MAX,LIMITS,setLimit,names,adj,decode,kind,signal,seed,hydrate,geometry,inspect,capabilities,develop,isolate});
 })(globalThis);

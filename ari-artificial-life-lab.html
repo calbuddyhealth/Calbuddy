@@ -30,6 +30,11 @@
       <p class="lab-note">Cells spend matter and energy to divide. Local resource signals and unmet internal needs drive differentiation. There are no age-based shape stages.</p>
       <div class="lab-metrics"><div><span>Living cells</span><strong id="liveCells">—</strong></div><div><span>Tissue-like clusters</span><strong id="liveTissues">—</strong></div><div><span>Material reserve</span><strong id="liveMatter">—</strong></div><div><span>Cell births / losses</span><strong id="liveBirths">—</strong></div><div><span>Specialization events</span><strong id="liveSpecialized">—</strong></div><div><span>Development energy cost</span><strong id="liveGrowthCost">—</strong></div></div>
       <p id="liveCellTypes" class="lab-note"></p><p id="liveNeeds" class="lab-note"></p><p id="liveFunctions" class="lab-note"></p>
+      <h3>Development capacity</h3>
+      <p class="lab-note">Growth remains limited by internal needs, resources and available space. Lowering the ceiling stops new births above that limit; existing cells remain alive.</p>
+      <div class="lab-actions"><label for="liveCapacity">Growth ceiling</label><select id="liveCapacity" disabled><option value="100">100 cells</option><option value="250">250 cells</option><option value="500">500 cells</option><option value="1000">1,000 cells</option></select></div>
+      <div class="lab-metrics"><div><span>Cells / ceiling</span><strong id="liveCapacityCount">—</strong></div><div><span>Contact candidate checks</span><strong id="liveCandidateChecks">—</strong></div><div><span>Snapshot size (approx.)</span><strong id="liveSnapshotBytes">—</strong></div></div>
+      <p id="liveCapacityStatus" class="lab-note" role="status"></p>
       <h3>Cell mechanics</h3>
       <p class="lab-note">Cells move off-grid, adhere, repel under compression, and form local supporting matrix. Actual contacts determine delivery and differentiation. Growth is limited by space, energy and matter.</p>
       <div class="lab-metrics"><div><span>Physical contacts</span><strong id="liveContacts">—</strong></div><div><span>Compression index</span><strong id="livePressure">—</strong></div><div><span>Matrix coverage</span><strong id="liveMatrix">—</strong></div><div><span>Remodeling / cycle</span><strong id="liveMovement">—</strong></div></div>
@@ -128,16 +133,16 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="supabase-config.js"></script>
 <script src="js/ari-life-engine.js?v=1.0.0"></script>
-<script src="js/ari-mechanogenesis.js?v=1.1.0"></script>
-<script src="js/ari-organogenesis.js?v=1.0.0"></script>
-<script src="js/ari-morphogenesis.js?v=1.2.0"></script>
+<script src="js/ari-mechanogenesis.js?v=1.2.0"></script>
+<script src="js/ari-organogenesis.js?v=1.1.0"></script>
+<script src="js/ari-morphogenesis.js?v=1.3.0"></script>
 <script src="js/ari-communication.js?v=1.1.0"></script>
 <script src="js/ari-semiogenesis.js?v=1.0.0"></script>
-<script src="js/ari-life-renderer.js?v=1.6.0"></script>
+<script src="js/ari-life-renderer.js?v=1.7.0"></script>
 <script src="js/ari-genesis-lab.js?v=1.0.0"></script>
-<script src="js/ari-life-runtime.js?v=1.5.0"></script>
-<script src="js/ari-life-session.js?v=1.5.0"></script>
+<script src="js/ari-life-runtime.js?v=1.6.0"></script>
+<script src="js/ari-life-session.js?v=1.6.0"></script>
 <script src="js/ari-semi-ui.js?v=1.0.0"></script>
-<script src="js/ari-live-lab.js?v=1.5.0"></script>
+<script src="js/ari-live-lab.js?v=1.6.0"></script>
 <script src="js/ari-life-lab.js?v=1.2.0"></script>
 </body></html>

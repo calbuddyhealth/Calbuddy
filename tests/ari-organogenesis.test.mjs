@@ -61,7 +61,7 @@ test("need-driven mature body assembles multiple specialist systems and no-force
   assert.ok(by["Contractile · energy work"].enabled>0);assert.equal(by["Contractile · energy work"].suppressed,0);
   assert.ok(by["Transport · carrier flux"].enabled>by["Transport · carrier flux"].suppressed);assert.equal(JSON.stringify(s),before);
   assert.deepEqual(L.hydrate(JSON.parse(before),"owner",s.updatedAt),s);
-  assert.ok(Buffer.byteLength(before.replaceAll('":','": ').replaceAll(",",", "))<8192);
+  assert.ok(Buffer.byteLength(before.replaceAll('":','": ').replaceAll(",",", "))<24576);
   const isolated=L.isolate(s,7,s.updatedAt+1);assert.equal(isolated.live.body.grid,s.live.body.grid);assert.equal(step(isolated,12).live.body.remaining,0);
   assert.deepEqual(L.catchUp(s,s.updatedAt+4000*20).live.body,b);
 });

@@ -28,7 +28,7 @@
     const values=Array.isArray(raw?.h)&&ok?raw.h:[];
     // Habitat x,y, lifetime locomotion, last displacement, work, nutrient flux, clearance, intake, actuation, load.
     const h=[r(finite(values[0],-8,8)),r(finite(values[1],-8,8)),r(finite(values[2],0,1e6)),
-      ...Array.from({length:7},(_,i)=>r(finite(values[i+3],0,i===0?2:i===1?.02:100)))];
+      ...Array.from({length:7},(_,i)=>r(finite(values[i+3],0,i===0?2:i===1?.02:i>=5?1:1000)))];
     return {stiff,exc,nut,waste,h};
   }
   function pack(g,o){

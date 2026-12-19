@@ -44,14 +44,14 @@ test("owner's challenge is bounded in active cycles, persists across navigation 
   for(let i=0;i<11;i++)s=life.step(s);assert.equal(s.live.remaining,0);assert.equal(s.live.challenge,"stable");
   assert.equal(s.live.activeCycles,12);assert.equal(s.live.updates,12);
 });
-test("bounded state fits the expanded 8192-byte Supabase constraint and scarce resource controller preserves energy in synthetic smoke tests",()=>{
+test("bounded state fits the expanded 24576-byte Supabase constraint and scarce resource controller preserves energy in synthetic smoke tests",()=>{
   for(let i=0;i<32;i++){
     let s=life.create("validation-"+i,0);
     for(let t=0;t<120;t++){if(t%12===0)s=life.challenge(s,"scarcity",s.updatedAt);s=life.step(s,{thinking:t%4===0});
       assert.ok(s.energy>=0&&s.energy<=1&&s.live.reserve>=0&&s.live.reserve<=life.RESERVE_MAX);
       assert.ok(s.live.fatigue>=0&&s.live.fatigue<=1);assert.ok(s.energy>0);
     }
-    assert.ok(s.live.restCycles>0&&s.live.forageCycles>0);assert.ok(Buffer.byteLength(JSON.stringify(s))<8192);
+    assert.ok(s.live.restCycles>0&&s.live.forageCycles>0);assert.ok(Buffer.byteLength(JSON.stringify(s))<24576);
   }
 });
 test("malformed runtime fields are bounded, migration stays compatible with current table",()=>{

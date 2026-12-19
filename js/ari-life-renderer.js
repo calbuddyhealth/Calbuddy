@@ -7,7 +7,7 @@
   // Membranes and junctions reflect the persisted physical contact network.
   function drawMorphology(ctx,w,h,s,phase,activity,pulse,signalTime=0){
     const m=root.AriMorphogenesis,b=s.live.body,{g,p,e,organ,net}=m.geometry(b),mechanics=root.AriMechanogenesis;
-    const occupied=net.ids, xs=occupied.map(i=>p[i][0]),ys=occupied.map(i=>p[i][1]);
+    const occupied=net.ids, detailed=occupied.length<=250, segments=detailed?28:12, xs=occupied.map(i=>p[i][0]),ys=occupied.map(i=>p[i][1]);
     const x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);
     const scale=Math.min(Math.min(w,h)*.23,Math.min(w*.77/(x1-x0+1.8),h*.76/(y1-y0+1.8)));
     const seq=root.AriCommunication?.sequence(s.live.comm)||[],code=seq.length?(seq.length>1&&signalTime%2>1.8?0:seq[Math.floor(signalTime/2)%seq.length]):0, colors=[0,188,268,43,217];
@@ -39,18 +39,18 @@
     for(const i of occupied){
       const [x,y]=loc[i],k=m.kind(g[i]),q=m.signal(g[i]),hue=code?mix(hues[k],colors[code],.20+.42*wave):hues[k],inhibited=b.remaining&&b.isolation===k;
       const r=scale*(mechanics.radius(g[i])+.045+.014*Math.sin(phase*2+i*.8)+.025*q+.014*pulse+wave*.025);
-      const glow=ctx.createRadialGradient(x,y,r*.15,x,y,r*1.8);
+      if(detailed){const glow=ctx.createRadialGradient(x,y,r*.15,x,y,r*1.8);
       glow.addColorStop(0,`hsla(${hue},94%,62%,${inhibited?.09:.25+q*.12})`);glow.addColorStop(1,`hsla(${hue},82%,55%,0)`);
-      ctx.fillStyle=glow;ctx.fillRect(x-r*1.8,y-r*1.8,r*3.6,r*3.6);
-      const membrane=ctx.createRadialGradient(x-r*.25,y-r*.25,r*.04,x,y,r*1.15);
+      ctx.fillStyle=glow;ctx.fillRect(x-r*1.8,y-r*1.8,r*3.6,r*3.6);}
+      let membrane; if(detailed){membrane=ctx.createRadialGradient(x-r*.25,y-r*.25,r*.04,x,y,r*1.15);
       membrane.addColorStop(0,`hsla(${hue},${k===6?25:91}%,${k===6?91:inhibited?67:79}%,.94)`);
       membrane.addColorStop(.38,`hsla(${hue},${k===6?26:84}%,${k===6?81:66}%,.88)`);
-      membrane.addColorStop(.86,`hsla(${hue+9},${k===6?24:73}%,${k===6?60:51}%,${inhibited?.40:.91})`);membrane.addColorStop(1,`hsla(${hue},${k===6?30:83}%,62%,.75)`);
-      ctx.beginPath();for(let j=0;j<=28;j++){const a=j/28*tau;let rr=r*(1+.035*Math.sin(a*3+phase+i*.9));for(const other of net.adj[i]){const dx=loc[other][0]-x,dy=loc[other][1]-y,d=Math.hypot(dx,dy),cos=(dx*Math.cos(a)+dy*Math.sin(a))/Math.max(1e-6,d);if(cos>.15)rr=Math.min(rr,(d*.51+scale*.021)/cos);}const xx=x+Math.cos(a)*rr,yy=y+Math.sin(a)*rr;if(j===0)ctx.moveTo(xx,yy);else ctx.lineTo(xx,yy);}ctx.closePath();
+      membrane.addColorStop(.86,`hsla(${hue+9},${k===6?24:73}%,${k===6?60:51}%,${inhibited?.40:.91})`);membrane.addColorStop(1,`hsla(${hue},${k===6?30:83}%,62%,.75)`);}else membrane=`hsla(${hue},${k===6?25:74}%,${k===6?78:58+q*12}%,${inhibited?.45:.88})`;
+      ctx.beginPath();for(let j=0;j<=segments;j++){const a=j/segments*tau;let rr=r*(1+.035*Math.sin(a*3+phase+i*.9));for(const other of net.adj[i]){const dx=loc[other][0]-x,dy=loc[other][1]-y,d=Math.hypot(dx,dy),cos=(dx*Math.cos(a)+dy*Math.sin(a))/Math.max(1e-6,d);if(cos>.15)rr=Math.min(rr,(d*.51+scale*.021)/cos);}const xx=x+Math.cos(a)*rr,yy=y+Math.sin(a)*rr;if(j===0)ctx.moveTo(xx,yy);else ctx.lineTo(xx,yy);}ctx.closePath();
       ctx.fillStyle=membrane;ctx.fill();ctx.lineWidth=Math.max(.7,scale*.035);ctx.strokeStyle=`hsla(${hue},94%,72%,.88)`;ctx.stroke();
-      ctx.beginPath();ctx.arc(x-r*.12,y-r*.12,Math.max(1.1,r*.18),0,tau);ctx.fillStyle=`rgba(231,253,255,${inhibited?.20:.55+.32*q+.1*activity})`;ctx.fill();
+      if(detailed){ctx.beginPath();ctx.arc(x-r*.12,y-r*.12,Math.max(1.1,r*.18),0,tau);ctx.fillStyle=`rgba(231,253,255,${inhibited?.20:.55+.32*q+.1*activity})`;ctx.fill();}
       // Small stems have a nucleus; mature sensory cells flash with activity.
-      if(k===4&&!inhibited){ctx.beginPath();ctx.arc(x,y,r*.67,0,tau);ctx.lineWidth=Math.max(.5,r*.075);ctx.strokeStyle=`rgba(207,231,255,${.22+.36*activity})`;ctx.stroke();}
+      if(detailed&&k===4&&!inhibited){ctx.beginPath();ctx.arc(x,y,r*.67,0,tau);ctx.lineWidth=Math.max(.5,r*.075);ctx.strokeStyle=`rgba(207,231,255,${.22+.36*activity})`;ctx.stroke();}
     }
     // The visible tracts correspond only to actual neighboring specialist cells.
     for(const i of occupied)for(const j of net.adj[i])if(j>i){
@@ -74,7 +74,7 @@
     const ctx = canvas.getContext("2d");
     if (!ctx) return () => {};
     const reduce = root.matchMedia("(prefers-reduced-motion: reduce)");
-    let disposed = false, frame = 0, last = 0, phase = 0, activity = 0, pulse = 0, signalTime=0, signalId=-1;
+    let disposed = false, frame = 0, last = 0, renderInterval=32, phase = 0, activity = 0, pulse = 0, signalTime=0, signalId=-1;
     const onPulse = () => { pulse = 1; };
     canvas.addEventListener("ari-life-pulse", onPulse);
     function render(now) {
@@ -82,9 +82,10 @@
       frame = root.requestAnimationFrame(render);
       if (document.hidden || !canvas.getClientRects().length || !canvas.clientWidth || !canvas.clientHeight ||
           getComputedStyle(canvas).visibility === "hidden") { last = now; return; }
-      if (now - last < (reduce.matches ? 200 : 32)) return;
+      if (now - last < (reduce.matches ? 200 : renderInterval)) return;
       const dt = Math.min(100, now - last || 32); last = now;
-      const s = readState(), thinking = readMode() === "thinking", live=s.live;
+      const s = readState();if(!s)return;const n=s.live?.body&&root.AriMorphogenesis?root.AriMorphogenesis.inspect(s.live.body).n:1;renderInterval=n>500?125:n>250?75:32;
+      const thinking = readMode() === "thinking", live=s.live;
       const id=live?.comm?.w?.[5]??-1;if(id!==signalId){signalId=id;signalTime=0;}else if(!reduce.matches)signalTime+=dt/1000;
       const fatigue=live?.fatigue||0, morphology=live?.morphology??s.growth;
       activity = mix(activity, thinking ? 1 : 0, 0.08);

@@ -22,24 +22,37 @@
     for(const i of ids(g)){s+=enc(p[i][0])+enc(p[i][1]);matrix+=A[Math.round(clamp(e[i]||0)*63)];}
     return {v:1,p:s,e:matrix,m:Math.round(clamp(movement,0,2)*10000)/10000};
   }
-  function graph(g,p,full=true){
-    const list=ids(g),adj=[],pressure=[],exposure=[];let contacts=0;
-    for(const i of list){adj[i]=[];pressure[i]=0;}
-    for(let a=0;a<list.length;a++)for(let b=a+1;b<list.length;b++){
-      const i=list[a],j=list[b],d=dist(p[i],p[j]);
-      if(d<=CONTACT){adj[i].push(j);adj[j].push(i);contacts++;}
-      const overlap=full?Math.max(0,radius(g[i])+radius(g[j])-d):0;
-      pressure[i]+=overlap;pressure[j]+=overlap;
-    }
-    if(full)for(const i of list){
-      // Angular free surface rather than cardinal lattice neighbors.
-      let free=0;for(let k=0;k<12;k++){
-        const a=k*Math.PI/6;
-        if(!adj[i].some(j=>{const dx=p[j][0]-p[i][0],dy=p[j][1]-p[i][1];return dx*Math.cos(a)+dy*Math.sin(a)>.75*Math.hypot(dx,dy);}))free++;
+  // Uniform spatial hash. A query only visits nearby buckets; sorting by stable ID
+  // preserves the exact pair iteration order of the original all-pairs solver.
+  function spatial(list,p){
+    const width=1.65,buckets=new Map();let checks=0;
+    const key=(x,y)=>x+":"+y;
+    for(const i of list){const [x,y]=p[i],k=key(Math.floor(x/width),Math.floor(y/width));if(!buckets.has(k))buckets.set(k,[]);buckets.get(k).push(i);}
+    function query([x,y],radius,after=-1){
+      const found=[],rr=radius*radius;
+      for(let a=Math.floor((x-radius)/width);a<=Math.floor((x+radius)/width);a++)for(let b=Math.floor((y-radius)/width);b<=Math.floor((y+radius)/width);b++){
+        const bucket=buckets.get(key(a,b));if(!bucket)continue;
+        for(const i of bucket)if(i>after){checks++;const dx=p[i][0]-x,dy=p[i][1]-y;if(dx*dx+dy*dy<=rr)found.push(i);}
       }
+      return found.sort((a,b)=>a-b);
+    }
+    return {query,get checks(){return checks;}};
+  }
+  const angles=Array.from({length:12},(_,k)=>[Math.cos(k*Math.PI/6),Math.sin(k*Math.PI/6)]);
+  function graph(g,p,full=true){
+    const list=ids(g),adj=[],pressure=[],exposure=[],index=spatial(list,p);let contacts=0;
+    for(const i of list){adj[i]=[];pressure[i]=0;}
+    for(const i of list)for(const j of index.query(p[i],CONTACT,i)){
+      const d=dist(p[i],p[j]);adj[i].push(j);adj[j].push(i);contacts++;
+      const overlap=full?Math.max(0,radius(g[i])+radius(g[j])-d):0;pressure[i]+=overlap;pressure[j]+=overlap;
+    }
+    const checks=index.checks;
+    if(full)for(const i of list){
+      const neighbors=adj[i].map(j=>{const dx=p[j][0]-p[i][0],dy=p[j][1]-p[i][1],n=Math.hypot(dx,dy);return [dx,dy,.75*n];});
+      let free=0;for(const [cx,cy] of angles)if(!neighbors.some(([dx,dy,threshold])=>dx*cx+dy*cy>threshold))free++;
       exposure[i]=free/12;pressure[i]=clamp(pressure[i]);
     }
-    return {ids:list,adj,pressure,exposure,contacts};
+    return {ids:list,adj,pressure,exposure,contacts,index,checks};
   }
   function connected(net,founder=C){
     const found=new Set(net.adj[founder]?[founder]:[]),queue=[...found];
@@ -58,8 +71,9 @@
     for(let step=0;step<5;step++){
       const f=[];
       for(const i of list)f[i]=[0,0];
-      for(let a=0;a<list.length;a++)for(let b=a+1;b<list.length;b++){
-        const i=list[a],j=list[b],dx=p[j][0]-p[i][0],dy=p[j][1]-p[i][1],d=Math.hypot(dx,dy);
+      const index=spatial(list,p);
+      for(const i of list)for(const j of index.query(p[i],1.65,i)){
+        const dx=p[j][0]-p[i][0],dy=p[j][1]-p[i][1],d=Math.hypot(dx,dy);
         if(d>1.65)continue;
         const target=radius(g[i])+radius(g[j])-.025;
         const same=kind(g[i])===kind(g[j]),scaffold=(matrix[i]+matrix[j])/2;
@@ -99,5 +113,5 @@
     if(list.every(i=>Math.abs(p[i][0]-sx)<=30&&Math.abs(p[i][1]-sy)<=30))for(const i of list)p[i]=[p[i][0]-sx,p[i][1]-sy];
     return {p,e:matrix,movement,drift};
   }
-  root.AriMechanogenesis=Object.freeze({CONTACT,ids,read,pack,graph,connected,relax,dist,radius,quant});
+  root.AriMechanogenesis=Object.freeze({CONTACT,spatial,ids,read,pack,graph,connected,relax,dist,radius,quant});
 })(globalThis);
