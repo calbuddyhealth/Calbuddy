@@ -47,8 +47,8 @@ test("homepage projection maps persisted position, draws resource field and movi
   const arcs=[],ctx=new Proxy({}, {get:(_t,key)=>key==="createRadialGradient"?()=>({addColorStop(){}}):key==="arc"?(...args)=>arcs.push(args):()=>{},set:()=>true});
   R.drawMorphology(ctx,320,420,s,.5,.3,0,0,{habitat:true,x:6,y:-3});
   assert.ok(arcs.some(([x,y])=>Math.abs(x-point.x)<.5&&Math.abs(y-point.y)<.5));
-  const live=AriLabReport.liveReport(s,"local");assert.equal(live.modelRevision,4);assert.equal(live.navigation.regions.length,16);
-  const home=fs.readFileSync(new URL("../js/ari-life-home.js",import.meta.url),"utf8");assert.match(home,/habitat:id==="ariHeroCanvas"/);
+  const live=AriLabReport.liveReport(s,"local");assert.equal(live.modelRevision,5);assert.equal(live.navigation.regions.length,16);
+  const home=fs.readFileSync(new URL("../js/ari-life-home.js",import.meta.url),"utf8");assert.match(home,/AriLife3D\.mount\(el\("ariHeroCanvas"\),renderState,\{habitat:true/);
 });
 test("a newer cached pre-navigation tab cannot overwrite established local gait memory",async()=>{
   const vm=await import("node:vm"),store=new Map(),key="arixp.life.v3:nav-owner",s=L.create("nav-owner",1000);

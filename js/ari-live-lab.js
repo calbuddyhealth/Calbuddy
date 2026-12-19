@@ -32,6 +32,7 @@
     el("liveIntegratedMuscle").textContent=f.integratedMuscle+" / "+f.counts[7];
     el("liveIntegrationStatus").textContent="Integrated muscles: local excitation "+pct(f.integratedExcitation)+" · nutrient availability "+pct(f.integratedNutrients)+".";
     const nav=l.nav,countBits=x=>x.toString(2).replaceAll("0","").length;
+    el("liveBodyDepth").textContent=f.depthSpan.toFixed(2)+" cell units";el("liveBodyLayers").textContent=String(f.depthLayers);el("liveHabitatDepth").textContent=f.z.toFixed(3);
     el("liveNavDistance").textContent=nav.distance.toFixed(3);el("liveNavRegions").textContent=countBits(nav.seen)+" / 16";
     el("liveNavProgress").textContent=nav.progress.toFixed(3);el("liveNavAttempts").textContent=nav.n.reduce((a,b)=>a+b,0);
     el("liveNavGait").textContent=(nav.gait<0?"Resting":"Motor rhythm "+(nav.gait+1))+" · Learned progress estimates: "+nav.q.map((v,i)=>(i+1)+": "+v.toFixed(3)+" ("+nav.n[i]+" trials)").join(" · ");
@@ -80,7 +81,7 @@
     if(!window.AriLifeSession){el("liveStatus").textContent="Runtime unavailable. Refresh the page.";return;}
     try{const results=JSON.parse(localStorage.getItem("arixp.owner.life.probes.v1:"+id)||"[]");probeHistory=Array.isArray(results)?results.filter(x=>Number.isFinite(x?.tick)&&Array.isArray(x?.rows)).slice(0,20):[];}catch{probeHistory=[];}
     session=window.AriLifeSession.open(id,update);
-    dispose=window.AriLifeRenderer.mount(el("liveCanvas"),()=>state,()=>state?.live.lastChoice===4?"idle":"thinking");
+    dispose=window.AriLife3D?window.AriLife3D.mount(el("liveCanvas"),()=>state,{resetButton:el("liveOrbitReset")}):window.AriLifeRenderer.mount(el("liveCanvas"),()=>state,()=>state?.live.lastChoice===4?"idle":"thinking");
     for(const id of interventions)el(id).disabled=false;update(session.getState(),session.getStatus());
   }
   ["liveIsolateMetabolism","liveIsolateTransport","liveIsolateSensing","liveIsolateRepair","liveIsolateSupport","liveIsolateMuscle"].forEach((id,i)=>el(id).addEventListener("click",()=>{if(session&&window.confirm("Temporarily suppress this function in your own Ari for 12 active cycles? Its cells remain intact."))session.isolate(i+2);}));
@@ -88,7 +89,7 @@
   el("liveOrganProbe").addEventListener("click",()=>{
     if(!session||!state)return;const at=state.tick,rows=window.AriLifeRuntime.organProbe(state),target=el("liveOrganProbeRows");target.replaceChildren();
     for(const {label,available,enabled,suppressed} of rows){const row=document.createElement("tr");for(const value of [label,available?enabled.toFixed(4):"Not developed",available?suppressed.toFixed(4):"—"]){const cell=document.createElement("td");cell.textContent=value;row.append(cell);}target.append(row);}
-    probeHistory=[{at:Date.now(),tick:at,modelRevision:4,rows},...probeHistory].slice(0,20);try{localStorage.setItem("arixp.owner.life.probes.v1:"+session.id,JSON.stringify(probeHistory));}catch{};
+    probeHistory=[{at:Date.now(),tick:at,modelRevision:5,rows},...probeHistory].slice(0,20);try{localStorage.setItem("arixp.owner.life.probes.v1:"+session.id,JSON.stringify(probeHistory));}catch{};
     el("liveProbeStatus").textContent="Matched one-cycle comparison from tick "+at+". A difference is model evidence, not independent validation or proof of an organ.";
   });
   el("liveRestoreFunction").addEventListener("click",()=>session?.isolate(0));

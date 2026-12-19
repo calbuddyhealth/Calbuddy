@@ -101,7 +101,7 @@
   // Food and ambient resources supply energy; resting reduces expenditure, not free energy.
   function physiology(s,action,resource,environment,thinking,t){
     const rest=action===4, scarcity=environment==="scarcity",l=s.live,f=body.capabilities(l.body);
-    const habitat=root.AriOrganogenesis.habitat({h:[f.x,f.y]},action);
+    const habitat=root.AriOrganogenesis.habitat({h:[f.x,f.y,0,0,0,0,0,0,0,0,f.z]},action);
     const ambient=(.019+.007*base.noise(s.seed,t,31))*(scarcity?.32:1);
     const harvest=rest?0:resource*(.077+(l.traits[0]-.5)*.01)*(1+.30*f.metabolism)*habitat.access;
     const cost=(rest?.010:.034+.006*l.fatigue)+(thinking?.009:0)+.000045*f.n+.003*f.waste;
@@ -120,7 +120,7 @@
     const candidates=Array.from({length:5},(_,a)=>{
       const predicted=physiology(s,a,a===4?0:forecasts[a],env,thinking,t);
       const reduction=before-drive(predicted.energy,predicted.reserve,predicted.fatigue);
-      const f=body.capabilities(l.body),O=root.AriOrganogenesis,heading=O.steer({h:[f.x,f.y]},a),nav=l.nav||navSeed();
+      const f=body.capabilities(l.body),O=root.AriOrganogenesis,heading=O.steer({h:[f.x,f.y,0,0,0,0,0,0,0,0,f.z]},a),nav=l.nav||navSeed();
       const looked=region(clamp(f.x+heading[0]*2,-8,8),clamp(f.y+heading[1]*2,-8,8)),known=Boolean(nav.seen&(1<<looked)),obstructed=Boolean(nav.blocked&(1<<looked));
       const remembered=nav.sampled&(1<<looked)?NAV_ALPHABET.indexOf(nav.atlas[looked])/63:0;
       const spatial=a!==4&&s.energy>.75&&s.energy+l.reserve>.9?.004*(!known?1:0)-.003*(obstructed?1:0)+.005*remembered:0;

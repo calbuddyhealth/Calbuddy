@@ -53,7 +53,8 @@
   function setup(){
     if(mounted)return;mounted=true;
     signUI=root.AriSemiUI?.mount(el("ariSemiExchange"),()=>session,{available:canSignal});
-    for(const id of ["ariHeroCanvas","ariThinkingSequence"])root.AriLifeRenderer?.mount(el(id),renderState,()=>mode,{habitat:id==="ariHeroCanvas"});
+    if(root.AriLife3D)root.AriLife3D.mount(el("ariHeroCanvas"),renderState,{habitat:true,surface:el("ariHero"),resetButton:el("ariOrbitReset")});else root.AriLifeRenderer?.mount(el("ariHeroCanvas"),renderState,()=>mode,{habitat:true});
+    root.AriLifeRenderer?.mount(el("ariThinkingSequence"),renderState,()=>mode);
     if(root.MutationObserver&&el("ariApp"))new root.MutationObserver(()=>{if(!canSignal()){panel(false);session?.suspendSignal();}update(state);}).observe(el("ariApp"),{attributes:true,attributeFilter:["class"]});
     el("ariHero")?.addEventListener("click",()=>respond(1));
     el("ariInteractToggle")?.addEventListener("click",()=>panel(el("ariInteractPanel")?.hidden));

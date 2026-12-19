@@ -50,3 +50,10 @@
 .ari-sign-body [data-sign-send]{background:#315caa;color:white;border-color:#315caa}
 .ari-sign-note{color:#53668a;font-size:11px}
 @media(max-height:650px){.ari-interact-panel{max-height:42vh}}
+
+/* Orbit control is isolated to the organism surface. The rest of the page retains normal scrolling. */
+.ari-life-home-hero,#liveCanvas{touch-action:none}
+.ari-orbit-reset{position:absolute;z-index:6;top:clamp(9px,4%,28px);left:clamp(12px,4vw,30px);border:1px solid #bdc9eb;background:rgba(250,253,255,.94);border-radius:999px;color:#213b88;padding:8px 12px;min-height:36px;font:650 12px system-ui;cursor:pointer}
+.ari-orbit-hint{position:absolute;z-index:3;bottom:2%;left:0;right:0;text-align:center;font:500 10px system-ui;color:#53668a;pointer-events:none}
+.conversation-mode .ari-orbit-reset,.ari-keyboard-mode .ari-orbit-reset,.conversation-mode .ari-orbit-hint,.ari-keyboard-mode .ari-orbit-hint{visibility:hidden;pointer-events:none}
+@media(max-height:650px){.ari-orbit-hint{bottom:0;font-size:9px}.ari-orbit-reset{top:4px}}

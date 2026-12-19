@@ -3,42 +3,45 @@
   "use strict";
   const A="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_",Q=64,C=220,CONTACT=1.26;
   const clamp=(v,a=0,b=1)=>Math.max(a,Math.min(b,v)), quant=v=>Math.round(clamp(v,-30,30)*Q)/Q;
+  const quantZ=v=>Math.round(clamp(Number.isFinite(v)?v:0,-8,7.75)*4)/4, z=p=>p?.[2]||0;
   const ids=g=>g.flatMap((v,i)=>v?[i]:[]);
   const kind=v=>v>>3;
   const radius=v=>[0,.49,.50,.46,.48,.51,.49,.49][kind(v)]||.49;
-  const dist=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
+  const dist=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1],z(a)-z(b));
   function read(g,raw){
     const p=[],e=[],list=ids(g),valid=raw?.v===1&&typeof raw.p==="string"&&raw.p.length===list.length*4&&typeof raw.e==="string"&&raw.e.length===list.length&&[...raw.p+raw.e].every(x=>A.includes(x));
+    const depth=valid&&typeof raw.z==="string"&&raw.z.length===list.length&&[...raw.z].every(x=>A.includes(x));
     list.forEach((i,j)=>{
       const n=k=>(A.indexOf(raw.p[j*4+k])*64+A.indexOf(raw.p[j*4+k+1])-2048)/Q;
-      p[i]=valid?[quant(n(0)),quant(n(2))]:[quant(i%21-10),quant(Math.floor(i/21)-10)];
+      p[i]=valid?[quant(n(0)),quant(n(2)),depth?(A.indexOf(raw.z[j])-32)/4:0]:[quant(i%21-10),quant(Math.floor(i/21)-10),0];
       e[i]=valid?A.indexOf(raw.e[j])/63:0;
     });
     return {p,e,movement:valid&&Number.isFinite(raw.m)?clamp(raw.m,0,2):0};
   }
   function pack(g,p,e,movement=0){
     const enc=x=>{const n=Math.round(quant(x)*Q)+2048;return A[n>>6]+A[n&63];};
-    let s="",matrix="";
-    for(const i of ids(g)){s+=enc(p[i][0])+enc(p[i][1]);matrix+=A[Math.round(clamp(e[i]||0)*63)];}
-    return {v:1,p:s,e:matrix,m:Math.round(clamp(movement,0,2)*10000)/10000};
+    let s="",matrix="",depth="";
+    for(const i of ids(g)){s+=enc(p[i][0])+enc(p[i][1]);matrix+=A[Math.round(clamp(e[i]||0)*63)];depth+=A[Math.round(quantZ(z(p[i]))*4)+32];}
+    return {v:1,p:s,e:matrix,z:depth,m:Math.round(clamp(movement,0,2)*10000)/10000};
   }
   // Uniform spatial hash. A query only visits nearby buckets; sorting by stable ID
   // preserves the exact pair iteration order of the original all-pairs solver.
   function spatial(list,p){
     const width=1.65,buckets=new Map();let checks=0;
-    const key=(x,y)=>x+":"+y;
-    for(const i of list){const [x,y]=p[i],k=key(Math.floor(x/width),Math.floor(y/width));if(!buckets.has(k))buckets.set(k,[]);buckets.get(k).push(i);}
-    function query([x,y],radius,after=-1){
+    const key=(x,y,z)=>x+":"+y+":"+z;
+    for(const i of list){const [x,y,z=0]=p[i],k=key(Math.floor(x/width),Math.floor(y/width),Math.floor(z/width));if(!buckets.has(k))buckets.set(k,[]);buckets.get(k).push(i);}
+    function query([x,y,z=0],radius,after=-1){
       const found=[],rr=radius*radius;
-      for(let a=Math.floor((x-radius)/width);a<=Math.floor((x+radius)/width);a++)for(let b=Math.floor((y-radius)/width);b<=Math.floor((y+radius)/width);b++){
-        const bucket=buckets.get(key(a,b));if(!bucket)continue;
-        for(const i of bucket)if(i>after){checks++;const dx=p[i][0]-x,dy=p[i][1]-y;if(dx*dx+dy*dy<=rr)found.push(i);}
+      for(let a=Math.floor((x-radius)/width);a<=Math.floor((x+radius)/width);a++)for(let b=Math.floor((y-radius)/width);b<=Math.floor((y+radius)/width);b++)for(let c=Math.floor((z-radius)/width);c<=Math.floor((z+radius)/width);c++){
+        const bucket=buckets.get(key(a,b,c));if(!bucket)continue;
+        for(const i of bucket)if(i>after){checks++;const dx=p[i][0]-x,dy=p[i][1]-y,dz=(p[i][2]||0)-z;if(dx*dx+dy*dy+dz*dz<=rr)found.push(i);}
       }
       return found.sort((a,b)=>a-b);
     }
     return {query,get checks(){return checks;}};
   }
-  const angles=Array.from({length:12},(_,k)=>[Math.cos(k*Math.PI/6),Math.sin(k*Math.PI/6)]);
+  // Uniform spherical directions approximate exposed membrane surface rather than exposed perimeter.
+  const angles=Array.from({length:18},(_,i)=>{const dz=1-2*(i+.5)/18,a=i*Math.PI*(3-Math.sqrt(5)),r=Math.sqrt(1-dz*dz);return [r*Math.cos(a),r*Math.sin(a),dz];});
   function graph(g,p,full=true){
     const list=ids(g),adj=[],pressure=[],exposure=[],index=spatial(list,p);let contacts=0;
     for(const i of list){adj[i]=[];pressure[i]=0;}
@@ -48,9 +51,9 @@
     }
     const checks=index.checks;
     if(full)for(const i of list){
-      const neighbors=adj[i].map(j=>{const dx=p[j][0]-p[i][0],dy=p[j][1]-p[i][1],n=Math.hypot(dx,dy);return [dx,dy,.75*n];});
-      let free=0;for(const [cx,cy] of angles)if(!neighbors.some(([dx,dy,threshold])=>dx*cx+dy*cy>threshold))free++;
-      exposure[i]=free/12;pressure[i]=clamp(pressure[i]);
+      const neighbors=adj[i].map(j=>{const dx=p[j][0]-p[i][0],dy=p[j][1]-p[i][1],dz=z(p[j])-z(p[i]),n=Math.hypot(dx,dy,dz);return [dx,dy,dz,.75*n];});
+      let free=0;for(const [cx,cy,cz] of angles)if(!neighbors.some(([dx,dy,dz,threshold])=>dx*cx+dy*cy+dz*cz>threshold))free++;
+      exposure[i]=free/angles.length;pressure[i]=clamp(pressure[i]);
     }
     return {ids:list,adj,pressure,exposure,contacts,index,checks};
   }
@@ -60,20 +63,20 @@
     return found;
   }
   function relax(g,p,e,noise,cues,energy,isolateRepair,org=null){
-    const list=ids(g),original=p.map(a=>a.slice()),initial=graph(g,p);
+    const list=ids(g);p=p.map(a=>[a[0],a[1],z(a)]);const original=p.map(a=>a.slice()),initial=graph(g,p);
     // Local matrix production/decay. Matrix increases adhesion and limits motion.
     const matrix=e.slice();
     for(const i of list){const near=initial.adj[i],repair=(kind(g[i])===5?1:0)+near.filter(j=>kind(g[j])===5).length*.32;
       matrix[i]=Math.round(clamp(Math.max(0,(e[i]||0)-1/63)+(!isolateRepair&&energy>.35?.044*Math.min(2,repair):0))*63)/63;}
-    if(list.length<2||energy<.18)return {p,e:matrix,movement:0,drift:[0,0]};
-    const active=clamp((energy-.18)/.5),motor=org?.active?.some(x=>x>0),drift=[0,0];
+    if(list.length<2||energy<.18)return {p,e:matrix,movement:0,drift:[0,0,0]};
+    const active=clamp((energy-.18)/.5),motor=org?.active?.some(x=>x>0),drift=[0,0,0];
     // Overdamped mechanics: short-range repulsion, homotypic adhesion and local cue-driven motility.
     for(let step=0;step<5;step++){
       const f=[];
-      for(const i of list)f[i]=[0,0];
+      for(const i of list)f[i]=[0,0,0];
       const index=spatial(list,p);
       for(const i of list)for(const j of index.query(p[i],1.65,i)){
-        const dx=p[j][0]-p[i][0],dy=p[j][1]-p[i][1],d=Math.hypot(dx,dy);
+        const dx=p[j][0]-p[i][0],dy=p[j][1]-p[i][1],dz=z(p[j])-z(p[i]),d=Math.hypot(dx,dy,dz);
         if(d>1.65)continue;
         const target=radius(g[i])+radius(g[j])-.025;
         const same=kind(g[i])===kind(g[j]),scaffold=(matrix[i]+matrix[j])/2;
@@ -82,36 +85,42 @@
         // Stiffened contacts resist deformation; powered muscle changes tensile force.
         const force=(d<target?-(target-d)*(4.2+rigid*3):(d-target)*(.18+(same?.18:0)+.14*scaffold+rigid*1.5)*Math.max(0,(1.65-d)/.65))+(d<=CONTACT?muscle*.46:0);
         const ux=d>.001?dx/d:Math.cos(noise(i,j)*Math.PI*2),uy=d>.001?dy/d:Math.sin(noise(i,j)*Math.PI*2);
-        f[i][0]+=force*ux;f[i][1]+=force*uy;f[j][0]-=force*ux;f[j][1]-=force*uy;
+        const uz=d>.001?dz/d:0;f[i][0]+=force*ux;f[i][1]+=force*uy;f[i][2]+=force*uz;f[j][0]-=force*ux;f[j][1]-=force*uy;f[j][2]-=force*uz;
       }
       const trial=[];
       for(const i of list){
         const two=kind(g[i])===2||kind(g[i])===4, motility=two?.045:.022,ang=noise(i,step+33)*Math.PI*2;
         f[i][0]+=motility*(cues[0]-cues[2])+Math.cos(ang)*.055;
         f[i][1]+=motility*(cues[1]-cues[3])+Math.sin(ang)*.055;
-        const grip=motor?clamp(.5+.48*org.gripPhase*Math.tanh((p[i][0]*org.axis[0]+p[i][1]*org.axis[1])*.65)):0;
+        f[i][2]+=motility*(org?.axis?.[2]||0)+(noise(i,step+113)-.5)*.11;
+        const grip=motor?clamp(.5+.48*org.gripPhase*Math.tanh((p[i][0]*org.axis[0]+p[i][1]*org.axis[1]+z(p[i])*(org.axis[2]||0))*.65)):0;
         const mobility=.32*active*(1-.55*matrix[i])*(1-.67*grip),dx=clamp(f[i][0]*mobility,-.10,.10),dy=clamp(f[i][1]*mobility,-.10,.10);
-        trial[i]=[quant(p[i][0]+dx),quant(p[i][1]+dy)];
+        trial[i]=[quant(p[i][0]+dx),quant(p[i][1]+dy),quant(Math.max(-8,Math.min(7.75,z(p[i])+clamp(f[i][2]*mobility,-.10,.10))))];
       }
       // Reject disconnected proposals; backtrack until continuous tissue integrity is maintained.
       let accepted=false;
       for(let k=0;k<5;k++){
         if(connected(graph(g,trial,false)).size===list.length){
-          if(motor)for(const i of list){drift[0]+=(trial[i][0]-p[i][0])/list.length;drift[1]+=(trial[i][1]-p[i][1])/list.length;}
+          if(motor)for(const i of list){drift[0]+=(trial[i][0]-p[i][0])/list.length;drift[1]+=(trial[i][1]-p[i][1])/list.length;drift[2]+=(z(trial[i])-z(p[i]))/list.length;}
           p=trial;accepted=true;break;
         }
-        for(const i of list)trial[i]=[quant((trial[i][0]+p[i][0])/2),quant((trial[i][1]+p[i][1])/2)];
+        for(const i of list)trial[i]=[quant((trial[i][0]+p[i][0])/2),quant((trial[i][1]+p[i][1])/2),quant((z(trial[i])+z(p[i]))/2)];
       }
       if(!accepted)break;
     }
     // Track deformation, not translation of the entire body.
-    const cx=list.reduce((v,i)=>v+p[i][0],0)/list.length,cy=list.reduce((v,i)=>v+p[i][1],0)/list.length;
-    const ox=list.reduce((v,i)=>v+original[i][0],0)/list.length,oy=list.reduce((v,i)=>v+original[i][1],0)/list.length;
-    const movement=list.reduce((v,i)=>v+Math.hypot(p[i][0]-original[i][0]-cx+ox,p[i][1]-original[i][1]-cy+oy),0)/list.length;
+    // Resolve the compact depth lattice after continuous mechanics; stochastic rounding
+    // retains weak vertical movement, and the entire persisted graph must stay connected.
+    const candidate=p.map((a,i)=>{const floor=Math.floor(a[2]*4),q=(floor+(noise(i,229)<a[2]*4-floor?1:0))/4;return [a[0],a[1],quantZ(q)];});
+    if(connected(graph(g,candidate,false)).size===list.length)p=candidate;
+    else {const rounded=p.map(a=>[a[0],a[1],quantZ(a[2])]);p=connected(graph(g,rounded,false)).size===list.length?rounded:original;if(p===original)drift.fill(0);}
+    const cx=list.reduce((v,i)=>v+p[i][0],0)/list.length,cy=list.reduce((v,i)=>v+p[i][1],0)/list.length,cz=list.reduce((v,i)=>v+z(p[i]),0)/list.length;
+    const ox=list.reduce((v,i)=>v+original[i][0],0)/list.length,oy=list.reduce((v,i)=>v+original[i][1],0)/list.length,oz=list.reduce((v,i)=>v+z(original[i]),0)/list.length;
+    const movement=list.reduce((v,i)=>v+Math.hypot(p[i][0]-original[i][0]-cx+ox,p[i][1]-original[i][1]-cy+oy,z(p[i])-z(original[i])-cz+oz),0)/list.length;
     // Quantized rigid recentering keeps pair distances exactly invariant.
-    const sx=quant(cx),sy=quant(cy);
-    if(list.every(i=>Math.abs(p[i][0]-sx)<=30&&Math.abs(p[i][1]-sy)<=30))for(const i of list)p[i]=[p[i][0]-sx,p[i][1]-sy];
+    const sx=quant(cx),sy=quant(cy),sz=quantZ(cz);
+    if(list.every(i=>Math.abs(p[i][0]-sx)<=30&&Math.abs(p[i][1]-sy)<=30&&z(p[i])-sz>=-8&&z(p[i])-sz<=7.75))for(const i of list)p[i]=[p[i][0]-sx,p[i][1]-sy,z(p[i])-sz];
     return {p,e:matrix,movement,drift};
   }
-  root.AriMechanogenesis=Object.freeze({CONTACT,spatial,ids,read,pack,graph,connected,relax,dist,radius,quant});
+  root.AriMechanogenesis=Object.freeze({CONTACT,spatial,ids,read,pack,graph,connected,relax,dist,radius,quant,quantZ});
 })(globalThis);

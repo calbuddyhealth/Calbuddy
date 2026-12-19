@@ -45,7 +45,8 @@
     }
     const n=counts.slice(1).reduce((a,x)=>a+x,0);
     const f=[0,0,...[2,3,4,5].map(k=>b.remaining&&b.isolation===k?0:clamp(strength[k]/((k===3?6:8)*Math.max(1,n/100))))];
-    const metrics={n,limit:b.limit||MAX,checks:net.checks,counts,delivery:r(total/n),poor:r(poor/n),tissues,largest,contacts:net.contacts,pressure:r(net.ids.reduce((a,i)=>a+net.pressure[i],0)/n),matrix:r(net.ids.reduce((a,i)=>a+e[i],0)/n),movement,...O.inspect(g,net,organ,b.remaining?b.isolation:0,p),metabolism:f[2],transport:f[3],sensing:f[4],repair:f[5]};cache.set(b,metrics);return metrics;
+    const depths=net.ids.map(i=>p[i][2]||0),depthSpan=r(Math.max(...depths)-Math.min(...depths));
+    const metrics={n,dimension:3,depthSpan,depthLayers:new Set(depths).size,limit:b.limit||MAX,checks:net.checks,counts,delivery:r(total/n),poor:r(poor/n),tissues,largest,contacts:net.contacts,pressure:r(net.ids.reduce((a,i)=>a+net.pressure[i],0)/n),matrix:r(net.ids.reduce((a,i)=>a+e[i],0)/n),movement,...O.inspect(g,net,organ,b.remaining?b.isolation:0,p),metabolism:f[2],transport:f[3],sensing:f[4],repair:f[5]};cache.set(b,metrics);return metrics;
   }
   const capabilities=inspect;
   function develop(s,p,cues,env,thinking,t,action=4,gait=1){
@@ -62,7 +63,7 @@
     const motion=M.relax(g,raw.p,raw.e,noise,cues,p.energy,isolation===5,{...prepared,isolateSupport:isolation===6}),pos=motion.p,matrix=motion.e,net=M.graph(g,pos);
     const locomotion=O.locomote(g,raw.p,initialNet,organ,prepared,motion,action,isolation),movement=locomotion.movement;
     const flow=O.flow(g,net,organ,p.energy,p,cues,env,isolation);
-    const local={stiff:prepared.stiff,exc:prepared.exc,nut:flow.nut,waste:flow.waste,h:[...movement,prepared.work,flow.flux,flow.clearance,flow.intake,prepared.contraction,r(net.ids.reduce((a,i)=>a+prepared.load[i],0)/n)]};
+    const local={stiff:prepared.stiff,exc:prepared.exc,nut:flow.nut,waste:flow.waste,h:[...movement.slice(0,4),prepared.work,flow.flux,flow.clearance,flow.intake,prepared.contraction,r(net.ids.reduce((a,i)=>a+prepared.load[i],0)/n),movement[4]]};
     spent+=.001*motion.movement+prepared.work+prepared.mineralCost+.003*movement[3];
     const needs=[
       clamp(.23+Math.max(0,.81-p.energy)*1.4+Math.max(0,.20-p.reserve)*.9-stats.metabolism*.24+.18*(1-stats.metabolism)),
@@ -112,8 +113,10 @@
       let free=next.findIndex((v,i)=>!v&&i!==C);
       if(free<0&&next.length<MAX){free=next.length;while(next.length<MAX)next.push(0);}
       for(const i of net.ids)if(signal(next[i])>=.28&&net.pressure[i]<.62){
-        for(let a=0;a<12;a++){
-          const angle=(a+noise(i,92))*Math.PI/6,candidate=[M.quant(pos[i][0]+.92*Math.cos(angle)),M.quant(pos[i][1]+.92*Math.sin(angle))];
+        for(let a=0;a<18;a++){
+          const vertical=1-2*(a+.5)/18,azimuth=a*Math.PI*(3-Math.sqrt(5))+noise(i,92)*Math.PI*2,radial=Math.sqrt(1-vertical*vertical);
+          const rawZ=(pos[i][2]||0)+.92*vertical;if(rawZ<-8||rawZ>7.75)continue;
+          const candidate=[M.quant(pos[i][0]+.92*radial*Math.cos(azimuth)),M.quant(pos[i][1]+.92*radial*Math.sin(azimuth)),M.quantZ(rawZ)];
           if(candidate.some(v=>Math.abs(v)>29))continue;
           const parents=net.index.query(candidate,M.CONTACT);if(parents.some(j=>M.dist(candidate,pos[j])<.70))continue;
           const q=Math.max(...parents.map(j=>signal(next[j])));
