@@ -19,12 +19,20 @@
       <p id="liveStatus" role="status">Verifying owner access…</p>
       <canvas id="liveCanvas" aria-label="Your persistent Ari organism"></canvas>
       <div class="lab-metrics">
-        <div><span>Energy</span><strong id="liveEnergy">—</strong></div><div><span>Reserve</span><strong id="liveReserve">—</strong></div><div><span>Fatigue</span><strong id="liveFatigue">—</strong></div><div><span>Homeostatic imbalance ↓</span><strong id="liveDrive">—</strong></div><div><span>Resource prediction error</span><strong id="livePrediction">—</strong></div><div><span>Morphology adaptation</span><strong id="liveMorphology">—</strong></div>
+        <div><span>Energy</span><strong id="liveEnergy">—</strong></div><div><span>Reserve</span><strong id="liveReserve">—</strong></div><div><span>Fatigue</span><strong id="liveFatigue">—</strong></div><div><span>Homeostatic imbalance ↓</span><strong id="liveDrive">—</strong></div><div><span>Resource prediction error</span><strong id="livePrediction">—</strong></div><div><span>Cellular delivery</span><strong id="liveMorphology">—</strong></div>
       </div>
       <dl class="lab-details">
         <div><dt>Lifetime ticks</dt><dd id="liveTicks">—</dd></div><div><dt>Active runtime cycles</dt><dd id="liveActive">—</dd></div><div><dt>Neural updates</dt><dd id="liveUpdates">—</dd></div><div><dt>Thinking signals</dt><dd id="liveSignals">—</dd></div><div><dt>Thinking cycles</dt><dd id="liveThinking">—</dd></div><div><dt>Rest cycles</dt><dd id="liveRest">—</dd></div><div><dt>Forage cycles</dt><dd id="liveExplore">—</dd></div><div><dt>Dormant cycles</dt><dd id="liveDormant">—</dd></div><div><dt>Current action</dt><dd id="liveAction">—</dd></div><div><dt>Trait selection rounds</dt><dd id="liveGenerations">—</dd></div><div><dt>Variants retained</dt><dd id="liveAccepted">—</dd></div><div><dt>Variants reverted</dt><dd id="liveRejected">—</dd></div>
       </dl>
       <p id="liveFlow" class="lab-note"></p><p id="liveGenome" class="lab-note"></p>
+      <h3>Need-driven morphogenesis</h3>
+      <p class="lab-note">Cells spend matter and energy to divide. Local resource signals and unmet internal needs drive differentiation. There are no age-based shape stages.</p>
+      <div class="lab-metrics"><div><span>Living cells</span><strong id="liveCells">—</strong></div><div><span>Tissue-like clusters</span><strong id="liveTissues">—</strong></div><div><span>Material reserve</span><strong id="liveMatter">—</strong></div><div><span>Cell births / losses</span><strong id="liveBirths">—</strong></div><div><span>Specialization events</span><strong id="liveSpecialized">—</strong></div><div><span>Development energy cost</span><strong id="liveGrowthCost">—</strong></div></div>
+      <p id="liveCellTypes" class="lab-note"></p><p id="liveNeeds" class="lab-note"></p><p id="liveFunctions" class="lab-note"></p>
+      <h3>Functional isolation</h3>
+      <p class="lab-note">Temporarily suppress a cell type's actual physiological contribution without deleting cells. Compare its energy, delivery, forecast error or fatigue. Restores after 12 active cycles.</p>
+      <div class="lab-actions"><button id="liveIsolateMetabolism" type="button" disabled>Metabolic</button><button id="liveIsolateTransport" type="button" disabled>Transport</button><button id="liveIsolateSensing" type="button" disabled>Sensory</button><button id="liveIsolateRepair" type="button" disabled>Repair</button><button id="liveRestoreFunction" type="button" class="lab-secondary" disabled>Restore function</button></div>
+      <p id="liveIsolation" class="lab-note" role="status"></p>
       <h3>Live interventions</h3>
       <div class="lab-actions"><button id="liveScarcity" type="button" disabled>Scarcity · 12 cycles</button><button id="liveShift" type="button" disabled>Shift resource field</button><button id="liveRestore" type="button" class="lab-secondary" disabled>Restore normal</button><button id="liveContact" type="button" class="lab-secondary" disabled>Contact</button></div>
       <p class="lab-note">A challenge ends after 12 active cycles (about 48 seconds in an open page). It carries into the homepage. No reset, paid model calls, or member data.</p>
@@ -89,10 +97,11 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="supabase-config.js"></script>
 <script src="js/ari-life-engine.js?v=1.0.0"></script>
-<script src="js/ari-life-renderer.js?v=1.1.0"></script>
+<script src="js/ari-morphogenesis.js?v=1.0.0"></script>
+<script src="js/ari-life-renderer.js?v=1.2.0"></script>
 <script src="js/ari-genesis-lab.js?v=1.0.0"></script>
-<script src="js/ari-life-runtime.js?v=1.0.0"></script>
-<script src="js/ari-life-session.js?v=1.0.0"></script>
-<script src="js/ari-live-lab.js?v=1.0.0"></script>
+<script src="js/ari-life-runtime.js?v=1.1.0"></script>
+<script src="js/ari-life-session.js?v=1.1.0"></script>
+<script src="js/ari-live-lab.js?v=1.1.0"></script>
 <script src="js/ari-life-lab.js?v=1.2.0"></script>
 </body></html>
