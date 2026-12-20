@@ -1,5 +1,5 @@
-// One authoritative organism, economically advanced on activity. No cron, external AI or raw conversation text.
-import { randomUUID } from 'node:crypto';
+// One authoritative organism, economically advanced on activity or bounded offline cycles. No external AI or raw conversation text.
+import { randomUUID, timingSafeEqual } from 'node:crypto';
 import '../js/ari-life-engine.js';
 import '../js/ari-mechanogenesis.js';
 import '../js/ari-organogenesis.js';
@@ -81,7 +81,8 @@ function db(){
     await call('ari_shared_life_state?on_conflict=id',{id:1,state:canonical,public_state:publicProjection(canonical)},{Prefer:'resolution=ignore-duplicates,return=minimal'});
     row=await read(owner);if(!row)throw Error('canonical organism unavailable');return row;
   }
-  return {cfg,rpc,read,ensure};
+  async function background(){const rows=await call('ari_shared_life_background?id=eq.1&select=enabled,utc_day,utc_month,day_attempts,month_attempts,last_attempt_at,last_success_at,last_success_tick,total_cycles,last_result');return rows?.[0]||null;}
+  return {cfg,rpc,read,ensure,background};
 }
 async function userId(req,cfg){
   const token=extractBearerToken(req);if(!token)return null;
@@ -90,7 +91,7 @@ async function userId(req,cfg){
   return typeof id==='string'&&/^[0-9a-f-]{36}$/i.test(id)?id:null;
 }
 async function evolve(store,command=null){
-  const owner=!!command,token=randomUUID(), rows=await store.rpc('ari_shared_claim',{p_token:token,p_owner:owner});
+  const owner=!!command,background=command?.background===true,token=randomUUID(), rows=await (background?store.rpc('ari_shared_background_claim',{p_token:token}):store.rpc('ari_shared_claim',{p_token:token,p_owner:owner}));
   const claim=rows?.[0];if(!claim)return null;
   let committed=false;
   try{
@@ -103,21 +104,34 @@ async function evolve(store,command=null){
       const speed=owner?command.speed:10,limit=owner?maxBatch[speed]:8,started=performance.now();
       // Full update steps, bounded CPU per request. Owner boost suspends external response windows.
       for(let i=0;i<limit&&(i===0||performance.now()-started<650);i++){
-        state=L.step(state,{now:Math.max(state.updatedAt+1,Date.now()),signalAvailable:!owner||speed===1});steps++;
+        state=L.step(state,{now:Math.max(state.updatedAt+1,Date.now()),signalAvailable:!background&&(!owner||speed===1)});steps++;
       }
     }
     // Wall timestamp is real, not accumulated accelerated simulated age.
     const done=Date.now();state={...state,updatedAt:Math.min(state.updatedAt,done),live:{...state.live,lastCycleAt:Math.min(state.live.lastCycleAt,done)}};
     const projected=publicProjection(state);
-    committed=await store.rpc('ari_shared_commit',{p_token:token,p_revision:claim.revision,p_state:state,p_public:projected,p_consumed:totals});
+    const commit={p_token:token,p_revision:claim.revision,p_state:state,p_public:projected,p_consumed:totals};
+    committed=await (background?store.rpc('ari_shared_background_commit',{...commit,p_slot:claim.slot}):store.rpc('ari_shared_commit',commit));
     if(!committed)throw Error('stale shared update');
     return {state:owner?state:projected,revision:Number(claim.revision)+1,community:totals.map(Number).reduce((a,b)=>a+b,0),completedCycles:steps};
-  }finally{if(!committed)try{await store.rpc('ari_shared_release',{p_token:token});}catch{}}
+  }finally{if(!committed){try{await store.rpc('ari_shared_release',{p_token:token});}catch{}if(background)try{await store.rpc('ari_shared_background_fail',{p_slot:claim.slot});}catch{}}}
 }
 const noCache=res=>res.setHeader('Cache-Control','private, no-store, max-age=0');
 const payload=(row,owner)=>({state:owner?row.state:row.public_state,revision:Number(row.revision),community:row.consumed.map(Number).reduce((a,b)=>a+b,0),completedCycles:0});
+function cronAuthorized(req){
+  const secret=process.env.CRON_SECRET,token=extractBearerToken(req);
+  if(!secret||!token)return false;const a=Buffer.from(secret),b=Buffer.from(token);return a.length===b.length&&timingSafeEqual(a,b);
+}
+async function handleBackground(req,res){
+  if(req.method!=='GET')return res.status(405).json({success:false});
+  if(!cronAuthorized(req))return res.status(401).json({success:false,code:'CRON_AUTH_REQUIRED'});
+  try{const result=await evolve(db(),{action:'advance',speed:1,background:true});
+    return res.status(200).json({success:true,completedCycles:result?.completedCycles||0,reason:result?'completed':'skipped'});
+  }catch{return res.status(503).json({success:false,code:'BACKGROUND_UNAVAILABLE'});}
+}
 export async function handleSharedLife(req,res){
   res.setHeader('Content-Type','application/json; charset=utf-8');res.setHeader('X-Content-Type-Options','nosniff');noCache(res);
+  if(req.query?.background==='1')return handleBackground(req,res);
   if(!['GET','POST'].includes(req.method))return res.status(405).json({success:false});
   let body=req.body;
   if(req.method==='POST'){try{if(typeof body==='string'){if(body.length>1024)throw Error();body=JSON.parse(body);}if(!body||JSON.stringify(body).length>1024)throw Error();}catch{return res.status(400).json({success:false});}}
@@ -127,12 +141,12 @@ export async function handleSharedLife(req,res){
     const store=db();
     if(req.method==='GET'){
       const row=await store.ensure(owner);
-      if(owner)return res.status(200).json({success:true,...payload(row,true)});
+      if(owner)return res.status(200).json({success:true,...payload(row,true),background:await store.background().catch(()=>null)});
       // Shared read is cached at the edge, and advances only after recent interaction (or pending votes).
       const result=await evolve(store);res.setHeader('Cache-Control','public, s-maxage=15, stale-while-revalidate=15');
       return res.status(200).json({success:true,...(result||payload(row,false))});
     }
-    if(owner){if(!validOwnerCommand(body))return res.status(400).json({success:false,code:'INVALID_COMMAND'});await store.ensure(true);const result=await evolve(store,body);if(!result)return res.status(409).json({success:false,code:'SHARED_BUSY'});return res.status(200).json({success:true,...result});}
+    if(owner){if(body.action==='background'){if(typeof body.enabled!=='boolean')return res.status(400).json({success:false,code:'INVALID_COMMAND'});await store.rpc('ari_shared_background_toggle',{p_enabled:body.enabled});const row=await store.ensure(true);return res.status(200).json({success:true,...payload(row,true),background:await store.background()});}if(!validOwnerCommand(body))return res.status(400).json({success:false,code:'INVALID_COMMAND'});await store.ensure(true);const result=await evolve(store,{...body,background:false});if(!result)return res.status(409).json({success:false,code:'SHARED_BUSY'});return res.status(200).json({success:true,...result});}
     if(body.op!=='interaction'||!finite(body.kind,1,K))return res.status(400).json({success:false,code:'INVALID_SIGNAL'});
     const id=await userId(req,store.cfg);if(!id)return res.status(401).json({success:false,code:'SIGN_IN_REQUIRED'});
     const row=await store.ensure(false),accepted=await store.rpc('ari_shared_submit',{p_user:id,p_kind:body.kind});

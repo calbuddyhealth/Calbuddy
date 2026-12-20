@@ -48,3 +48,35 @@ test('two frontend viewers load the same projection, send only bounded event typ
  assert.deepEqual(a.getState(),b.getState());assert.equal(a.setClockSpeed(100),false);assert.equal(await a.setCapacity(1000),false);assert.equal(a.recordConversation({work:80,secret:'private raw chat'},'private-turn-id'),true);await new Promise(setImmediate);
  assert.deepEqual(JSON.parse(calls.at(-1).body),{op:'interaction',kind:6});assert.doesNotMatch(JSON.stringify(calls),/private-turn-id|private raw chat/);assert.equal(b.getState().tick,p.tick);a.close();b.close();assert.equal(timer.size,0);
 });
+
+test('idle scheduler is secret-protected, advances exactly once, hides state, and is pausable only by the owner',async()=>{
+ const env={SUPABASE_URL:'https://example.invalid',SUPABASE_SERVICE_ROLE_KEY:'test-secret',ARI_OWNER_USER_ID:owner,ARI_OWNER_EMAIL:'',SUPABASE_ANON_KEY:'test-anon',CRON_SECRET:'test-cron-secret'};
+ const saved=Object.fromEntries(Object.keys(env).map(k=>[k,process.env[k]]));Object.assign(process.env,env);const prior=globalThis.fetch;
+ const seed=fixture();let row={state:seed,public_state:publicProjection(seed),revision:0,consumed:Array(10).fill(0)},enabled=true,used=false,calls=0,lease=null,total=0;
+ const reply=x=>new Response(JSON.stringify(x));
+ globalThis.fetch=async(url,o={})=>{calls++;const path=new URL(url).pathname,body=o.body?JSON.parse(o.body):null;
+   if(path==='/auth/v1/user')return reply({id:o.headers.Authorization.split(' ')[1]});
+   if(path.endsWith('/ari_shared_life_state'))return reply([row]);
+   if(path.endsWith('/ari_shared_life_background'))return reply([{enabled,total_cycles:total}]);
+   if(path.endsWith('/ari_shared_background_toggle')){enabled=body.p_enabled;return reply(enabled);}
+   if(path.endsWith('/ari_shared_background_claim')){if(!enabled||used)return reply([]);used=true;lease=body.p_token;return reply([{state:row.state,revision:row.revision,consumed:row.consumed,totals:row.consumed,slot:91}]);}
+   if(path.endsWith('/ari_shared_background_commit')){assert.equal(body.p_slot,91);assert.equal(body.p_token,lease);assert.equal(body.p_state.tick,row.state.tick+1);row={state:body.p_state,public_state:body.p_public,revision:row.revision+1,consumed:body.p_consumed};total++;return reply(true);}
+   throw Error('unexpected request '+path);
+ };
+ async function invoke(method,body,token,query={}){const out={headers:{},setHeader(k,v){this.headers[k]=v;},status(s){this.code=s;return this;},json(data){this.data=data;return this;}};await handleSharedLife({method,body,query,headers:token?{authorization:'Bearer '+token}:{}},out);return out;}
+ try{
+  const bg={background:'1'};
+  assert.equal((await invoke('GET',null,null,bg)).code,401);
+  assert.equal((await invoke('GET',null,'bad',bg)).code,401);assert.equal(calls,0);
+  assert.equal((await invoke('POST',{},env.CRON_SECRET,bg)).code,405);
+  const first=await invoke('GET',null,env.CRON_SECRET,bg);
+  assert.equal(first.code,200);assert.deepEqual(first.data,{success:true,completedCycles:1,reason:'completed'});assert.equal(row.state.tick,seed.tick+1);assert.equal(row.state.live.activeCycles,seed.live.activeCycles+1);assert.equal(total,1);assert.match(first.headers['Cache-Control'],/no-store/);
+  assert.equal((await invoke('GET',null,env.CRON_SECRET,bg)).data.completedCycles,0);
+  assert.equal((await invoke('POST',{op:'owner',action:'background',enabled:false},u1)).code,403);assert.equal(enabled,true);
+  const paused=await invoke('POST',{op:'owner',action:'background',enabled:false},owner);assert.equal(paused.code,200);assert.equal(paused.data.background.enabled,false);assert.equal(row.state.tick,seed.tick+1);
+  used=false;assert.equal((await invoke('GET',null,env.CRON_SECRET,bg)).data.completedCycles,0);assert.equal(total,1);
+  const resumed=await invoke('POST',{op:'owner',action:'background',enabled:true},owner);assert.equal(resumed.data.background.enabled,true);
+  assert.equal((await invoke('GET',null,env.CRON_SECRET,bg)).data.completedCycles,1);assert.equal(row.state.tick,seed.tick+2);
+  const cfg=JSON.parse(read('vercel.json'));assert.ok(cfg.crons.some(c=>c.path==='/api/ari-life-background'&&c.schedule==='*/5 * * * *'));assert.ok(cfg.rewrites.some(r=>r.source==='/api/ari-life-background'&&r.destination.includes('shared_life=1&background=1')));
+ }finally{globalThis.fetch=prior;for(const [k,v] of Object.entries(saved))v===undefined?delete process.env[k]:process.env[k]=v;}
+});

@@ -2,7 +2,7 @@
 (function(){
   "use strict";
   const el=id=>document.getElementById(id),pct=x=>Number.isFinite(x)?Math.round(x*100)+"%":"—";
-  let session=null,state=null,dispose=null,probeHistory=[],reviewArmed=false,reviewBusy=false,reviewController=null;
+  let session=null,state=null,dispose=null,probeHistory=[],reviewArmed=false,reviewBusy=false,reviewController=null,backgroundBusy=false;
   const signUI=window.AriSemiUI?.mount(el("liveSemiExchange"),()=>session,{owner:true,available:()=>session?.clockStats().speed===1});
   const interventions=["liveClockSpeed","liveCapacity","liveScarcity","liveShift","liveRestore","liveContact","liveExport","liveSync","liveIsolateMetabolism","liveIsolateTransport","liveIsolateSensing","liveIsolateRepair","liveIsolateSupport","liveIsolateMuscle","liveOrganProbe","liveRestoreFunction","liveCommContact","liveCommResources","liveCommRecovery","liveCommCue","liveCommTrial","liveCommStopTrial"];
   function drawHabitat(f){
@@ -23,6 +23,11 @@
       if(el("liveClockStatus").textContent!==message)el("liveClockStatus").textContent=message;
       el("liveReviewToggle").disabled=boost;el("liveCommTrial").disabled=boost;el("liveCommStopTrial").disabled=boost;el("liveCommContact").disabled=boost;
     }
+    const bg=session?.backgroundStatus();
+    el("liveBackgroundToggle").disabled=backgroundBusy||!bg;
+    el("liveBackgroundToggle").textContent=bg?.enabled?"Pause offline development":"Enable offline development";
+    el("liveBackgroundStatus").textContent=bg?(bg.enabled?"Enabled":"Paused")+" · "+Number(bg.total_cycles||0).toLocaleString()+" completed offline cycles"+(bg.last_success_at?" · Last: "+new Date(bg.last_success_at).toLocaleString():" · Awaiting first completed cycle")+(bg.last_result==="failed"?" · Last attempt failed":bg.last_result==="reserved"?" · Cycle in progress":""):"Offline clock status unavailable";
+    el("liveBackgroundBudget").textContent=bg?"Reserved today: "+(bg.utc_day===new Date().toISOString().slice(0,10)?bg.day_attempts:0)+"/288 · This UTC month: "+(bg.utc_month?.slice(0,7)===new Date().toISOString().slice(0,7)?bg.month_attempts:0)+"/9000":"";
     el("liveStatus").textContent=status+" · "+(l.remaining?l.challenge+" · "+l.remaining+" active cycles remaining":"Normal environment");
     for(const [id,value] of [["liveEnergy",s.energy],["liveReserve",l.reserve/window.AriLifeRuntime.RESERVE_MAX],["liveFatigue",l.fatigue],["liveDrive",l.drive],["livePrediction",l.forecastError],["liveMorphology",l.morphology]])el(id).textContent=pct(value);
     for(const [id,value] of [["liveTicks",s.tick],["liveActive",l.activeCycles],["liveUpdates",l.updates],["liveSignals",l.thinkingSignals],["liveThinking",l.thinkingCycles],["liveRest",l.restCycles],["liveExplore",l.forageCycles],["liveDormant",l.dormantCycles],["liveGenerations",l.adaptation.generation],["liveAccepted",l.adaptation.accepted],["liveRejected",l.adaptation.rejected]])el(id).textContent=String(value);
@@ -117,7 +122,7 @@
     reviewToggle(false,"Local cognition active; paid review off.");el("liveReviewToggle").disabled=true;
     session?.close();session=null;dispose?.();dispose=null;state=null;probeHistory=[];
     el("liveLanguageDictionary").replaceChildren();
-    for(const id of interventions)el(id).disabled=true;el("liveClockSpeed").value="1";el("liveObservations").replaceChildren();el("liveCommStats").replaceChildren();el("liveCommTrace").replaceChildren();el("liveSemiLexicon").replaceChildren();el("liveSemiCombinationTable").replaceChildren();el("liveOrganProbeRows").replaceChildren();el("liveProbeStatus").textContent="";signUI?.reset();
+    for(const id of interventions)el(id).disabled=true;el("liveBackgroundToggle").disabled=true;el("liveBackgroundStatus").textContent="Verifying owner access…";el("liveBackgroundBudget").textContent="";el("liveClockSpeed").value="1";el("liveObservations").replaceChildren();el("liveCommStats").replaceChildren();el("liveCommTrace").replaceChildren();el("liveSemiLexicon").replaceChildren();el("liveSemiCombinationTable").replaceChildren();el("liveOrganProbeRows").replaceChildren();el("liveProbeStatus").textContent="";signUI?.reset();
     el("liveStatus").textContent="Owner verification required.";
   }
   function unlock(id){
@@ -129,6 +134,12 @@
     update(session.getState(),session.getStatus());
   }
   ["liveIsolateMetabolism","liveIsolateTransport","liveIsolateSensing","liveIsolateRepair","liveIsolateSupport","liveIsolateMuscle"].forEach((id,i)=>el(id).addEventListener("click",()=>{if(session&&window.confirm("Temporarily suppress this function in your shared Ari for 12 active cycles? Its cells remain intact."))session.isolate(i+2);}));
+  el("liveBackgroundToggle").addEventListener("click",async()=>{
+    if(!session||backgroundBusy||!session.backgroundStatus())return;
+    backgroundBusy=true;el("liveBackgroundToggle").disabled=true;
+    const current=session;try{const ok=await current.setBackgroundEnabled(!current.backgroundStatus().enabled);if(!ok&&session===current)el("liveBackgroundStatus").textContent="Control unavailable · try again.";}
+    finally{backgroundBusy=false;el("liveBackgroundToggle").disabled=!session?.backgroundStatus();}
+  });
   el("liveClockSpeed").addEventListener("change",()=>{
     if(!session)return;const value=Number(el("liveClockSpeed").value);
     if(value>1&&(reviewArmed||reviewBusy)){el("liveClockSpeed").value=String(session.clockStats().speed);el("liveClockStatus").textContent="Disable or finish the funded review before boosting.";return;}
