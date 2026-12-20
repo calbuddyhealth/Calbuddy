@@ -17,13 +17,19 @@
   }
   // Completed chat episodes arrive as bounded numeric observations only. No text, raw topic,
   // private emotional state, account identity or provider credentials enter organism storage.
-  const cxSeed=()=>({v:1,q:[0,0,0],n:0,m:0,c:0,e:0,h:"",a:[0,0,0,0,0,0,0],p:NAV_ALPHABET[0].repeat(30),b:[0,0,0,0,0,0,50,50,50,0]});
+  // Compact scheduler: current need, persistence, unsuccessful trials, cooldown,
+  // local attempts/evaluations/changes/improvements, escalations, cloud attempts/applied/rejected,
+  // latest episode goal and before/after severity, ready, pending request tick+1, review cooldown.
+  const autoMax=[3,63,63,120,1e7,1e7,1e7,1e7,1e7,1e7,1e7,1e7,3,100,100,1,1e9,120];
+  const autoSeed=()=>autoMax.map(()=>0);
+  const hydrateAuto=raw=>Array.isArray(raw)&&raw.length===autoMax.length?autoMax.map((max,i)=>integer(raw[i],max)):autoSeed();
+  const cxSeed=()=>({v:1,q:[0,0,0],n:0,m:0,c:0,e:0,h:"",a:[0,0,0,0,0,0,0],p:NAV_ALPHABET[0].repeat(30),b:[0,0,0,0,0,0,50,50,50,0],s:autoSeed()});
   function hydrateCx(raw){
     const fresh=cxSeed();if(raw?.v!==1)return fresh;
     return {...fresh,q:fresh.q.map((_,i)=>integer(raw.q?.[i],100)),n:integer(raw.n),m:Math.min(integer(raw.m),integer(raw.n)),c:integer(raw.c),e:integer(raw.e,1e9),
       h:typeof raw.h==="string"&&/^(?:[0-9a-z]{7}){0,8}$/.test(raw.h)?raw.h:"",
       a:fresh.a.map((_,i)=>integer(raw.a?.[i],i===0?integer(raw.n):100)),
-      p:typeof raw.p==="string"&&raw.p.length===30&&[...raw.p].every(x=>NAV_ALPHABET.includes(x))?raw.p:fresh.p,b:Array.isArray(raw.b)&&raw.b.length===10?raw.b.map((x,i)=>i===9?Math.round(bounded(x,-100,100,0)):integer(bounded(x,0,i===0?3:i===1?1:i>=6?100:1e7,fresh.b[i]))):fresh.b};
+      p:typeof raw.p==="string"&&raw.p.length===30&&[...raw.p].every(x=>NAV_ALPHABET.includes(x))?raw.p:fresh.p,b:Array.isArray(raw.b)&&raw.b.length===10?raw.b.map((x,i)=>i===9?Math.round(bounded(x,-100,100,0)):integer(bounded(x,0,i===0?3:i===1?1:i>=6?100:1e7,fresh.b[i]))):fresh.b,s:hydrateAuto(raw.s)};
   }
   const validAppraisal=a=>a?.v===1&&Number.isInteger(a.kind)&&a.kind>=0&&a.kind<=4&&Array.isArray(a.values)&&a.values.length===5&&a.values.every(v=>Number.isInteger(v)&&v>=0&&v<=3);
   // Five compact learned expectation profiles. Categories distinguish experiences for prediction,
@@ -102,9 +108,62 @@
     }
     return {...c,q,a,b,c:Math.min(1e7,c.c+(affected?1:0)),e:Math.min(1e9,c.e+(affected?Math.round(demand.cost*10000):0))};
   }
+  function autonomousNeeds(s){
+    const l=s.live,f=body.capabilities(l.body);
+    return [Math.max(clamp((.76-s.energy)/.56),clamp((.22-l.reserve)/.22)*.65,clamp((.60-f.nutrients)/.60)),
+      Math.max(clamp((l.fatigue-.25)/.75),clamp((f.waste-.10)/.65)),
+      s.energy>.72&&l.reserve>.18&&l.fatigue<.45?clamp((l.forecastError-.12)/.45):0];
+  }
+  function autonomousPlan(s,active){
+    const c=hydrateCx(s.live.cx),a=c.s.slice();
+    if(!active){a[0]=a[1]=a[2]=a[15]=0;return {a,goal:0,needs:[0,0,0]};}
+    a[3]=Math.max(0,a[3]-1);a[17]=Math.max(0,a[17]-1);
+    const needs=autonomousNeeds(s),severity=Math.max(...needs),goal=severity>=.32?needs.indexOf(severity)+1:0;
+    if(goal!==a[0]){a[0]=goal;a[1]=0;a[2]=0;a[15]=0;}
+    a[1]=goal?Math.min(63,a[1]+1):0;
+    const safe=s.energy+s.live.reserve>=.40&&!c.b[0],ready=!!(safe&&goal&&a[1]>=8&&a[2]>=2&&!a[17]&&!a[16]);
+    if(ready&&!a[15])a[8]=integer(a[8]+1);
+    a[15]=ready?1:0;
+    const due=safe&&goal&&a[1]>=4&&!a[3]&&!a[16];
+    if(due){a[3]=4;a[4]=integer(a[4]+1);}
+    return {a,goal:due?goal:0,needs};
+  }
+  function autonomousOutcome(plan,next,choice){
+    const a=plan.a;
+    if(plan.goal){
+      const g=plan.goal,before=plan.needs[g-1],after=autonomousNeeds(next)[g-1];
+      a[12]=g;a[13]=Math.round(100*before);a[14]=Math.round(100*after);
+      if(choice.embodied?.eligible)a[5]=integer(a[5]+1);
+      if(choice.embodied?.changed)a[6]=integer(a[6]+1);
+      if(before-after>=.025){a[7]=integer(a[7]+1);a[2]=0;a[15]=0;}else a[2]=Math.min(63,a[2]+1);
+    }
+    // A lost request expires without retrying or replaying it.
+    if(a[16]&&next.tick-(a[16]-1)>8){a[16]=0;a[11]=integer(a[11]+1);}
+    return a;
+  }
+  function autonomousStatus(s){
+    const a=hydrateAuto(s.live.cx?.s);
+    return {need:a[0],persistentCycles:a[1],unsuccessfulTrials:a[2],cooldown:a[3],localProposals:a[4],evaluated:a[5],changed:a[6],improved:a[7],escalations:a[8],cloudRequests:a[9],cloudQueued:a[10],cloudRejected:a[11],lastGoal:a[12],before:a[13]/100,after:a[14]/100,ready:!!a[15],pending:!!a[16]};
+  }
+  function beginAutonomousReview(s,now=Date.now()){
+    const c=hydrateCx(s.live.cx),a=c.s.slice();
+    if(!a[15]||!a[0]||a[1]<8||a[2]<2||a[17]||a[16]||c.b[0]||s.energy+s.live.reserve<.40||s.tick>=1e9)return s;
+    a[9]=integer(a[9]+1);a[15]=0;a[16]=s.tick+1;a[17]=120;
+    const cx={...c,s:a};
+    return {...s,updatedAt:Math.max(s.updatedAt+1,now),live:{...s.live,cx}};
+  }
+  function finishAutonomousReview(s,tick,goal,now=Date.now()){
+    const c=hydrateCx(s.live.cx),a=c.s.slice(),b=c.b.slice();
+    if(!Number.isInteger(tick)||!a[16]||a[16]!==tick+1)return s;
+    a[16]=0;const needs=autonomousNeeds(s);
+    if(Number.isInteger(goal)&&goal>=1&&goal<=3&&s.tick>=tick&&s.tick-tick<=8&&!b[0]&&s.energy+s.live.reserve>=.40&&needs[goal-1]>=.25){
+      a[10]=integer(a[10]+1);b[2]=integer(b[2]+1);b[0]=goal;b[1]=1;
+    }else a[11]=integer(a[11]+1);
+    return {...s,updatedAt:Math.max(s.updatedAt+1,now),live:{...s.live,cx:{...c,s:a,b}}};
+  }
   function cognitiveSummary(s){
     const c=hydrateCx(s.live.cx);
-    return {work:c.q[0]/100,evidenceGap:c.q[1]/100,memoryDemand:c.q[2]/100,turns:c.n,memoryWrites:c.m,affectedCycles:c.c,extraEnergy:round(c.e/10000),semanticTurns:c.a[0],semanticNovelty:c.a[1]/100,semanticAmbiguity:c.a[2]/100,socialSalience:c.a[3]/100,semanticIntegration:c.a[4]/100,semanticResolution:c.a[5]/100,semanticSurprise:c.a[6]/100,learnedProfiles:[0,6,12,18,24].filter(i=>c.p[i]!==NAV_ALPHABET[0]).length,embodied:{pendingGoal:c.b[0],proposed:c.b[2],evaluated:c.b[3],changed:c.b[4],rejected:c.b[5],reliability:c.b.slice(6,9).map(x=>x/100),lastForecastRelativeReward:c.b[9]/100}};
+    return {autonomous:autonomousStatus(s),work:c.q[0]/100,evidenceGap:c.q[1]/100,memoryDemand:c.q[2]/100,turns:c.n,memoryWrites:c.m,affectedCycles:c.c,extraEnergy:round(c.e/10000),semanticTurns:c.a[0],semanticNovelty:c.a[1]/100,semanticAmbiguity:c.a[2]/100,socialSalience:c.a[3]/100,semanticIntegration:c.a[4]/100,semanticResolution:c.a[5]/100,semanticSurprise:c.a[6]/100,learnedProfiles:[0,6,12,18,24].filter(i=>c.p[i]!==NAV_ALPHABET[0]).length,embodied:{pendingGoal:c.b[0],proposed:c.b[2],evaluated:c.b[3],changed:c.b[4],rejected:c.b[5],reliability:c.b.slice(6,9).map(x=>x/100),lastForecastRelativeReward:c.b[9]/100}};
   }
   function selectGait(s,t){
     const nav=s.live.nav||navSeed(),count=nav.n.reduce((a,b)=>a+b,0);
@@ -296,7 +355,11 @@
   }
   function step(s,{now=s.live.lastCycleAt+STEP_MS,dormant=false,thinking=false,signalAvailable=true}={}){
     const l=s.live,t=s.tick+1,env=l.remaining>0?l.challenge:"stable",environment=dormant?"stable":env;
-    const sensed=senses(s,t,environment),decisionState=signalAvailable&&!thinking?s:{...s,live:{...l,semi:{...l.semi,h:null,p:null}}},choice=dormant?{action:4,forecasts:sensed.cues,activation:l.activation}:act(decisionState,sensed,environment,thinking,t);
+    const plan=autonomousPlan(s,!dormant&&!thinking);
+    const cognitive=hydrateCx(l.cx),b=cognitive.b.slice();
+    if(plan.goal){b[0]=plan.goal;b[1]=1;b[2]=integer(b[2]+1);}
+    const working={...s,live:{...l,cx:{...cognitive,b,s:plan.a}}};
+    const sensed=senses(s,t,environment),decisionState=signalAvailable&&!thinking?working:{...working,live:{...working.live,semi:{...l.semi,h:null,p:null}}},choice=dormant?{action:4,forecasts:sensed.cues,activation:l.activation}:act(decisionState,sensed,environment,thinking,t);
     const a=choice.action,rest=a===4,actual=rest?0:field(s,t,environment,a),p=physiology(s,a,actual,environment,!dormant&&thinking,t,!dormant);
     const comm=communication.step(s,t,{dormant,thinking:thinking||!signalAvailable});
     if(comm.cost){p.energy=round(clamp(p.energy-comm.cost));p.cost=round(p.cost+comm.cost);}
@@ -311,7 +374,7 @@
       pred[a][1]=round(clamp(pred[a][1]+.045*e,-.5,.5));
       memory[a]=round(clamp(memory[a]+.24*(actual-memory[a])));discoveries+=visits[a]===0?1:0;visits[a]++;
     }
-    const live={...l,eco:advanceEcology(s,a,p.harvest,dormant),cx:advanceCx(l.cx,p.cognitive,dormant,choice.embodied,after),nav:development?updateNav(s,development,gait,a,p.harvest):l.nav,body:development?.body??l.body,comm:comm.comm,languageEffects:choice.languageEligible?[Math.min(1e7,l.languageEffects[0]+1),Math.min(1e7,l.languageEffects[1]+(choice.languageChanged?1:0))]:l.languageEffects,semi:signs.step(l.semi,s.seed,t,{dormant,available:signalAvailable&&!thinking}),lastCycleAt:now,reserve:p.reserve,fatigue:p.fatigue,drive:round(after),forecastError:error,
+    const live={...l,eco:advanceEcology(s,a,p.harvest,dormant),cx:advanceCx(working.live.cx,p.cognitive,dormant,choice.embodied,after),nav:development?updateNav(s,development,gait,a,p.harvest):l.nav,body:development?.body??l.body,comm:comm.comm,languageEffects:choice.languageEligible?[Math.min(1e7,l.languageEffects[0]+1),Math.min(1e7,l.languageEffects[1]+(choice.languageChanged?1:0))]:l.languageEffects,semi:signs.step(l.semi,s.seed,t,{dormant,available:signalAvailable&&!thinking}),lastCycleAt:now,reserve:p.reserve,fatigue:p.fatigue,drive:round(after),forecastError:error,
       activation:choice.activation,pred,lastChoice:a,lastAmbient:p.ambient,lastHarvest:p.harvest,lastCost:p.cost,
       dormantCycles:l.dormantCycles+(dormant?1:0),activeCycles:l.activeCycles+(dormant?0:1),thinkingCycles:l.thinkingCycles+(!dormant&&thinking?1:0),
       restCycles:l.restCycles+(!dormant&&rest?1:0),forageCycles:l.forageCycles+(!dormant&&!rest?1:0),remaining:dormant?l.remaining:Math.max(0,l.remaining-1)};
@@ -319,6 +382,7 @@
     const next={...s,energy:p.energy,tick:t,updatedAt:Math.max(s.updatedAt+1,now),live,memory,visits,discoveries,direction:rest?s.direction:a,lastAction:rest?"rest":"explore",
       reward:round(actual),predictionError:error,stability:round(clamp(1-after)),curiosity:round(clamp(s.curiosity+(rest?.006:-.005))),
       growth:round(clamp(s.growth+(rest?0:actual*.0007)))};
+    live.cx.s=autonomousOutcome(plan,next,choice);
     if(!dormant){
       const nextSense=senses(next,t+1,live.remaining?live.challenge:"stable");
       live.weights=train(l.weights,sensed.features,a,clamp(3*(before-after)+.015*actual-(p.energy<=0?.8:0),-1,1),nextSense.features);
@@ -414,5 +478,5 @@
     }
     return rows;
   }
-  root.AriLifeRuntime=Object.freeze({conversationEvidence,recordConversation,cognitiveSummary,cognitiveDemand,setCapacity,organProbe,field,ecology,advanceEcology,selectGait,region,receiveSign,revealSign,respond,communicationTrial,suspendCommunication,isolate,VERSION,STEP_MS,RESERVE_MAX,create,hydrate,step,catchUp,touch,thinkingSignal,challenge,drive,senses,physiology,act});
+  root.AriLifeRuntime=Object.freeze({autonomousNeeds,autonomousPlan,autonomousStatus,beginAutonomousReview,finishAutonomousReview,conversationEvidence,recordConversation,cognitiveSummary,cognitiveDemand,setCapacity,organProbe,field,ecology,advanceEcology,selectGait,region,receiveSign,revealSign,respond,communicationTrial,suspendCommunication,isolate,VERSION,STEP_MS,RESERVE_MAX,create,hydrate,step,catchUp,touch,thinkingSignal,challenge,drive,senses,physiology,act});
 })(globalThis);

@@ -1,3 +1,4 @@
+import { handleAutonomousReview } from "../server/ari-autonomous-review.js";
 import { handleLifeLab } from "../server/ari-life-lab.js";
 import {
   sendOwnerAuthorizationError,
@@ -33,6 +34,8 @@ export default async function handler(req, res) {
 
   const authorization = await verifyOwnerRequest(req);
   if (!authorization?.authorized) return sendOwnerAuthorizationError(res, authorization);
+
+  if (req.query?.autonomous_review === "1") return handleAutonomousReview(req, res, authorization.user?.id);
 
   if (req.query?.life_lab === "1") return handleLifeLab(req, res);
 

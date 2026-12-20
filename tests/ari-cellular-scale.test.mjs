@@ -68,7 +68,7 @@ test("full 1,000-cell body and 500 learned signs fit the existing 36 KiB storage
  assert.equal(semi.count(s.live.semi),500);
  s.live.comm.e=" _".trim().repeat(600);s.live.comm.n.fill(1e7);s.live.comm.stats=s.live.comm.stats.map(()=>[1e7,1e7,1e7]);
  s.live.semi.m.fill(1e7);s.live.languageEffects=[1e7,1e7];
- s.live.cx={v:1,q:[100,100,100],n:1e7,m:1e7,c:1e7,e:1e9,h:"0123456".repeat(8),a:[1e7,100,100,100,100,100,100],p:"_".repeat(30),b:[3,1,1e7,1e7,1e7,1e7,100,100,100,-100]};
+ s.live.cx={v:1,q:[100,100,100],n:1e7,m:1e7,c:1e7,e:1e9,h:"0123456".repeat(8),a:[1e7,100,100,100,100,100,100],p:"_".repeat(30),b:[3,1,1e7,1e7,1e7,1e7,100,100,100,-100],s:[3,63,63,120,...Array(8).fill(1e7),3,100,100,1,1e9,120]};
  s.live.body.cellMind={v:1,c:"_____v".repeat(1000),t:[1e7,1e7,1e7,1e7,1e7,1,1,.002,1000,1000,1000,1]};
  s.live.body.collective={v:3,c:"_____".repeat(1000),t:[1e7,1e7,1e7,1e7,1e7,1,.0003,1000,1000,1e7,1e7,1,1,1e7,...Array(10).fill(1e7)]};
  const g=B.geometry(s.live.body).g,genes=O.genetics.read(g,s.live.body.genetics);for(const i of M.ids(g))genes.alleles[i]=15;genes.t.fill(1e7);s.live.body.genetics=O.genetics.pack(g,genes);

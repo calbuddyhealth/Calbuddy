@@ -15,7 +15,7 @@
     const hasDepth=raw=>typeof raw?.live?.body?.mech?.z==="string";
     const hasCognition=raw=>raw?.live?.cx?.v===1&&Array.isArray(raw.live.cx.q)&&raw.live.cx.q.length===3&&Array.isArray(raw.live.cx.a)&&raw.live.cx.a.length===7&&typeof raw.live.cx.p==="string"&&raw.live.cx.p.length===30;
     const hasCellLearning=raw=>{const b=raw?.live?.body,m=b?.cellMind;return m?.v===1&&typeof b?.grid==="string"&&typeof m.c==="string"&&m.c.length===b.grid.replace(/A/g,"").length*6&&/^(?:[A-Za-z0-9_-]{5}[A-Za-v])+$/.test(m.c)&&Array.isArray(m.t)&&m.t.length===12;};
-    const hasCollective=raw=>{const b=raw?.live?.body,m=b?.collective;return m?.v===3&&typeof b?.grid==="string"&&typeof m.c==="string"&&m.c.length===b.grid.replace(/A/g,"").length*5&&/^[A-Za-z0-9_-]+$/.test(m.c)&&Array.isArray(m.t)&&m.t.length===24&&m.t.every(Number.isFinite)&&/^[A-Za-z0-9_-]{4}$/.test(raw.live.eco||"")&&[441,1000].includes(b.grid.length)&&/^[A-Za-z0-9_-]+$/.test(b.grid)&&root.AriOrganogenesis.genetics.valid(root.AriMorphogenesis.decode(b),b.genetics)&&Array.isArray(raw.live.cx?.b)&&raw.live.cx.b.length===10&&raw.live.cx.b.every(Number.isInteger);};
+    const hasCollective=raw=>{const b=raw?.live?.body,m=b?.collective;return m?.v===3&&typeof b?.grid==="string"&&typeof m.c==="string"&&m.c.length===b.grid.replace(/A/g,"").length*5&&/^[A-Za-z0-9_-]+$/.test(m.c)&&Array.isArray(m.t)&&m.t.length===24&&m.t.every(Number.isFinite)&&/^[A-Za-z0-9_-]{4}$/.test(raw.live.eco||"")&&[441,1000].includes(b.grid.length)&&/^[A-Za-z0-9_-]+$/.test(b.grid)&&root.AriOrganogenesis.genetics.valid(root.AriMorphogenesis.decode(b),b.genetics)&&Array.isArray(raw.live.cx?.b)&&raw.live.cx.b.length===10&&raw.live.cx.b.every(Number.isInteger)&&Array.isArray(raw.live.cx?.s)&&raw.live.cx.s.length===18&&raw.live.cx.s.every(Number.isInteger);};
     const initial=rawLocal();let provisional=!valid(initial),legacySource=!scaled(initial),languageSource=!language(initial),navSource=!navigation(initial),depthSource=!hasDepth(initial),cogSource=!hasCognition(initial),cellSource=!hasCellLearning(initial),collectiveSource=!hasCollective(initial);
     try{provisional=provisional||localStorage.getItem(marker)==="1"||(!localStorage.getItem(key)&&(localStorage.getItem(prevKey+":unconfirmed")==="1"||localStorage.getItem(olderKey+":unconfirmed")==="1"||localStorage.getItem(secondKey+":unconfirmed")==="1"||localStorage.getItem(thirdKey+":unconfirmed")==="1"||localStorage.getItem(fourthKey+":unconfirmed")==="1"||localStorage.getItem(fifthKey+":unconfirmed")==="1"||localStorage.getItem(legacyKey+":unconfirmed")==="1"));legacySource=legacySource||localStorage.getItem(legacyMarker)==="1";languageSource=languageSource||localStorage.getItem(languageMarker)==="1";navSource=navSource||localStorage.getItem(navMarker)==="1";depthSource=depthSource||localStorage.getItem(depthMarker)==="1";cogSource=cogSource||localStorage.getItem(cogMarker)==="1";cellSource=cellSource||localStorage.getItem(cellMarker)==="1";collectiveSource=collectiveSource||localStorage.getItem(collectiveMarker)==="1";}catch{}
     let state=life.catchUp(life.hydrate(initial,id));
@@ -96,6 +96,16 @@
         if(stopped||provisional)return false;
         importSnapshot(rawLocal());const next=life.recordConversation(state,evidence,turnId,nextTime());if(next===state)return false;
         state=next;cogSource=false;save(false);return true;
+      },
+      beginAutonomousReview(){
+        if(stopped||provisional||document.hidden||mode==="thinking")return null;
+        importSnapshot(rawLocal());const next=life.beginAutonomousReview(state,nextTime());if(next===state)return null;
+        state=next;save(false);return {tick:state.tick,need:state.live.cx.s[0],streak:state.live.cx.s[1],failures:state.live.cx.s[2],telemetry:root.AriBodyPerception?.feedback(state)};
+      },
+      finishAutonomousReview(tick,goal){
+        if(stopped||provisional)return false;
+        importSnapshot(rawLocal());const next=life.finishAutonomousReview(state,tick,document.hidden||mode==="thinking"?0:goal,nextTime());if(next===state)return false;
+        state=next;save(false);void sync();return true;
       },
       touch(){if(stopped)return;importSnapshot(rawLocal());state=life.touch(state,nextTime());save();void sync();},
       setMode(value){if(stopped)return;const next=value==="thinking"?"thinking":"idle";

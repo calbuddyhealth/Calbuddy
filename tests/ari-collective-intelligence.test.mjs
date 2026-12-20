@@ -65,7 +65,7 @@ test("network trains in live runtime, survives roundtrip and never resets existi
  assert.equal(B.inspect(migrated.live.body).collective.cycles,0);for(const k of ["grid","mech","org","cellMind"])assert.deepEqual(migrated.live.body[k],b[k]);
  assert.deepEqual(L.step(s,{dormant:true}).live.body,b);
  const before=JSON.stringify(s),rows=L.organProbe(s),report=AriLabReport.liveReport(s,"test",[{rows}]);
- assert.equal(JSON.stringify(s),before);assert.equal(report.modelRevision,14);assert.equal(report.collectiveIntelligence.messages,m.messages);
+ assert.equal(JSON.stringify(s),before);assert.equal(report.modelRevision,15);assert.equal(report.collectiveIntelligence.messages,m.messages);
  assert.equal(rows.filter(x=>x.label.startsWith("Collective 12-cycle")).length,3);assert.equal(rows.filter(x=>x.label.startsWith("Neural efficiency")).length,5);
  assert.equal(P.observe(s,null,Date.now()).collective[2],m.messages);
  console.log("Live social counters at 80 active cycles:",JSON.stringify(m));
