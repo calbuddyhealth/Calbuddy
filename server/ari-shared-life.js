@@ -8,7 +8,7 @@ import '../js/ari-communication.js';
 import '../js/ari-semiogenesis.js';
 import '../js/ari-life-runtime.js';
 import { extractBearerToken, getOwnerConfiguration, verifyOwnerRequest } from './ari-owner-auth.js';
-const L=globalThis.AriLifeRuntime, K=10, ZERO=()=>Array(K).fill(0), finite=(v,min,max)=>Number.isInteger(v)&&v>=min&&v<=max;
+const L=globalThis.AriLifeRuntime, K=10, ZERO=()=>Array(13).fill(0), finite=(v,min,max)=>Number.isInteger(v)&&v>=min&&v<=max;
 const ownerActions=new Set(['advance','challenge','capacity','isolate','respond','trial','sign','signTrial','reviewBegin','reviewFinish']);
 const maxBatch={1:1,10:5,100:16};
 // Public view is constructed from a new blank view, never spread the private state or its live/cognition/sign history.
@@ -41,7 +41,11 @@ export function applyCommunity(s,delta,revision,now){
   const votes=n.slice(1,4), winner=votes.indexOf(Math.max(...votes));
   if(votes[winner]>0)next=L.respond(next,winner+2,now);
   const workload=Math.min(100,Math.round(16*Math.log2(1+n[4]+2*n[5])));
-  if(workload)next=L.recordConversation(next,{work:workload,gap:0,memory:0},'shared-community-'+revision,now);
+  // Authenticated optional cognitive proposals are community votes, not
+  // commands. Apply at most one unique winner with a current measured need.
+  const goals=[n[10]||0,n[11]||0,n[12]||0],best=Math.max(...goals),goal=best>0&&goals.filter(v=>v===best).length===1?goals.indexOf(best)+1:0;
+  const allowed=goal&&next.energy+next.live.reserve>=.40&&!next.live.cx.b[0]&&L.autonomousNeeds(next)[goal-1]>=.25;
+  if(workload)next=L.recordConversation(next,{work:workload,gap:0,memory:0,...(allowed?{intent:{goal,tick:next.tick}}:{})},'shared-community-'+revision,now);
   const signs=n.slice(6,10),sg=signs.indexOf(Math.max(...signs));
   if(signs[sg]>0)next=L.receiveSign(next,'g:'+(sg+1),0,now);
   return next;
@@ -113,11 +117,11 @@ async function evolve(store,command=null){
     const commit={p_token:token,p_revision:claim.revision,p_state:state,p_public:projected,p_consumed:totals};
     committed=await (background?store.rpc('ari_shared_background_commit',{...commit,p_slot:claim.slot}):store.rpc('ari_shared_commit',commit));
     if(!committed)throw Error('stale shared update');
-    return {state:owner?state:projected,revision:Number(claim.revision)+1,community:totals.map(Number).reduce((a,b)=>a+b,0),completedCycles:steps};
+    return {state:owner?state:projected,revision:Number(claim.revision)+1,community:totals.slice(0,10).map(Number).reduce((a,b)=>a+b,0),completedCycles:steps};
   }finally{if(!committed){try{await store.rpc('ari_shared_release',{p_token:token});}catch{}if(background)try{await store.rpc('ari_shared_background_fail',{p_slot:claim.slot});}catch{}}}
 }
 const noCache=res=>res.setHeader('Cache-Control','private, no-store, max-age=0');
-const payload=(row,owner)=>({state:owner?row.state:row.public_state,revision:Number(row.revision),community:row.consumed.map(Number).reduce((a,b)=>a+b,0),completedCycles:0});
+const payload=(row,owner)=>({state:owner?row.state:row.public_state,revision:Number(row.revision),community:row.consumed.slice(0,10).map(Number).reduce((a,b)=>a+b,0),completedCycles:0});
 function cronAuthorized(req){
   const secret=process.env.CRON_SECRET,token=extractBearerToken(req);
   if(!secret||!token)return false;const a=Buffer.from(secret),b=Buffer.from(token);return a.length===b.length&&timingSafeEqual(a,b);
@@ -147,9 +151,10 @@ export async function handleSharedLife(req,res){
       return res.status(200).json({success:true,...(result||payload(row,false))});
     }
     if(owner){if(body.action==='background'){if(typeof body.enabled!=='boolean')return res.status(400).json({success:false,code:'INVALID_COMMAND'});await store.rpc('ari_shared_background_toggle',{p_enabled:body.enabled});const row=await store.ensure(true);return res.status(200).json({success:true,...payload(row,true),background:await store.background()});}if(!validOwnerCommand(body))return res.status(400).json({success:false,code:'INVALID_COMMAND'});await store.ensure(true);const result=await evolve(store,{...body,background:false});if(!result)return res.status(409).json({success:false,code:'SHARED_BUSY'});return res.status(200).json({success:true,...result});}
-    if(body.op!=='interaction'||!finite(body.kind,1,K))return res.status(400).json({success:false,code:'INVALID_SIGNAL'});
+    const cognitive=body.op==='cognition';
+    if(cognitive?(![5,6].includes(body.kind)||!finite(body.goal,1,3)||!finite(body.tick,0,1e8)):(body.op!=='interaction'||!finite(body.kind,1,K)))return res.status(400).json({success:false,code:'INVALID_SIGNAL'});
     const id=await userId(req,store.cfg);if(!id)return res.status(401).json({success:false,code:'SIGN_IN_REQUIRED'});
-    const row=await store.ensure(false),accepted=await store.rpc('ari_shared_submit',{p_user:id,p_kind:body.kind});
+    const row=await store.ensure(false),accepted=await (cognitive?store.rpc('ari_shared_submit_cognition',{p_user:id,p_kind:body.kind,p_goal:body.goal,p_tick:body.tick}):store.rpc('ari_shared_submit',{p_user:id,p_kind:body.kind}));
     if(!accepted)return res.status(429).json({success:false,code:'SIGNAL_COOLDOWN'});
     // A vote is durable even if this invocation loses the lease or development work fails.
     let result=null;try{result=await evolve(store);}catch{}

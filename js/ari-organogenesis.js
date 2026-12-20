@@ -65,8 +65,8 @@
     }
     return out;
   }
-  function cmPlan(g,net,o,raw,noise,energy,enabled=true,social=null){
-    const next=cmRead(g,raw),seen=cmObserve(net,o),actions=[],predictions=[],errors=[],trend=[],support=[],trials=[],individual=[],counts=[0,0,0];let shared=0,observed=0,naiveError=0,reflexes=0;
+  function cmPlan(g,net,o,raw,noise,energy,enabled=true,social=null,neural=null){
+    const next=cmRead(g,raw),seen=cmObserve(net,o),actions=[],cnsChanged=[],predictions=[],errors=[],trend=[],support=[],trials=[],individual=[],counts=[0,0,0];let shared=0,observed=0,naiveError=0,reflexes=0;
     for(const i of net.ids){
       const m=next.memory[i],count=m[5]%16,previous=m[0]/63,oldTrend=cmValue(m[1],.5),actual=seen[i].stress;
       const error=count?Math.abs(actual-clamp(previous+oldTrend)):0;
@@ -104,15 +104,24 @@
         scores[2]+=.055*remote[1]*clamp(a.waste/.15)*cooperativity;
         choice=scores.indexOf(Math.max(...scores));
       }
+      // Adaptive coordination centers bias the existing paid cell actions.
+      // Individual exploration and emergency reflexes retain precedence.
+      let beforeNeural=choice;const command=neural?.directives[i];
+      if(command&&!explore){
+        scores[1]+=.12*command[0]*clamp((o.nut[i]-.25)/.50);
+        scores[2]+=.13*command[1]*clamp((o.waste[i]||0)/.20);
+        scores[0]+=.045*command[0]*clamp((.32-o.nut[i])/.32);
+        choice=scores.indexOf(Math.max(...scores));
+      }
       // Local emergency reflexes do not need a relayed signal or whole-body order.
       // They use the existing paid exchange/clear actions; no free nutrient/energy.
       if(social?.enabled&&social.efficient){
         const reflex=a.waste>.60?2:(o.nut[i]>.45&&ns.some(j=>o.nut[j]<.12)?1:-1);
-        if(reflex>=0){choice=reflex;reflexes++;}
+        if(reflex>=0){choice=beforeNeural=reflex;reflexes++;}
       }
-      actions[i]=choice;trials[i]=explore;counts[choice]++;
+      actions[i]=choice;cnsChanged[i]=Boolean(command&&choice!==beforeNeural);trials[i]=explore;counts[choice]++;
     }
-    return {next,seen,actions,individual,predictions,errors,trend,support,trials,shared,observed,naiveError,counts,noise,reflexes,enabled:enabled&&energy>=.20};
+    return {next,seen,actions,cnsChanged,individual,predictions,errors,trend,support,trials,shared,observed,naiveError,counts,noise,reflexes,enabled:enabled&&energy>=.20};
   }
   function cmLearn(g,net,plan,after,effort){
     if(!plan.enabled)return {state:plan.next,cost:0};
@@ -447,7 +456,7 @@
     return {support,muscle,mineralized,meanFiberCoherence:r(coherence),resourceAccess:access.map(r),spatialDependence:r(habitat(o,0,net.ids.length).dependence||0)};
   }
   // Local sensory/contractile excitation and load-dependent mineral deposition.
-  function prepare(g,p,net,o,energy,action,t,cues,isolation,gait=1,policy=null,alleles=null,developmental=true){
+  function prepare(g,p,net,o,energy,action,t,cues,isolation,gait=1,policy=null,alleles=null,developmental=true,neural=null){
     const pattern=GAITS[gait]||GAITS[1],stiff=o.stiff.slice(),exc=o.exc.slice(),active=[],load=[],axis=steer(o,action);
     const ids=net.ids,paths=integration(g,net,o,isolation),stress=developmental?developmentalStress(g,p,net,o,action):null,deposits=[];let mineralCost=0,work=0,contraction=0;
     for(const i of ids){
@@ -466,7 +475,8 @@
       const linked=ns.filter(j=>k(g[j])===4||k(g[j])===7),relay=isolation===4?0:linked.reduce((a,j)=>a+(o.exc[j]||0),0)/Math.max(1,linked.length);
       const wave=.5+.5*Math.sin(t*pattern.frequency-(p[i][0]*axis[0]+p[i][1]*axis[1]+(p[i][2]||0)*(axis[2]||0))*pattern.wavelength);
       const local=role===4&&isolation!==4&&action!==4?wave*(.35+.65*cues[action])*(.4+.6*net.exposure[i]):0;
-      exc[i]=role===4||role===7?clamp(.20*(o.exc[i]||0)+.52*relay+local)*(conserving?.90:1):0;
+      const motorSignal=action!==4&&isolation!==4&&paths.motor.has(i)?(neural?.directives[i]?.[2]||0)*.10:0;
+      exc[i]=role===4||role===7?clamp(.20*(o.exc[i]||0)+.52*relay+local+motorSignal)*(conserving?.90:1):0;
       if(role===7&&action!==4&&isolation!==7&&energy>.34){
         // Intrinsic twitch remains possible; coordinated movement requires sensory relay,
         // nutrient delivery and a load-bearing attachment path.
@@ -842,6 +852,98 @@
   // as a loss. Acquired competence is not a heritable new organ or target shape.
   function hepaticRetire(h,i){if(!h)return;h.t[11]=Math.min(1e7,h.t[11]+(h.units[i]||0));h.units[i]=0;h.level[i]=0;}
   const hepatic=Object.freeze({read:hepaticRead,pack:hepaticPack,inspect:hepaticInspect,process:hepaticProcess,retire:hepaticRetire,UNIT:HEP_UNIT,CAP:HEP_CAP});
+  // Reversible neural coordinator competence and learned local gain. Two
+  // characters per cell, no all-to-all connection matrix or designated brain.
+  const CNS_COST=.0012;
+  function cnsRead(g,raw){
+    const ids=M.ids(g),level=[],gain=[],ok=raw?.v===1&&typeof raw.c==="string"&&raw.c.length===ids.length*2&&/^[A-Za-z0-9_-]+$/.test(raw.c);
+    ids.forEach((i,j)=>{level[i]=ok?Math.min(15,A.indexOf(raw.c[j*2])):0;gain[i]=ok?A.indexOf(raw.c[j*2+1]):32;});
+    const a=ok&&Array.isArray(raw.t)&&raw.t.length===18?raw.t:[];
+    return {level,gain,t:[...Array.from({length:4},(_,i)=>cmInt(a[i],1000)),...Array.from({length:3},(_,i)=>r(finite(a[4+i],0,1))),r(finite(a[7],0,CNS_COST)),cmInt(a[8],1000),cmInt(a[9],1000),cmInt(a[10],3),cmInt(a[11]),r(finite(a[12],-1,1)),cmInt(a[13]),cmInt(a[14],1000),cmInt(a[15]),cmInt(a[16]),cmInt(a[17],1)]};
+  }
+  function cnsPack(g,s){return {v:1,c:M.ids(g).map(i=>A[cmInt(s.level[i],15)]+A[Number.isFinite(s.gain[i])?cmInt(s.gain[i],63):32]).join(""),t:s.t.slice()};}
+  function cnsInspect(g,raw){
+    const s=cnsRead(g,raw),t=s.t,ids=M.ids(g),competentCells=ids.filter(i=>k(g[i])===4&&s.level[i]>=4).length;
+    return {competentCells,learnedCells:ids.filter(i=>k(g[i])===4&&s.gain[i]!==32).length,candidateCenters:t[0],activeCenters:t[1],largestCenter:t[2],reachedCells:t[3],coverage:r(clamp(t[3]/Math.max(1,ids.length))),needs:t.slice(4,7),cost:t[7],changedCellActions:t[8],motorRecipients:t[9],cognitiveGoal:t[10],cognitiveGoalCycles:t[11],reward:t[12],activeCycles:t[13],coordinatedCells:t[14],lifetimeChangedActions:t[15],externalGoalCycles:t[16],externalGoalRouted:!!t[17]};
+  }
+  function cnsPlan(g,net,o,p,action,raw,isolation){
+    const state=cnsRead(g,raw),prior=state.t.slice(),ids=net.ids,n=Math.max(1,ids.length),directives=[],domains=[],local=[],affinity=[],owner=[],seen=new Set();
+    const activity=p.metabolicActivity??1,budget=Math.max(0,Math.min(CNS_COST,(p.energy-.20)*.009*(.45+.55*activity))),cog=p.cognitive||{},workload=clamp((cog.work||0)+.5*(cog.gap||0)+.4*(cog.integration||0));
+    const goal=Number.isInteger(p.neuralGoal)&&p.neuralGoal>=1&&p.neuralGoal<=3?p.neuralGoal:0,eligible=i=>k(g[i])===4&&isolation!==4;
+    for(const i of ids){local[i]=[clamp((.70-o.nut[i])/.70),clamp((o.waste[i]-.055)/.40),action===4?0:clamp((net.pressure[i]||0)*.55+(k(g[i])===7?.28:0))];}
+    for(const i of ids){
+      if(k(g[i])!==4){state.level[i]=0;state.gain[i]=32;continue;}
+      if(!eligible(i))continue;
+      const ns=net.adj[i],d=Math.max(...local[i],...ns.map(j=>Math.max(...local[j])*.75),workload*.42);
+      state.level[i]=n>=4&&budget>.00005&&o.nut[i]>.25&&d>.10&&ns.some(j=>eligible(j))?Math.min(15,state.level[i]+1):Math.max(0,state.level[i]-1);
+    }
+    let candidates=0,largest=0;
+    for(const i of ids){
+      if(!eligible(i)||state.level[i]<4||seen.has(i))continue;
+      const cells=[i];seen.add(i);
+      for(let z=0;z<cells.length;z++)for(const j of net.adj[cells[z]])if(eligible(j)&&state.level[j]>=4&&!seen.has(j)){seen.add(j);cells.push(j);}
+      const contacts=[...new Set(cells.flatMap(j=>net.adj[j]))];
+      const roles=new Set(contacts.filter(j=>k(g[j])!==4).map(j=>k(g[j])));
+      // Multiple sensory cells must contact at least two distinct tissue
+      // functions; location is never chosen by code.
+      if(cells.length<2||roles.size<2)continue;
+      candidates++;largest=Math.max(largest,cells.length);
+      if(budget<=.00005)continue;
+      const reach=new Set(cells),relays=new Set(cells);let frontier=cells;
+      // Afferent and efferent signals use real contact edges. Only sensory
+      // relays can extend a route; other cells are endpoints.
+      for(let hop=0;hop<3&&frontier.length;hop++){
+        const next=[];for(const j of frontier)for(const h of net.adj[j]){
+          reach.add(h);if(eligible(h)&&!relays.has(h)){relays.add(h);next.push(h);}
+        }frontier=next;
+      }
+      const targets=[...reach],needs=[0,0,0];let meanStress=0;
+      for(const j of targets){for(let channel=0;channel<3;channel++)needs[channel]=Math.max(needs[channel],local[j][channel]);meanStress+=.62*local[j][0]+.38*local[j][1];}
+      const trust=cells.reduce((v,j)=>v+(state.gain[j]||0)/63,0)/cells.length;
+      const strength=(.45+.55*trust)*(.35+.65*activity);
+      if(Math.max(...needs)<.09&&workload<.18)continue;
+      const domain={cells,targets,needs,before:meanStress/targets.length,goal:0,motor:0};
+      const d=domains.length;domains.push(domain);
+      for(const j of targets){
+        const own=local[j],v=[needs[0]*strength,needs[1]*strength,needs[2]*strength];
+        // A model suggestion can amplify a matching measured request, not
+        // fabricate a need, bypass local physiology or directly command motion.
+        if(goal&&needs[goal-1]>.10){v[goal-1]=clamp(v[goal-1]*1.24);domain.goal=goal;}
+        if(action===4)v[2]=0;
+        if(Math.max(...v)<.06)continue;
+        const score=Math.max(...v);
+        if(!directives[j]||score>Math.max(...directives[j])){directives[j]=v;owner[j]=d;}
+      }
+    }
+    const reached=ids.filter(i=>directives[i]),unscaled=reached.length?.00005+.0009*reached.length/n:0,scale=unscaled?Math.min(1,budget/unscaled):0;
+    let motor=0,goalRouted=0;const readout=[0,0,0],used=new Set();
+    for(const i of reached){
+      directives[i]=directives[i].map(v=>v*scale);
+      const domain=domains[owner[i]];if(scale>0){used.add(owner[i]);if(domain.goal&&directives[i][domain.goal-1]>.05)goalRouted=domain.goal;}
+      if(k(g[i])===7&&directives[i][2]>.05){domain.motor++;motor++;}
+      for(let j=0;j<3;j++)readout[j]=Math.max(readout[j],domain.needs[j]);
+    }
+    const cost=r(Math.min(budget,unscaled));
+    state.t=[candidates,used.size,largest,reached.length,...readout.map(r),cost,0,motor,goalRouted,Math.min(1e7,prior[11]+(goalRouted?1:0)),0,Math.min(1e7,prior[13]+(used.size?1:0)),0,prior[15],Math.min(1e7,prior[16]+(goalRouted&&p.neuralExternal?1:0)),goalRouted&&p.neuralExternal?1:0];
+    return {state,directives,domains,owner,used,cost,affinity,local};
+  }
+  function cnsLearn(g,net,cns,plan,after,locomotion){
+    if(!cns)return null;
+    const t=cns.state.t,n=Math.max(1,net.ids.length);let reward=0,changed=0,coordinated=0;
+    for(const i of net.ids)if(cns.directives[i]){if(plan.cnsChanged?.[i])changed++;if(plan.actions[i]===1||plan.actions[i]===2)coordinated++;}
+    for(const id of cns.used){
+      const d=cns.domains[id],stress=d.targets.reduce((v,j)=>v+.62*clamp((.70-after.nut[j])/.70)+.38*clamp((after.waste[j]-.055)/.40),0)/d.targets.length;
+      const result=clamp(4*(d.before-stress)+(d.motor?.06*clamp(locomotion?.progress||0,-1,1):0)-12*cns.cost,-1,1);
+      for(const i of d.cells){
+        const old=cns.state.gain[i]/63,updated=clamp(.88*old+.12*(.5+.5*result));
+        cns.state.gain[i]=Math.round(updated*63);cns.affinity[i]=Math.max(0,result);
+      }
+      reward+=result;
+    }
+    t[8]=changed;t[12]=r(reward/Math.max(1,cns.used.size));t[14]=coordinated;t[15]=Math.min(1e7,t[15]+changed);
+    return cns;
+  }
+  const cns=Object.freeze({read:cnsRead,pack:cnsPack,inspect:cnsInspect,plan:cnsPlan,learn:cnsLearn});
   // Renal-like filter competence is acquired from repeated local waste demand,
   // not a prescribed organ shape. One compact character per occupied cell.
   const RENAL_COST=.0015;
@@ -1044,5 +1146,5 @@
     const transport=ids.filter(i=>k(g[i])===3),conduits=transport.reduce((a,i)=>a+net.adj[i].filter(j=>j>i&&k(g[j])===3).length,0);
     return {...integration(g,net,o,isolation).metrics,...(p?{architecture:tissueArchitecture(g,net,o,p)}:{}),supportStrain,skeletalLinks,contractileLinks,motorLinks,attachments,conduits,stiffness:r(stiffness),nutrients:r(ids.reduce((a,i)=>a+(o.nut[i]||0),0)/n),waste:r(ids.reduce((a,i)=>a+(o.waste[i]||0),0)/n),excitation:r(ids.reduce((a,i)=>a+(o.exc[i]||0),0)/n),x:o.h[0],y:o.h[1],z:height(o),distance:o.h[2],lastDistance:o.h[3],work:o.h[4],flux:o.h[5],clearance:o.h[6],intake:o.h[7],contraction:o.h[8],load:o.h[9]};
   }
-  root.AriOrganogenesis=Object.freeze({cellMind,collective,genetics,circulation,endocrine,hepatic,renal,apoptosis,developmentalStress,developmentalAffinity,principalFiber,tissueArchitecture,effective,legacy,read,pack,integration,prepare,flow,inspect,habitat,move,steer,locomote,patches,patchPositions,obstacles,GAITS});
+  root.AriOrganogenesis=Object.freeze({cellMind,collective,genetics,circulation,endocrine,hepatic,renal,apoptosis,cns,developmentalStress,developmentalAffinity,principalFiber,tissueArchitecture,effective,legacy,read,pack,integration,prepare,flow,inspect,habitat,move,steer,locomote,patches,patchPositions,obstacles,GAITS});
 })(globalThis);

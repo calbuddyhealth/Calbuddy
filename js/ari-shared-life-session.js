@@ -43,9 +43,9 @@
       const work=async()=>{while(inFlight&&!stopped)await new Promise(r=>root.setTimeout(r,100));if(stopped)return false;inFlight=true;try{const data=await request('POST',{op:'owner',action,...fields});return accept(data);}catch(e){status=e.code==='SHARED_BUSY'?'Shared Ari busy · retry control':'Owner command unavailable';return false;}finally{inFlight=false;notify();}};
       const result=sequence.then(work,work);sequence=result.catch(()=>false);return result;
     }
-    function interact(kind){
+    function interact(kind,intent=null){
       if(stopped||!state||document.hidden)return false;if(Date.now()-lastSignal<15000){status="Signal cooldown · try again in a few seconds";notify();return false;}
-      lastSignal=Date.now();void request('POST',{op:'interaction',kind}).then(data=>{if(stopped)return;accept(data);status='Signal accepted · shared Ari';notify();}).catch(e=>{if(stopped)return;status=e.code==='SIGNAL_COOLDOWN'?'Signal cooldown · try again in a few seconds':'Signal not delivered';notify();});return true;
+      lastSignal=Date.now();const packet=intent&&Number.isInteger(intent.goal)&&intent.goal>=1&&intent.goal<=3&&Number.isInteger(intent.tick)&&intent.tick<=state.tick&&state.tick-intent.tick<=8?{op:'cognition',kind,goal:intent.goal,tick:intent.tick}:{op:'interaction',kind};void request('POST',packet).then(data=>{if(stopped)return;accept(data);status='Signal accepted · shared Ari';notify();}).catch(e=>{if(stopped)return;status=e.code==='SIGNAL_COOLDOWN'?'Signal cooldown · try again in a few seconds':'Signal not delivered';notify();});return true;
     }
     function visibility(){if(document.hidden){if(owner&&rate>1)stopClock('tab hidden');}else void poll();}
     function pagehide(){if(owner&&rate>1)stopClock('page left');}
@@ -53,7 +53,7 @@
     return Object.freeze({id,getState:()=>state,getStatus:()=>status,getPerceptionState:()=>!stopped?state:null,clockStats,clockReport:()=>({normalStepMs:L.STEP_MS,stats:clockStats(),currentRun:run&&state?{...run,end:metrics(state)}:null,recentRuns:history.slice(),scope:'shared-server-organism',communitySignalsApplied:community,background:owner?background:null}),
       backgroundStatus:()=>owner?background:null,setBackgroundEnabled(enabled){return typeof enabled==='boolean'?ownerAction('background',{enabled}):Promise.resolve(false);},
       setClockSpeed(value){if(!owner||!state||stopped||document.hidden||![1,10,100].includes(value)||value>1&&(state.live.comm.trial||state.live.cx.s[16]||state.live.cx.b[0]))return false;if(value===rate)return true;stopClock('speed changed');if(value>1){rate=value;run={target:value,startedAt:Date.now(),cycles:0,budgetLimitedPulses:0,start:metrics(state)};reschedule();void poll();const activeRun=run;if(root.navigator?.wakeLock)void root.navigator.wakeLock.request("screen").then(lock=>{if(stopped||run!==activeRun){void lock.release().catch(()=>{});return;}wake=lock;}).catch(()=>{});}notify();return true;},
-      recordConversation(evidence,turnId){if(!evidence||typeof turnId!=='string'||turnId===lastTurn)return false;lastTurn=turnId;return interact(evidence.work>=50?6:5);},
+      recordConversation(evidence,turnId){if(!evidence||typeof turnId!=='string'||turnId===lastTurn)return false;lastTurn=turnId;return interact(evidence.work>=50?6:5,evidence.intent);},
       async beginAutonomousReview(){if(!owner||rate>1||!state||!await ownerAction('reviewBegin'))return null;const a=state.live.cx.s;if(a[16]!==state.tick+1)return null;return {tick:state.tick,need:a[0],streak:a[1],failures:a[2],telemetry:root.AriBodyPerception?.feedback(state)};},
       finishAutonomousReview(tick,goal){return ownerAction('reviewFinish',{tick,goal});},
       touch(){return owner?ownerAction('respond',{kind:1}):interact(1);},

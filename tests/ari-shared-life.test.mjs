@@ -16,12 +16,13 @@ test('crowd signals affect actual bounded physiology, cognitive workload, and si
 test('server authenticates two visitors, projects one founder, accepts community input and denies nonowner controls',async()=>{
  const env={SUPABASE_URL:'https://example.invalid',SUPABASE_SERVICE_ROLE_KEY:'test-secret',ARI_OWNER_USER_ID:owner,ARI_OWNER_EMAIL:'',SUPABASE_ANON_KEY:'test-anon'};
  const saved=Object.fromEntries(Object.keys(env).map(k=>[k,process.env[k]]));Object.assign(process.env,env);const prior=globalThis.fetch;
- let row=null,totals=Array(10).fill(0),lease=null,accepted=new Set(),seed=fixture();
+ let row=null,totals=Array(13).fill(0),lease=null,accepted=new Set(),seed=fixture();
  const reply=(x,status=200)=>new Response(x===null?null:JSON.stringify(x),{status});
  globalThis.fetch=async(url,o={})=>{const p=new URL(url),path=p.pathname,body=o.body?JSON.parse(o.body):null;
   if(path==='/auth/v1/user'){const id=o.headers.Authorization?.split(' ')[1];return [owner,u1,u2].includes(id)?reply({id}):reply({},401);}
   if(path.endsWith('/ari_life_organisms'))return reply([{state:seed}]);
-  if(path.endsWith('/ari_shared_life_state')){if(body){row??={...body,revision:0,consumed:Array(10).fill(0)};return reply(null,201);}return reply(row?[row]:[]);}
+  if(path.endsWith('/ari_shared_life_state')){if(body){row??={...body,revision:0,consumed:Array(13).fill(0)};return reply(null,201);}return reply(row?[row]:[]);}
+  if(path.endsWith('/ari_shared_submit_cognition')){assert.deepEqual(Object.keys(body).sort(),['p_goal','p_kind','p_tick','p_user']);if(accepted.has(body.p_user))return reply(false);accepted.add(body.p_user);totals[body.p_kind-1]++;if(row.state.tick>=body.p_tick&&row.state.tick-body.p_tick<=8)totals[9+body.p_goal]++;return reply(true);}
   if(path.endsWith('/ari_shared_submit')){if(accepted.has(body.p_user))return reply(false);accepted.add(body.p_user);totals[body.p_kind-1]++;return reply(true);}
   if(path.endsWith('/ari_shared_claim')){if(lease||!row||(!body.p_owner&&totals.every((n,i)=>n===row.consumed[i])))return reply([]);lease=body.p_token;return reply([{state:row.state,revision:row.revision,consumed:row.consumed,totals}]);}
   if(path.endsWith('/ari_shared_commit')){if(lease!==body.p_token)return reply(false);row={state:body.p_state,public_state:body.p_public,revision:row.revision+1,consumed:body.p_consumed};lease=null;return reply(true);}
@@ -33,10 +34,11 @@ test('server authenticates two visitors, projects one founder, accepts community
   const refused=await invoke('POST',{op:'owner',action:'capacity',limit:1000},u1);assert.equal(refused.code,403);assert.equal(row.revision,0);
   const denied=await invoke('GET',null,u2,{owner:'1'});assert.equal(denied.code,403);
   const anon=await invoke('POST',{op:'interaction',kind:5});assert.equal(anon.code,401);
-  const a=await invoke('POST',{op:'interaction',kind:5},u1);assert.equal(a.code,202);assert.equal(a.data.community,1);assert.ok(a.data.state.tick>seed.tick);
+  assert.equal((await invoke('POST',{op:'cognition',kind:5,goal:4,tick:seed.tick},u1)).code,400);assert.equal((await invoke('POST',{op:'cognition',kind:5,goal:2,tick:seed.tick})).code,401);
+  const a=await invoke('POST',{op:'cognition',kind:5,goal:2,tick:seed.tick,raw:'not forwarded'},u1);assert.equal(a.code,202);assert.equal(a.data.community,1);assert.ok(a.data.state.tick>seed.tick);
   const b=await invoke('POST',{op:'interaction',kind:2},u2);assert.equal(b.code,202);assert.equal(b.data.community,2);assert.ok(b.data.state.tick>a.data.state.tick);
   const view=await invoke('GET');assert.deepEqual(view.data.state.live.body,b.data.state.live.body);assert.equal(view.data.state.live.cx.h,'');
-  const repeat=await invoke('POST',{op:'interaction',kind:5},u1);assert.equal(repeat.code,429);assert.equal(row.consumed.reduce((x,y)=>x+y,0),2);
+  const repeat=await invoke('POST',{op:'interaction',kind:5},u1);assert.equal(repeat.code,429);assert.equal(row.consumed.slice(0,10).reduce((x,y)=>x+y,0),2);
   const control=await invoke('POST',{op:'owner',action:'capacity',limit:1000},owner);assert.equal(control.code,200);assert.equal(AriMorphogenesis.inspect(control.data.state.live.body).limit,1000);assert.match(control.headers['Cache-Control'],/no-store/);
   const next=await invoke('GET');assert.equal(AriMorphogenesis.inspect(next.data.state.live.body).limit,1000);
  }finally{globalThis.fetch=prior;for(const [k,v] of Object.entries(saved))v===undefined?delete process.env[k]:process.env[k]=v;}
@@ -46,7 +48,7 @@ test('two frontend viewers load the same projection, send only bounded event typ
  const ctx=vm.createContext({console,Date,document:{hidden:false,addEventListener(){},removeEventListener(){}},setInterval:fn=>{timer.set(++idx,fn);return idx;},clearInterval:i=>timer.delete(i),setTimeout,addEventListener(){},removeEventListener(){},calbuddySupabase:{auth:{getSession:async()=>({data:{session:{access_token:'viewer-session'}}})}},AriLifeRuntime:L,AriMorphogenesis:globalThis.AriMorphogenesis,fetch:async(url,opt)=>{calls.push({url,body:opt.body});return {ok:true,json:async()=>({success:true,state:p,revision:1,community:0})};}});
  vm.runInContext(read('js/ari-shared-life-session.js'),ctx);const a=ctx.AriSharedLifeSession.open('a'),b=ctx.AriSharedLifeSession.open('b');await new Promise(setImmediate);
  assert.deepEqual(a.getState(),b.getState());assert.equal(a.setClockSpeed(100),false);assert.equal(await a.setCapacity(1000),false);assert.equal(a.recordConversation({work:80,secret:'private raw chat'},'private-turn-id'),true);await new Promise(setImmediate);
- assert.deepEqual(JSON.parse(calls.at(-1).body),{op:'interaction',kind:6});assert.doesNotMatch(JSON.stringify(calls),/private-turn-id|private raw chat/);assert.equal(b.getState().tick,p.tick);a.close();b.close();assert.equal(timer.size,0);
+ assert.deepEqual(JSON.parse(calls.at(-1).body),{op:'interaction',kind:6});assert.doesNotMatch(JSON.stringify(calls),/private-turn-id|private raw chat/);assert.equal(b.getState().tick,p.tick);assert.equal(b.recordConversation({work:30,intent:{goal:2,tick:p.tick},secret:'never sent'},'private-second-turn'),true);await new Promise(setImmediate);assert.deepEqual(JSON.parse(calls.at(-1).body),{op:'cognition',kind:5,goal:2,tick:p.tick});assert.doesNotMatch(JSON.stringify(calls),/never sent|private-second-turn/);a.close();b.close();assert.equal(timer.size,0);
 });
 
 test('idle scheduler is secret-protected, advances exactly once, hides state, and is pausable only by the owner',async()=>{

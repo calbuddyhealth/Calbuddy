@@ -108,17 +108,17 @@
     }
     return {...c,q,a,b,c:Math.min(1e7,c.c+(affected?1:0)),e:Math.min(1e9,c.e+(affected?Math.round(demand.cost*10000):0))};
   }
-  function autonomousNeeds(s){
-    const l=s.live,f=body.capabilities(l.body);
-    return [Math.max(clamp((.76-s.energy)/.56),clamp((.22-l.reserve)/.22)*.65,clamp((.60-f.nutrients)/.60)),
-      Math.max(clamp((l.fatigue-.25)/.75),clamp((f.waste-.10)/.65)),
+  function autonomousNeeds(s,neural=true){
+    const l=s.live,f=body.capabilities(l.body),c=f.cns,local=neural&&c?.activeCenters?Math.min(1,.4+2*c.coverage):0;
+    return [Math.max(.72*local*(c?.needs[0]||0),clamp((.76-s.energy)/.56),clamp((.22-l.reserve)/.22)*.65,clamp((.60-f.nutrients)/.60)),
+      Math.max(.78*local*(c?.needs[1]||0),clamp((l.fatigue-.25)/.75),clamp((f.waste-.10)/.65)),
       s.energy>.72&&l.reserve>.18&&l.fatigue<.45?clamp((l.forecastError-.12)/.45):0];
   }
-  function autonomousPlan(s,active){
+  function autonomousPlan(s,active,neural=true){
     const c=hydrateCx(s.live.cx),a=c.s.slice();
     if(!active){a[0]=a[1]=a[2]=a[15]=0;return {a,goal:0,needs:[0,0,0]};}
     a[3]=Math.max(0,a[3]-1);a[17]=Math.max(0,a[17]-1);
-    const needs=autonomousNeeds(s),severity=Math.max(...needs),goal=severity>=.32?needs.indexOf(severity)+1:0;
+    const needs=autonomousNeeds(s,neural),severity=Math.max(...needs),goal=severity>=.32?needs.indexOf(severity)+1:0;
     if(goal!==a[0]){a[0]=goal;a[1]=0;a[2]=0;a[15]=0;}
     a[1]=goal?Math.min(63,a[1]+1):0;
     const safe=s.energy+s.live.reserve>=.40&&!c.b[0],ready=!!(safe&&goal&&a[1]>=8&&a[2]>=2&&!a[17]&&!a[16]);
@@ -128,10 +128,10 @@
     if(due){a[3]=4;a[4]=integer(a[4]+1);}
     return {a,goal:due?goal:0,needs};
   }
-  function autonomousOutcome(plan,next,choice){
+  function autonomousOutcome(plan,next,choice,neural=true){
     const a=plan.a;
     if(plan.goal){
-      const g=plan.goal,before=plan.needs[g-1],after=autonomousNeeds(next)[g-1];
+      const g=plan.goal,before=plan.needs[g-1],after=autonomousNeeds(next,neural)[g-1];
       a[12]=g;a[13]=Math.round(100*before);a[14]=Math.round(100*after);
       if(choice.embodied?.eligible)a[5]=integer(a[5]+1);
       if(choice.embodied?.changed)a[6]=integer(a[6]+1);
@@ -360,7 +360,7 @@
   function drive(energy,reserve,fatigue){
     return Math.min(1,Math.max(0,.74-energy)**2+0.34*Math.max(0,.20-reserve)**2+.24*fatigue**2);
   }
-  function act(s,sens,env,thinking,t,metabolicMode=null){
+  function act(s,sens,env,thinking,t,metabolicMode=null,centers=true){
     const l=s.live,neural=forward(l.weights,sens.features),before=drive(s.energy,l.reserve,l.fatigue);
     const forecasts=sens.cues.map((cue,i)=>clamp(l.pred[i][0]*cue+l.pred[i][1]));
     const candidates=Array.from({length:5},(_,a)=>{
@@ -389,7 +389,8 @@
     const prior=candidates[0],b=hydrateCx(l.cx).b,goal=b[0],f=body.capabilities(l.body);
     // Cognition can propose one benign objective, never an actuator command.
     // Local affordability, safety and physiology have final authority.
-    const matches=goal===1?(s.energy<.82||l.reserve<.22||f.nutrients<.65):goal===2?(l.fatigue>.25||f.waste>.12):goal===3?(s.energy>.72&&l.reserve>.18&&l.fatigue<.45):false;
+    const localNeed=autonomousNeeds(s,centers);
+    const matches=goal===1?(s.energy<.82||l.reserve<.22||f.nutrients<.65||localNeed[0]>=.25):goal===2?(l.fatigue>.25||f.waste>.12||localNeed[1]>=.25):goal===3?(s.energy>.72&&l.reserve>.18&&l.fatigue<.45):false;
     let decision=null,chosen=prior;
     if(goal&&b[1]){
       decision={eligible:false,changed:false,baselineDrive:drive(prior.predicted.energy,prior.predicted.reserve,prior.predicted.fatigue)};
@@ -430,17 +431,18 @@
     }
     return {traits,adaptation:{...a,sum:round(a.sum)}};
   }
-  function step(s,{now=s.live.lastCycleAt+STEP_MS,dormant=false,thinking=false,signalAvailable=true,developmental=true,metabolic=true,circulation=true,endocrine=true,hepatic=true,renal=true,programmed=true}={}){
+  function step(s,{now=s.live.lastCycleAt+STEP_MS,dormant=false,thinking=false,signalAvailable=true,developmental=true,metabolic=true,circulation=true,endocrine=true,hepatic=true,renal=true,programmed=true,neural=true}={}){
     const l=s.live,t=s.tick+1,env=l.remaining>0?l.challenge:"stable",environment=dormant?"stable":env;
-    const plan=autonomousPlan(s,!dormant&&!thinking);
+    const plan=autonomousPlan(s,!dormant&&!thinking,neural);
     const cognitive=hydrateCx(l.cx),b=cognitive.b.slice();
     if(plan.goal){b[0]=plan.goal;b[1]=1;b[2]=integer(b[2]+1);}
     const working={...s,live:{...l,cx:{...cognitive,b,s:plan.a}}};
-    const sensed=senses(s,t,environment),metPlan=metabolic&&!dormant&&body.capabilities(l.body).n>=MET_MIN_CELLS?metabolicPlan(s,sensed,environment,thinking,t):null,decisionState=signalAvailable&&!thinking?working:{...working,live:{...working.live,semi:{...l.semi,h:null,p:null}}},choice=dormant?{action:4,forecasts:sensed.cues,activation:l.activation}:act(decisionState,sensed,environment,thinking,t,metPlan?.mode??null);
+    const sensed=senses(s,t,environment),metPlan=metabolic&&!dormant&&body.capabilities(l.body).n>=MET_MIN_CELLS?metabolicPlan(s,sensed,environment,thinking,t):null,decisionState=signalAvailable&&!thinking?working:{...working,live:{...working.live,semi:{...l.semi,h:null,p:null}}},choice=dormant?{action:4,forecasts:sensed.cues,activation:l.activation}:act(decisionState,sensed,environment,thinking,t,metPlan?.mode??null,neural);
     const a=choice.action,rest=a===4,actual=rest?0:field(s,t,environment,a);let p=physiology(s,a,actual,environment,!dormant&&thinking,t,!dormant,metPlan?.mode??null);
     const comm=communication.step(s,t,{dormant,thinking:thinking||!signalAvailable});
     if(comm.cost){if(metPlan)p=settleEnergy(s,p,p.cost+comm.cost);else{p.energy=round(clamp(p.energy-comm.cost));p.cost=round(p.cost+comm.cost);}}
-    const gait=selectGait(s,t),development=dormant?null:body.develop(s,p,sensed.cues,environment,thinking,t,a,gait,true,true,true,true,developmental,circulation,endocrine,hepatic,renal,programmed);
+    const acceptedGoal=choice.embodied?.eligible&&((b[0]===2&&rest)||([1,3].includes(b[0])&&!rest))?b[0]:0;
+    const gait=selectGait(s,t),development=dormant?null:body.develop(s,{...p,neuralGoal:acceptedGoal,neuralExternal:!!acceptedGoal&&!plan.goal},sensed.cues,environment,thinking,t,a,gait,true,true,true,true,developmental,circulation,endocrine,hepatic,renal,programmed,neural);
     if(development){const netCost=development.cost-(development.savings||0);if(metPlan)p=settleEnergy(s,p,p.cost+netCost);else{p.energy=round(clamp(p.energy-netCost));p.cost=round(p.cost+netCost);}}
     const before=drive(s.energy,l.reserve,l.fatigue),after=drive(p.energy,p.reserve,p.fatigue);
     const memory=s.memory.slice(),visits=s.visits.slice(),pred=l.pred.map(x=>x.slice());
@@ -459,7 +461,7 @@
     const next={...s,energy:p.energy,tick:t,updatedAt:Math.max(s.updatedAt+1,now),live,memory,visits,discoveries,direction:rest?s.direction:a,lastAction:rest?"rest":"explore",
       reward:round(actual),predictionError:error,stability:round(clamp(1-after)),curiosity:round(clamp(s.curiosity+(rest?.006:-.005))),
       growth:round(clamp(s.growth+(rest?0:actual*.0007)))};
-    live.cx.s=autonomousOutcome(plan,next,choice);
+    live.cx.s=autonomousOutcome(plan,next,choice,neural);
     if(!dormant){
       const nextSense=senses(next,t+1,live.remaining?live.challenge:"stable");
       live.weights=train(l.weights,sensed.features,a,clamp(3*(before-after)+.015*actual-(p.energy<=0?.8:0),-1,1),nextSense.features);
@@ -536,6 +538,8 @@
     for(const [label,key] of [["Renal · mean mobile nutrients","nutrients"],["Renal · waste clearance","clearance"],["Renal · mean waste","waste"]])rows.push({label,available:baseline.renal.activeGroups>0,enabled:baseline[key],suppressed:noKidney[key]});
     const noProgrammed=body.inspect(body.develop(clean,{...p},cues,env,false,t,action,1,true,true,true,true,true,true,true,true,true,false).body);
     rows.push({label:"Programmed death · surviving cells",available:baseline.apoptosis.candidates>0,enabled:baseline.n,suppressed:noProgrammed.n});
+    const noCenters=body.inspect(body.develop(clean,{...p},cues,env,false,t,action,1,true,true,true,true,true,true,true,true,true,true,false).body);
+    for(const [label,key] of [["Neural centers · carrier flux","flux"],["Neural centers · waste clearance","clearance"],["Neural centers · local stock","nutrients"],["Neural centers · displacement","lastDistance"]])rows.push({label,available:baseline.cns.activeCenters>0,enabled:baseline[key],suppressed:noCenters[key]});
     const roundOnly=body.inspect(body.develop(clean,{...p},cues,env,false,t,action,1,false).body,false);
     for(const [label,key] of [["Membrane · pressure","pressure"],["Membrane · resource delivery","delivery"],["Membrane · waste","waste"]])rows.push({label,available:true,enabled:baseline[key],suppressed:roundOnly[key]});
     const withoutLearning=body.inspect(body.develop(clean,{...p},cues,env,false,t,action,1,true,false).body);
