@@ -58,15 +58,16 @@
     let material=Math.min(12,b.material+matter),births=b.births,losses=b.losses,specialized=b.specialized;
     let n=stats.n,spent=0,grew=0;
     const view=geometry(b,adaptive),raw={p:view.p.map(a=>a.slice()),e:view.e},organ=view.organ,initialNet=view.net,isolation=b.remaining?b.isolation:0;
+    const activity=p.metabolicActivity??1,workEnergy=p.energy*(.45+.55*activity);
     const genes=G.read(g,b.genetics);
     if(genetic)genes.t[3]++;
-    const social=CS.signal(g,initialNet,organ,b.collective,learning&&cooperation&&p.energy>=.20,p.energy,{tick:t,rest:action===4,cellMind:b.cellMind});
-    const plan=CM.plan(g,initialNet,organ,b.cellMind,noise,p.energy,learning,social);
-    const prepared=O.prepare(g,raw.p,initialNet,organ,p.energy,action,t,cues,isolation,gait,plan.actions,genetic?genes.alleles:null,developmental);
+    const social=CS.signal(g,initialNet,organ,b.collective,learning&&cooperation&&workEnergy>=.20,workEnergy,{tick:t,rest:action===4,cellMind:b.cellMind});
+    const plan=CM.plan(g,initialNet,organ,b.cellMind,noise,workEnergy,learning,social);
+    const prepared=O.prepare(g,raw.p,initialNet,organ,workEnergy,action,t,cues,isolation,gait,plan.actions,genetic?genes.alleles:null,developmental);
     // Mineral deposition requires acquired matter. Do not create support material from nothing.
     if(material<prepared.mineralCost*100){prepared.stiff=organ.stiff.slice();prepared.mineralCost=0;}
     material-=prepared.mineralCost*100;
-    const motion=M.relax(g,raw.p,raw.e,noise,cues,p.energy,isolation===5,{...prepared,isolateSupport:isolation===6},adaptive),pos=motion.p,matrix=motion.e,net=M.graph(g,pos,true,adaptive);
+    const motion=M.relax(g,raw.p,raw.e,noise,cues,workEnergy,isolation===5,{...prepared,isolateSupport:isolation===6},adaptive),pos=motion.p,matrix=motion.e,net=M.graph(g,pos,true,adaptive);
     const locomotion=O.locomote(g,raw.p,initialNet,organ,prepared,motion,action,isolation),movement=locomotion.movement;
     const flow=O.flow(g,net,organ,p.energy,p,cues,env,isolation,plan.actions,social,genetic?genes.alleles:null),learned=CM.learn(g,initialNet,plan,flow,flow.effort),collective=CS.learn(g,initialNet,plan,social,flow,flow);
     spent+=learned.cost+collective.cost;
@@ -110,7 +111,7 @@
       const gain=scores[best-2]-(old===1?.35:scores[old-2]+.16+(old===6?.12*(prepared.stiff[i]||0):old===7&&developmental?.10*(prepared.active[i]||0):0));
       if(best!==old&&gain>.10&&(!change||gain>change.gain))change={i,best,gain};
     }
-    if(change&&p.energy>.47){next[change.i]=cell(change.best,signal(next[change.i]));if(change.best===6)local.stiff[change.i]=0;if(change.best!==6)local.stiff[change.i]=0;specialized++;spent+=.001;}
+    if(change&&p.energy>.47&&(activity>=.5||change.best===2||change.best===3)){next[change.i]=cell(change.best,signal(next[change.i]));if(change.best===6)local.stiff[change.i]=0;if(change.best!==6)local.stiff[change.i]=0;specialized++;spent+=.001;}
     // Low energy can regress a poorly supplied tip, never the entire body or the founding cell.
     if(p.energy+p.reserve<.44&&n>1){
       const tips=g.map((x,i)=>i).filter(i=>g[i]&&i!==C&&degrees(i)===1).sort((i,j)=>signal(next[i])-signal(next[j]));
@@ -118,7 +119,7 @@
     }
     // Limited, matter-paid renewal at the actual capacity, never a forced
     // population reset or an excuse to delete cells when the owner lowers a cap.
-    else if(genetic&&n===Math.min(MAX,b.limit||MAX)&&material>=1&&p.energy>.65&&p.energy+p.reserve>.80){
+    else if(activity>=.75&&genetic&&n===Math.min(MAX,b.limit||MAX)&&material>=1&&p.energy>.65&&p.energy+p.reserve>.80){
       let replacement=null;
       for(const i of net.ids)if(i!==C&&((flow.nut[i]||0)<.42||(flow.waste[i]||0)>.28)){
         const own=localFitness(i);
@@ -137,7 +138,7 @@
       }
     }
     // Growth competes with homeostasis. New tissue must have matter, energy and a local supply path.
-    else if(n<Math.min(MAX,b.limit||MAX)&&material>=1&&p.energy>.60&&p.energy+p.reserve>.74&&Math.max(...needs)>.19){
+    else if(activity>=.75&&n<Math.min(MAX,b.limit||MAX)&&material>=1&&p.energy>.60&&p.energy+p.reserve>.74&&Math.max(...needs)>.19){
       let best=null;
       // Identity slots are unrelated to physical placement. A daughter buds from a viable surface.
       let free=next.findIndex((v,i)=>!v&&i!==C);

@@ -16,7 +16,7 @@ export function publicProjection(s){
   const v=L.create('global-view',s.updatedAt), l=s.live, comm=globalThis.AriCommunication.seed();
   if(l.comm.w?.[3]&&l.comm.w[0])comm.w=l.comm.w.slice();
   return {...v,seed:s.seed,tick:s.tick,updatedAt:s.updatedAt,energy:s.energy,stability:s.stability,growth:s.growth,lastAction:s.lastAction,direction:s.direction,
-    live:{...v.live,body:l.body,eco:l.eco,nav:l.nav,comm,cx:{...v.live.cx,q:[l.cx.q[0],0,0]},semi:globalThis.AriSemiogenesis.seed(),reserve:l.reserve,fatigue:l.fatigue,drive:l.drive,forecastError:l.forecastError,morphology:l.morphology,lastChoice:l.lastChoice,lastCycleAt:l.lastCycleAt,activeCycles:l.activeCycles,remaining:l.remaining,challenge:l.challenge}};
+    live:{...v.live,met:l.met||v.live.met,body:l.body,eco:l.eco,nav:l.nav,comm,cx:{...v.live.cx,q:[l.cx.q[0],0,0]},semi:globalThis.AriSemiogenesis.seed(),reserve:l.reserve,fatigue:l.fatigue,drive:l.drive,forecastError:l.forecastError,morphology:l.morphology,lastChoice:l.lastChoice,lastCycleAt:l.lastCycleAt,activeCycles:l.activeCycles,remaining:l.remaining,challenge:l.challenge}};
 }
 export function validOwnerCommand(body){
   if(!body||!ownerActions.has(body.action))return false;

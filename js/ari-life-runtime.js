@@ -186,8 +186,83 @@
     }
     return {...nav,q,n,gait:action===4?-1:gait,seen:nav.seen|bit|(1<<destination),sampled:action===4?nav.sampled:nav.sampled|bit,blocked:attempted>distance+.015?nav.blocked|(1<<destination):nav.blocked,atlas,distance:round(Math.min(1e6,nav.distance+distance)),progress:round(clamp(nav.progress+progress,-1e6,1e6)),lastProgress:progress,lastThrust:thrust,attempt:attempted};
   }
+  // Homeostatic metabolic modes: mature bodies learn the realized energy margin
+  // of each activity allocation in three need regimes. No resources are created.
+  const MET_ACTIVITY=[1,.58,.26],MET_NAMES=["Active","Economy","Conservation"],MET_MIN_CELLS=100;
+  const metSeed=()=>({v:1,q:Array(9).fill(0),n:Array(9).fill(0),mode:0,need:0,cycles:0,low:0,recovered:0,changes:0,net:0,unmet:0,spill:0,pred:0,error:0,meanNet:0,activity:1});
+  // Fixed 91-character encoding (no per-cycle logs, no additional database row).
+  function packMet(m){
+    const enc=(x,w)=>{let out="";for(let i=0;i<w;i++){out=NAV_ALPHABET[x%64]+out;x=Math.floor(x/64);}return out;};
+    return "M"+m.q.map(x=>enc(Math.round((clamp(x,-.12,.12)+.12)*10000),2)).join("")+m.n.map(x=>enc(integer(x),4)).join("")+
+      ["cycles","low","recovered","changes"].map(k=>enc(integer(m[k]),4)).join("")+enc(m.mode,1)+enc(m.need,1)+
+      ["net","pred","meanNet"].map(k=>enc(Math.round((clamp(m[k],-1,1)+1)*10000),3)).join("")+
+      ["unmet","spill","error"].map(k=>enc(Math.round(clamp(m[k])*10000),3)).join("");
+  }
+  function hydrateMet(raw){
+    const fresh=metSeed();
+    if(typeof raw==="string"&&/^M[A-Za-z0-9_-]{90}$/.test(raw)){
+      let pos=1;const read=w=>{let n=0;for(let i=0;i<w;i++)n=n*64+NAV_ALPHABET.indexOf(raw[pos++]);return n;};
+      const decoded={v:1,q:Array.from({length:9},()=>read(2)/10000-.12),n:Array.from({length:9},()=>read(4))};
+      for(const k of ["cycles","low","recovered","changes"])decoded[k]=read(4);
+      decoded.mode=read(1);decoded.need=read(1);
+      for(const k of ["net","pred","meanNet"])decoded[k]=read(3)/10000-1;
+      for(const k of ["unmet","spill","error"])decoded[k]=read(3)/10000;
+      raw=decoded;
+    }
+    if(raw?.v!==1)return fresh;
+    for(const k of ["cycles","low","recovered","changes"])fresh[k]=integer(raw[k]);
+    fresh.mode=integer(raw.mode,2);fresh.need=integer(raw.need,2);
+    fresh.q=fresh.q.map((_,i)=>round(bounded(raw.q?.[i],-.12,.12,0)));
+    fresh.n=fresh.n.map((_,i)=>integer(raw.n?.[i]));
+    for(const k of ["net","pred","meanNet"])fresh[k]=round(bounded(raw[k],-1,1,0));
+    for(const k of ["unmet","spill","error"])fresh[k]=round(bounded(raw[k],0,1,0));
+    fresh.activity=MET_ACTIVITY[fresh.mode];return fresh;
+  }
+  function metabolicStatus(s){
+    const m=hydrateMet(s.live.met),f=body.capabilities(s.live.body);
+    return {enabled:f.n>=MET_MIN_CELLS,mode:MET_NAMES[m.mode],activity:m.activity,needRegime:["Balanced","Deficit","Critical"][m.need],cycles:m.cycles,lowEnergyCycles:m.low,recoveries:m.recovered,modeChanges:m.changes,lastNetEnergy:m.net,lastUnmetDemand:m.unmet,lastOverflow:m.spill,meanNetEnergy:m.meanNet,predictedNet:m.pred,predictionError:m.error,modeSamples:MET_NAMES.map((name,i)=>({name,samples:m.n[i]+m.n[i+3]+m.n[i+6],correctionByNeed:[m.q[i],m.q[i+3],m.q[i+6]]}))};
+  }
+  function metabolicPlan(s,sens,env,thinking,t){
+    const m=hydrateMet(s.live.met),f=body.capabilities(s.live.body),stock=s.energy+s.live.reserve;
+    const need=stock<.25?2:stock<.72||f.nutrients<.48?1:0;
+    const deficit=clamp((.94-stock)/.78),forecast=sens.cues.map((cue,i)=>clamp(s.live.pred[i][0]*cue+s.live.pred[i][1]));
+    const modes=need===2?[1,2]:[0,1,2],rank=[];
+    for(const mode of modes){
+      const activity=MET_ACTIVITY[mode],at=need*3+mode;
+      const correction=m.q[at],benefit=mode===m.mode?.001:0;
+      const best=Math.max(...Array.from({length:5},(_,a)=>physiology(s,a,a===4?0:forecast[a],env,thinking,t,true,mode).net));
+      // Resource bottlenecks value retained energy; healthy bodies value throughput.
+      // Learning is a bounded correction of the actual net margin, not a grant of energy.
+      const exploration=need===2?0:Math.min(.008,.003*Math.sqrt(Math.log(m.cycles+2)/(m.n[at]+1)));
+      const performance=(.009+.055*(1-deficit))*(.65+.35*f.nutrients)*activity;
+      rank.push({mode,need,score:(1+2.2*deficit)*(best+correction)+performance+benefit+exploration});
+    }
+    rank.sort((a,b)=>b.score-a.score||a.mode-b.mode);return rank[0];
+  }
+  // Settle the complete demand against real simulated intake and stores.
+  // Unpaid demand is recorded, not converted into free energy.
+  function settleEnergy(s,p,cost){
+    const available=s.energy+s.live.reserve+p.ambient+p.harvest;
+    const unmet=Math.max(0,cost-available),overflow=Math.max(0,available-cost-(1+RESERVE_MAX));
+    let energy=s.energy+p.ambient+p.harvest-cost,reserve=s.live.reserve;
+    if(energy<0){const debit=Math.min(reserve,-energy);reserve-=debit;energy+=debit;}
+    energy=Math.max(0,energy);
+    const transport=body.capabilities(s.live.body).transport,rate=.045+.025*transport;
+    if(energy>.82){const stored=Math.min(energy-.82,RESERVE_MAX-reserve,Math.max(rate,energy-1));energy-=stored;reserve+=stored;}
+    if(energy<.48){const released=Math.min(.48-energy,reserve,rate);energy+=released;reserve-=released;}
+    return {...p,energy:round(clamp(energy)),reserve:round(clamp(reserve,0,RESERVE_MAX)),cost:round(cost),net:round(p.ambient+p.harvest-cost),unmet:round(unmet),spill:round(overflow)};
+  }
+  function learnMet(s,plan,p,predicted){
+    const m=hydrateMet(s.live.met),i=plan.need*3+plan.mode;
+    const actual=p.net,calibrated=predicted+m.q[i],error=actual-predicted,rate=Math.max(.06,.24/Math.sqrt(m.n[i]+1));
+    m.n[i]=integer(m.n[i]+1);m.q[i]=round(clamp(m.q[i]+rate*(error-m.q[i]),-.12,.12));
+    m.cycles=integer(m.cycles+1);m.changes=integer(m.changes+(m.mode!==plan.mode?1:0));
+    m.low=integer(m.low+(p.energy+p.reserve<.25?1:0));m.recovered=integer(m.recovered+(s.energy+s.live.reserve<.25&&p.energy+p.reserve>=.25?1:0));
+    m.mode=plan.mode;m.need=plan.need;m.activity=MET_ACTIVITY[plan.mode];m.net=actual;m.unmet=p.unmet;m.spill=p.spill;m.pred=round(calibrated);m.error=round(Math.abs(actual-calibrated));m.meanNet=round(m.cycles===1?actual:.96*m.meanNet+.04*actual);
+    return packMet(m);
+  }
   function initial(s){
-    return {v:VERSION,eco:"____",nav:navSeed(),cx:cxSeed(),body:body.seed(),comm:communication.seed(),semi:signs.seed(),lastCycleAt:s.updatedAt,reserve:.18,fatigue:.22,weights:seedWeights(s.seed),pred:Array.from({length:4},()=>[1,0]),updates:0,
+    return {v:VERSION,met:packMet(metSeed()),eco:"____",nav:navSeed(),cx:cxSeed(),body:body.seed(),comm:communication.seed(),semi:signs.seed(),lastCycleAt:s.updatedAt,reserve:.18,fatigue:.22,weights:seedWeights(s.seed),pred:Array.from({length:4},()=>[1,0]),updates:0,
       thinkingCycles:0,thinkingSignals:0,activeCycles:0,dormantCycles:0,restCycles:0,forageCycles:0,
       drive:0,forecastError:.2,lastChoice:4,languageEffects:[0,0],activation:Array(H).fill(0),
       // Inherited appearance traits remain individual; morphology plastically follows lived activity.
@@ -197,7 +272,7 @@
   function hydrate(raw,seed,now=Date.now()){
     const s=base.hydrate(raw,seed,now),fresh=initial(s),v=raw?.seed===s.seed&&raw?.live?.v===VERSION?raw.live:null;
     if(!v)return {...s,live:{...fresh,morphology:s.growth}};
-    const clean={...fresh,eco:typeof v.eco==="string"&&/^[A-Za-z0-9_-]{4}$/.test(v.eco)?v.eco:fresh.eco,nav:hydrateNav(v.nav),cx:hydrateCx(v.cx),body:body.hydrate(v.body),comm:communication.hydrate(v.comm),semi:signs.hydrate(v.semi)};
+    const clean={...fresh,met:packMet(hydrateMet(v.met)),eco:typeof v.eco==="string"&&/^[A-Za-z0-9_-]{4}$/.test(v.eco)?v.eco:fresh.eco,nav:hydrateNav(v.nav),cx:hydrateCx(v.cx),body:body.hydrate(v.body),comm:communication.hydrate(v.comm),semi:signs.hydrate(v.semi)};
     clean.lastCycleAt=bounded(v.lastCycleAt,0,now,s.updatedAt);
     for(const k of ["fatigue","drive","forecastError","morphology","lastAmbient","lastHarvest","lastCost"])clean[k]=unit(v[k],fresh[k]);
     clean.reserve=bounded(v.reserve,0,RESERVE_MAX,fresh.reserve);
@@ -267,27 +342,29 @@
     out[o+H]=round(clamp(w[o+H]+rate*delta,-2,2));return out;
   }
   // Food and ambient resources supply energy; resting reduces expenditure, not free energy.
-  function physiology(s,action,resource,environment,thinking,t,cognitiveActive=true){
+  function physiology(s,action,resource,environment,thinking,t,cognitiveActive=true,mode=null){
     const rest=action===4, scarcity=environment==="scarcity",l=s.live,f=body.capabilities(l.body);
     const habitat=root.AriOrganogenesis.habitat({h:[f.x,f.y,0,0,0,0,0,0,0,0,f.z]},action,f.n);
     const ambient=(.019+.007*base.noise(s.seed,t,31))*ecology(s).ambientScale*(scarcity?.32:1);
-    const harvest=rest?0:resource*(.077+(l.traits[0]-.5)*.01)*(1+.30*f.metabolism)*habitat.access;
+    const activity=mode===null?1:MET_ACTIVITY[mode];
+    const harvest=(rest?0:resource*(.077+(l.traits[0]-.5)*.01)*(1+.30*f.metabolism)*habitat.access)*(.68+.32*activity);
     const cognitive=cognitiveDemand(s,cognitiveActive);
-    const cost=(rest?.010:.034+.006*l.fatigue)+(thinking?.009:0)+.000045*f.n+.003*f.waste+cognitive.cost;
+    const cost=(rest?.010*(.55+.45*activity):.010+.024*activity+.006*l.fatigue*activity)+(thinking?.009:0)+.000045*f.n*(.20+.80*activity)+.003*f.waste+cognitive.cost;
     let energy=clamp(s.energy+ambient+harvest-cost),reserve=l.reserve;
     if(energy>.82){const stored=Math.min(energy-.82,RESERVE_MAX-reserve,.045+.025*f.transport);energy-=stored;reserve+=stored;}
     if(energy<.48){const released=Math.min(.48-energy,reserve,.045+.025*f.transport);energy+=released;reserve-=released;}
     const fatigue=clamp(l.fatigue+(rest?-(.078+.028*(l.traits[1]-.5)+.025*f.repair):.032)+(thinking?.013:0)+.006*f.waste+cognitive.fatigue);
-    return {energy:round(energy),reserve:round(reserve),fatigue:round(fatigue),ambient:round(ambient),harvest:round(harvest),cost:round(cost),cognitive};
+    const p={energy:round(energy),reserve:round(reserve),fatigue:round(fatigue),ambient:round(ambient),harvest:round(harvest),cost:round(cost),cognitive};
+    return mode===null?p:settleEnergy(s,{...p,metabolicActivity:activity},p.cost);
   }
   function drive(energy,reserve,fatigue){
     return Math.min(1,Math.max(0,.74-energy)**2+0.34*Math.max(0,.20-reserve)**2+.24*fatigue**2);
   }
-  function act(s,sens,env,thinking,t){
+  function act(s,sens,env,thinking,t,metabolicMode=null){
     const l=s.live,neural=forward(l.weights,sens.features),before=drive(s.energy,l.reserve,l.fatigue);
     const forecasts=sens.cues.map((cue,i)=>clamp(l.pred[i][0]*cue+l.pred[i][1]));
     const candidates=Array.from({length:5},(_,a)=>{
-      const predicted=physiology(s,a,a===4?0:forecasts[a],env,thinking,t);
+      const predicted=physiology(s,a,a===4?0:forecasts[a],env,thinking,t,true,metabolicMode);
       const reduction=before-drive(predicted.energy,predicted.reserve,predicted.fatigue);
       const f=body.capabilities(l.body),O=root.AriOrganogenesis,heading=O.steer({h:[f.x,f.y,0,0,0,0,0,0,0,0,f.z]},a),nav=l.nav||navSeed();
       const looked=region(clamp(f.x+heading[0]*2,-8,8),clamp(f.y+heading[1]*2,-8,8)),known=Boolean(nav.seen&(1<<looked)),obstructed=Boolean(nav.blocked&(1<<looked));
@@ -305,7 +382,7 @@
     });
     const critical=s.energy+l.reserve<.24;
     const cmp=(x,y,key)=>critical
-      ? (y.predicted.energy+y.predicted.reserve)-(x.predicted.energy+x.predicted.reserve)||y.baseline-x.baseline||x.a-y.a
+      ? (metabolicMode!==null?y.predicted.net-x.predicted.net:(y.predicted.energy+y.predicted.reserve)-(x.predicted.energy+x.predicted.reserve))||y.baseline-x.baseline||x.a-y.a
       : y[key]-x[key]||x.a-y.a;
     const baseline=candidates.slice().sort((x,y)=>cmp(x,y,"baseline"))[0].a;
     candidates.sort((x,y)=>cmp(x,y,"score"));
@@ -323,7 +400,7 @@
         if(best){decision.eligible=true;if(best.score+bonus(best)>=prior.score)chosen=best;decision.changed=chosen.a!==prior.a;}
       }
     }
-    return {action:chosen.a,forecasts,activation:neural.h.map(round),languageEligible:!critical&&candidates.some(x=>x.score!==x.baseline),languageChanged:!critical&&prior.a!==baseline,embodied:decision};
+    return {action:chosen.a,forecasts,activation:neural.h.map(round),languageEligible:!critical&&candidates.some(x=>x.score!==x.baseline),languageChanged:!critical&&prior.a!==baseline,embodied:decision,predictedNet:chosen.predicted.net};
   }
   // Small inherited trait variants are tried on actual lived cycles, not copied simulations.
   // This is bounded within-individual parameter selection, not population reproduction.
@@ -353,18 +430,18 @@
     }
     return {traits,adaptation:{...a,sum:round(a.sum)}};
   }
-  function step(s,{now=s.live.lastCycleAt+STEP_MS,dormant=false,thinking=false,signalAvailable=true,developmental=true}={}){
+  function step(s,{now=s.live.lastCycleAt+STEP_MS,dormant=false,thinking=false,signalAvailable=true,developmental=true,metabolic=true}={}){
     const l=s.live,t=s.tick+1,env=l.remaining>0?l.challenge:"stable",environment=dormant?"stable":env;
     const plan=autonomousPlan(s,!dormant&&!thinking);
     const cognitive=hydrateCx(l.cx),b=cognitive.b.slice();
     if(plan.goal){b[0]=plan.goal;b[1]=1;b[2]=integer(b[2]+1);}
     const working={...s,live:{...l,cx:{...cognitive,b,s:plan.a}}};
-    const sensed=senses(s,t,environment),decisionState=signalAvailable&&!thinking?working:{...working,live:{...working.live,semi:{...l.semi,h:null,p:null}}},choice=dormant?{action:4,forecasts:sensed.cues,activation:l.activation}:act(decisionState,sensed,environment,thinking,t);
-    const a=choice.action,rest=a===4,actual=rest?0:field(s,t,environment,a),p=physiology(s,a,actual,environment,!dormant&&thinking,t,!dormant);
+    const sensed=senses(s,t,environment),metPlan=metabolic&&!dormant&&body.capabilities(l.body).n>=MET_MIN_CELLS?metabolicPlan(s,sensed,environment,thinking,t):null,decisionState=signalAvailable&&!thinking?working:{...working,live:{...working.live,semi:{...l.semi,h:null,p:null}}},choice=dormant?{action:4,forecasts:sensed.cues,activation:l.activation}:act(decisionState,sensed,environment,thinking,t,metPlan?.mode??null);
+    const a=choice.action,rest=a===4,actual=rest?0:field(s,t,environment,a);let p=physiology(s,a,actual,environment,!dormant&&thinking,t,!dormant,metPlan?.mode??null);
     const comm=communication.step(s,t,{dormant,thinking:thinking||!signalAvailable});
-    if(comm.cost){p.energy=round(clamp(p.energy-comm.cost));p.cost=round(p.cost+comm.cost);}
+    if(comm.cost){if(metPlan)p=settleEnergy(s,p,p.cost+comm.cost);else{p.energy=round(clamp(p.energy-comm.cost));p.cost=round(p.cost+comm.cost);}}
     const gait=selectGait(s,t),development=dormant?null:body.develop(s,p,sensed.cues,environment,thinking,t,a,gait,true,true,true,true,developmental);
-    if(development){p.energy=round(clamp(p.energy-development.cost));p.cost=round(p.cost+development.cost);}
+    if(development){if(metPlan)p=settleEnergy(s,p,p.cost+development.cost);else{p.energy=round(clamp(p.energy-development.cost));p.cost=round(p.cost+development.cost);}}
     const before=drive(s.energy,l.reserve,l.fatigue),after=drive(p.energy,p.reserve,p.fatigue);
     const memory=s.memory.slice(),visits=s.visits.slice(),pred=l.pred.map(x=>x.slice());
     let error=l.forecastError,discoveries=s.discoveries;
@@ -374,7 +451,7 @@
       pred[a][1]=round(clamp(pred[a][1]+.045*e,-.5,.5));
       memory[a]=round(clamp(memory[a]+.24*(actual-memory[a])));discoveries+=visits[a]===0?1:0;visits[a]++;
     }
-    const live={...l,eco:advanceEcology(s,a,p.harvest,dormant),cx:advanceCx(working.live.cx,p.cognitive,dormant,choice.embodied,after),nav:development?updateNav(s,development,gait,a,p.harvest):l.nav,body:development?.body??l.body,comm:comm.comm,languageEffects:choice.languageEligible?[Math.min(1e7,l.languageEffects[0]+1),Math.min(1e7,l.languageEffects[1]+(choice.languageChanged?1:0))]:l.languageEffects,semi:signs.step(l.semi,s.seed,t,{dormant,available:signalAvailable&&!thinking}),lastCycleAt:now,reserve:p.reserve,fatigue:p.fatigue,drive:round(after),forecastError:error,
+    const live={...l,met:metPlan?learnMet(s,metPlan,p,choice.predictedNet):l.met,eco:advanceEcology(s,a,p.harvest,dormant),cx:advanceCx(working.live.cx,p.cognitive,dormant,choice.embodied,after),nav:development?updateNav(s,development,gait,a,p.harvest):l.nav,body:development?.body??l.body,comm:comm.comm,languageEffects:choice.languageEligible?[Math.min(1e7,l.languageEffects[0]+1),Math.min(1e7,l.languageEffects[1]+(choice.languageChanged?1:0))]:l.languageEffects,semi:signs.step(l.semi,s.seed,t,{dormant,available:signalAvailable&&!thinking}),lastCycleAt:now,reserve:p.reserve,fatigue:p.fatigue,drive:round(after),forecastError:error,
       activation:choice.activation,pred,lastChoice:a,lastAmbient:p.ambient,lastHarvest:p.harvest,lastCost:p.cost,
       dormantCycles:l.dormantCycles+(dormant?1:0),activeCycles:l.activeCycles+(dormant?0:1),thinkingCycles:l.thinkingCycles+(!dormant&&thinking?1:0),
       restCycles:l.restCycles+(!dormant&&rest?1:0),forageCycles:l.forageCycles+(!dormant&&!rest?1:0),remaining:dormant?l.remaining:Math.max(0,l.remaining-1)};
@@ -481,5 +558,5 @@
     }
     return rows;
   }
-  root.AriLifeRuntime=Object.freeze({autonomousNeeds,autonomousPlan,autonomousStatus,beginAutonomousReview,finishAutonomousReview,conversationEvidence,recordConversation,cognitiveSummary,cognitiveDemand,setCapacity,organProbe,field,ecology,advanceEcology,selectGait,region,receiveSign,revealSign,respond,communicationTrial,suspendCommunication,isolate,VERSION,STEP_MS,RESERVE_MAX,create,hydrate,step,catchUp,touch,thinkingSignal,challenge,drive,senses,physiology,act});
+  root.AriLifeRuntime=Object.freeze({metabolicStatus,autonomousNeeds,autonomousPlan,autonomousStatus,beginAutonomousReview,finishAutonomousReview,conversationEvidence,recordConversation,cognitiveSummary,cognitiveDemand,setCapacity,organProbe,field,ecology,advanceEcology,selectGait,region,receiveSign,revealSign,respond,communicationTrial,suspendCommunication,isolate,VERSION,STEP_MS,RESERVE_MAX,create,hydrate,step,catchUp,touch,thinkingSignal,challenge,drive,senses,physiology,act});
 })(globalThis);

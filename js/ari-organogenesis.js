@@ -532,7 +532,7 @@
   }
   const genetics=Object.freeze({valid:geneValid,read:geneRead,pack:genePack,inherit:geneInherit,expression:geneExpression,fitness:geneFitness,affinity:geneAffinity,inspect:geneInspect});
   function flow(g,net,o,energy,p,cues,env,isolation,policy=null,social=null,alleles=null){
-    const ids=net.ids,nut=o.nut.slice(),waste=o.waste.slice(),n=ids.length,effort=[],assistance=[],exchangeWork=[];let intake=0,flux=0,clearance=0,coordinatedFlux=0,coordinatedClearance=0,coordinatedUtility=0;
+    const activity=p.metabolicActivity??1,ids=net.ids,nut=o.nut.slice(),waste=o.waste.slice(),n=ids.length,effort=[],assistance=[],exchangeWork=[];let intake=0,flux=0,clearance=0,coordinatedFlux=0,coordinatedClearance=0,coordinatedUtility=0;
     // Local carrier stock is a separate normalized delivery pool, not additional global energy.
     const expression=[];for(const i of ids)expression[i]=geneExpression(alleles?.[i]);
     const weights=ids.map(i=>net.exposure[i]*(k(g[i])===2&&isolation!==2?2.4:1)*expression[i].capture);
@@ -560,13 +560,13 @@
     }
     for(const i of ids){
       const choice=policy?.[i],exchange=choice===1&&isolation!==3&&net.adj[i].length>0,clear=choice===2&&isolation!==5&&waste[i]>.015;
-      const upkeep=(.018+(k(g[i])===7?.018:0)+(k(g[i])===6?.006:0))*(choice===0?.92:1)*expression[i].upkeep;
+      const upkeep=(.018+(k(g[i])===7?.018:0)+(k(g[i])===6?.006:0))*(choice===0?.92:1)*expression[i].upkeep*(.40+.60*activity);
       const workFactor=social?.enabled&&social.efficient?clamp((exchangeWork[i]||0)/.025,.10,1):1;
-      const extra=Math.min(Math.max(0,nut[i]-upkeep),(exchange?.005*workFactor:0)+(clear?.006:0));effort[i]=extra;
+      const extra=Math.min(Math.max(0,nut[i]-upkeep),((exchange?.005*workFactor:0)+(clear?.006:0))*activity);effort[i]=extra;
       const used=Math.min(nut[i],upkeep+extra);
       nut[i]-=used;waste[i]=clamp(waste[i]+used*.42);
       const repair=k(g[i])===5&&isolation!==5,metab=k(g[i])===2&&isolation!==2;
-      const baseClear=(.003+net.exposure[i]*(.025+(repair?.09:0)+(metab?.045:0))+(clear?extra*2:0))*expression[i].clearance;
+      const baseClear=(.003+net.exposure[i]*(.025+(repair?.09:0)+(metab?.045:0))+(clear?extra*2:0))*expression[i].clearance*(.65+.35*activity);
       const coordinated=clear&&social?.enabled?extra*.7*(social.remote[i]?.[1]||0)*social.throttle:0;
       const cleared=Math.min(waste[i],baseClear+coordinated);
       const additional=Math.max(0,cleared-Math.min(waste[i],baseClear));coordinatedClearance+=additional;coordinatedUtility+=additional;assistance[i]=(assistance[i]||0)+additional;
