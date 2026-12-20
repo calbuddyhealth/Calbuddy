@@ -146,7 +146,8 @@
         const projection=i=>{const a=org?.fiber?.[i];return a&&d>.001?.25+.75*((a[0]*dx+a[1]*dy+a[2]*dz)/d)**2:1;};
         const muscle=Math.max((org?.active?.[i]||0)*projection(i),(org?.active?.[j]||0)*projection(j));
         // Stiffened contacts resist deformation; powered muscle changes tensile force.
-        const force=(d<target?-(target-d)*(4.2+rigid*3):(d-target)*(.18+(same?.18:0)+.14*scaffold+rigid*1.5)*Math.max(0,(1.65-d)/.65))+(d<=CONTACT?muscle*.46:0);
+        const junction=org?.skinSeal&&initial.adj[i].includes(j)?Math.min(org.skinSeal[i]||0,org.skinSeal[j]||0):0;
+        const force=(d<target?-(target-d)*(4.2+rigid*3+.30*junction):(d-target)*(.18+(same?.18:0)+.14*scaffold+rigid*1.5+.45*junction)*Math.max(0,(1.65-d)/.65))+(d<=CONTACT?muscle*.46:0);
         const ux=d>.001?dx/d:Math.cos(noise(i,j)*Math.PI*2),uy=d>.001?dy/d:Math.sin(noise(i,j)*Math.PI*2);
         const uz=d>.001?dz/d:0;f[i][0]+=force*ux;f[i][1]+=force*uy;f[i][2]+=force*uz;f[j][0]-=force*ux;f[j][1]-=force*uy;f[j][2]-=force*uz;
       }

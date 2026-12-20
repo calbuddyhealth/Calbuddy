@@ -1270,7 +1270,7 @@
           // No direct access to external services; intensity is sampled in the
           // synthetic patch field and converted using known distance attenuation.
           const reading=clamp(q.intensity+(noise(i,601+q.a)-.5)*(.18-.11*state.gain[i]/63));
-          const estimate=clamp(reading/q.attenuation),weight=q.weight*strength*q.attenuation;
+          const estimate=clamp(reading/q.attenuation),weight=q.weight*strength*q.attenuation*(p.skinIntake?.[i]??1);
           sums[q.a]+=estimate*weight;weights[q.a]+=weight;observations[q.a]=estimate;
         }
         samples.push({i,observations});
@@ -1307,14 +1307,105 @@
     }
   }
   const receptors=Object.freeze({read:receptorRead,pack:receptorPack,inspect:receptorInspect,plan:receptorPlan,learn:receptorLearn,reset:receptorReset,routes:receptorRoutes});
-  function flow(g,net,o,energy,p,cues,env,isolation,policy=null,social=null,alleles=null,circulationOptions=null,hormones=null,hepaticOptions=null,renalOptions=null){
-    const activity=p.metabolicActivity??1,ids=net.ids,nut=o.nut.slice(),waste=o.waste.slice(),n=ids.length,effort=[],assistance=[],exchangeWork=[];let intake=0,flux=0,clearance=0,coordinatedFlux=0,coordinatedClearance=0,coordinatedUtility=0,endocrineClearance=0,maintenanceSaved=0;
+  // Surface tissue is a reversible, matter-paid overlay on existing cells.
+  // An exposed cell can coat itself; actual contacting exposed neighbors form
+  // stronger junctions. No prescribed shell geometry or additional cell pool.
+  const SKIN_COST=.0012,SKIN_UNIT=.004,SKIN_REPAIR=.002;
+  function skinRead(g,raw){
+    const ids=M.ids(g),level=[],thickness=[],integrity=[],ok=raw?.v===1&&typeof raw.c==="string"&&raw.c.length===3*ids.length&&/^[A-Za-z0-9_-]+$/.test(raw.c);
+    ids.forEach((i,j)=>{level[i]=ok?cmInt(A.indexOf(raw.c[j*3]),15):0;thickness[i]=ok?cmInt(A.indexOf(raw.c[j*3+1]),7):0;integrity[i]=thickness[i]&&ok?cmInt(A.indexOf(raw.c[j*3+2]),15):0;});
+    const a=ok&&Array.isArray(raw.t)&&raw.t.length===13?raw.t:[];
+    return {level,thickness,integrity,t:[cmInt(a[0],1000),cmInt(a[1],1000),cmInt(a[2],1000),r(finite(a[3],0,.12)),r(finite(a[4],0,SKIN_COST)),...Array.from({length:5},(_,j)=>r(finite(a[5+j],0,1000))),cmInt(a[10]),cmInt(a[11]),cmInt(a[12])]};
+  }
+  function skinPack(g,s){return {v:1,c:M.ids(g).map(i=>A[cmInt(s.level[i],15)]+A[cmInt(s.thickness[i],7)]+A[cmInt(s.integrity[i],15)]).join(""),t:s.t.slice()};}
+  function skinReset(s,i){if(s)s.level[i]=s.thickness[i]=s.integrity[i]=0;}
+  function skinGates(g,net,o,s){
+    const seal=[],intake=[],outlet=[],protection=[],pore=[];
+    for(const i of net.ids){
+      const ex=net.exposure[i]||0,base=ex>.17?s.thickness[i]/7*s.integrity[i]/15:0;
+      // Local deficit opens nutrient pores; accumulated waste opens
+      // excretory pores. Specialized metabolic, sensory and repair surfaces
+      // preserve useful exchange even when fortified.
+      const nutrientNeed=clamp((.68-o.nut[i])/.68),wasteNeed=clamp((o.waste[i]-.08)/.35);
+      const port=[2,4,5].includes(k(g[i]))?.6:.32;
+      pore[i]=clamp(port+.60*Math.max(nutrientNeed,wasteNeed));seal[i]=base;
+      intake[i]=1-.22*base*(1-Math.max(port,nutrientNeed));
+      outlet[i]=1-.18*base*(1-Math.max(port,wasteNeed));
+    }
+    for(const i of net.ids){
+      const peers=net.adj[i].filter(j=>seal[j]>.04),junction=peers.length?Math.max(...peers.map(j=>Math.min(seal[i],seal[j]))):0;
+      protection[i]=clamp((.65*seal[i]+.25*junction)*(1-.20*pore[i]),0,.80);
+    }
+    return {seal,intake,outlet,protection,pore};
+  }
+  function skinInspect(g,net,o,raw){
+    const s=skinRead(g,raw),t=s.t,ids=net.ids,surface=ids.filter(i=>net.exposure[i]>.17),gates=skinGates(g,net,o,s),coated=surface.filter(i=>gates.seal[i]>.03),marked=new Set(coated),seen=new Set();let links=0,groups=0,largest=0;
+    for(const i of coated){for(const j of net.adj[i])if(j>i&&marked.has(j))links++;if(seen.has(i))continue;const cells=[i];seen.add(i);for(let z=0;z<cells.length;z++)for(const j of net.adj[cells[z]])if(marked.has(j)&&!seen.has(j)){seen.add(j);cells.push(j);}if(cells.length>=3)groups++;largest=Math.max(largest,cells.length);}
+    const weight=surface.reduce((v,i)=>v+net.exposure[i],0);
+    return {surfaceCells:surface.length,competentCells:surface.filter(i=>s.level[i]>=4).length,coatedCells:coated.length,junctions:links,groups,largestGroup:largest,coverage:r(coated.reduce((v,i)=>v+net.exposure[i],0)/Math.max(.001,weight)),
+      meanThickness:r(coated.reduce((v,i)=>v+s.thickness[i]/7,0)/Math.max(1,coated.length)),meanIntegrity:r(coated.reduce((v,i)=>v+s.integrity[i]/15,0)/Math.max(1,coated.length)),meanPermeability:r(surface.reduce((v,i)=>v+gates.intake[i],0)/Math.max(1,surface.length)),meanWastePermeability:r(surface.reduce((v,i)=>v+gates.outlet[i],0)/Math.max(1,surface.length)),reinforcedCells:coated.filter(i=>s.thickness[i]>=4).length,woundedCells:coated.filter(i=>s.integrity[i]<12).length,
+      deposited:t[0],repaired:t[1],shed:t[2],matterUsed:t[3],cost:t[4],wearLoss:t[5],wearPrevented:t[6],intakeRestricted:t[7],clearanceRestricted:t[8],substrateUsed:t[9],activeCycles:t[10],lifetimeDeposits:t[11],lifetimeRepairs:t[12]};
+  }
+  function skinPlan(g,net,o,p,raw,material,loads,isolation,enabled=true){
+    const state=skinRead(g,raw),prior=state.t.slice(),ids=net.ids,affinity=[],work=[],budget=Math.max(0,Math.min(.12,material,(p.energy-.40)*.35));
+    state.t.fill(0);for(const j of [10,11,12])state.t[j]=prior[j];
+    if(!enabled||isolation||ids.length<4)return {state,affinity,work,cost:0,matter:0,gates:null,enabled:false};
+    const requests=[];
+    for(const i of ids){
+      const ex=net.exposure[i]||0,ns=net.adj[i],nut=o.nut[i]||0,load=clamp(loads?.[i]||net.pressure[i]||0);
+      const demand=ex*(.16+.68*load+.18*(1-nut)),old=state.level[i];
+      const viable=ex>.17&&nut>.40&&p.energy>.40;
+      state.level[i]=viable&&demand>.09?Math.min(15,old+1):Math.max(0,old-1);
+      if(ex<.12&&state.thickness[i]){state.thickness[i]--;if(!state.thickness[i])state.integrity[i]=0;state.t[2]++;continue;}
+      if(!viable||state.level[i]<4)continue;
+      const neighbors=ns.filter(j=>net.exposure[j]>.17&&state.thickness[j]>0),repair=(k(g[i])===5?1:0)+ns.filter(j=>k(g[j])===5&&o.nut[j]>.44).length;
+      const target=Math.max(1,Math.min(7,Math.ceil(1+5*load+1.2*ex)));
+      if(state.thickness[i]&&state.integrity[i]<12&&repair)requests.push({i,repair:true,priority:2+(15-state.integrity[i])/15+load,price:SKIN_REPAIR});
+      else if(state.thickness[i]<target&&(state.thickness[i]===0||state.integrity[i]>=12))requests.push({i,repair:false,priority:demand+.12*Math.min(3,neighbors.length)+.08*state.level[i]/15,price:SKIN_UNIT});
+      // Coating benefits are tied to actual exposure, not the cell's slot or role.
+      affinity[i]=clamp(demand);
+    }
+    let used=0;
+    for(const q of requests.sort((a,b)=>b.priority-a.priority||a.i-b.i)){
+      if(used+q.price>budget+1e-9)continue;
+      if(q.repair){state.integrity[q.i]=Math.min(15,state.integrity[q.i]+4);state.t[1]++;}
+      else{state.thickness[q.i]++;state.integrity[q.i]=15;state.t[0]++;}
+      used+=q.price;work[q.i]=(work[q.i]||0)+q.price*.8;
+    }
+    const cost=used>0?Math.min(SKIN_COST,Math.ceil((used*.010-1e-12)*10000)/10000):0;
+    state.t[3]=r(used);state.t[4]=cost;state.t[11]=Math.min(1e7,prior[11]+state.t[0]);state.t[12]=Math.min(1e7,prior[12]+state.t[1]);
+    return {state,affinity,work,cost,matter:r(used),gates:skinGates(g,net,o,state),enabled:true};
+  }
+  function skinFinish(g,net,o,flow,plan,loads,action,locomotion,isolation){
+    if(!plan||isolation||net.ids.length<4)return plan;
+    const s=plan.state,t=s.t,gates=plan.enabled?skinGates(g,net,o,s):null;
+    let loss=0,prevented=0,used=0;
+    // Boundary wear represents mechanical work dissipated at exposed cells;
+    // nutrient stock is converted to modeled waste, never added or removed
+    // silently. An identical unprotected arm has the same exposure mechanism.
+    for(const i of net.ids){
+      const substrate=Math.min(flow.nut[i],plan.work[i]||0);flow.nut[i]-=substrate;used+=substrate;
+      const ex=net.exposure[i]||0,pressure=Math.max(net.pressure[i]||0,net.shapes[i]?.strain||0),load=clamp(Math.max(loads?.[i]||0,pressure));
+      const motion=action===4?0:clamp((locomotion?.attempted||0)*3),stress=clamp(.68*load+.32*motion);
+      const wear=Math.min(flow.nut[i],Math.max(0,1-flow.waste[i]),.014*ex*clamp((stress-.16)/.84));
+      const shield=gates?.protection[i]||0,actual=wear*(1-shield);
+      flow.nut[i]-=actual;flow.waste[i]+=actual;loss+=actual;prevented+=wear-actual;
+      if(plan.enabled&&s.thickness[i]&&stress>.58&&wear>.001){s.integrity[i]=Math.max(0,s.integrity[i]-(stress>.85?2:1));if(!s.integrity[i]){s.thickness[i]--;s.integrity[i]=s.thickness[i]?8:0;t[2]++;}}
+    }
+    t[5]=r(loss);t[6]=r(prevented);t[7]=r(flow.skinRestrictedIntake||0);t[8]=r(flow.skinRestrictedClearance||0);t[9]=r(used);
+    if(plan.enabled&&(t[0]||t[1]||prevented>0))t[10]=Math.min(1e7,t[10]+1);
+    return plan;
+  }
+  const skin=Object.freeze({read:skinRead,pack:skinPack,inspect:skinInspect,plan:skinPlan,finish:skinFinish,gates:skinGates,reset:skinReset});
+  function flow(g,net,o,energy,p,cues,env,isolation,policy=null,social=null,alleles=null,circulationOptions=null,hormones=null,hepaticOptions=null,renalOptions=null,surface=null){
+    const activity=p.metabolicActivity??1,ids=net.ids,nut=o.nut.slice(),waste=o.waste.slice(),n=ids.length,effort=[],assistance=[],exchangeWork=[];let intake=0,flux=0,clearance=0,coordinatedFlux=0,coordinatedClearance=0,coordinatedUtility=0,endocrineClearance=0,maintenanceSaved=0,skinRestrictedIntake=0,skinRestrictedClearance=0;
     // Local carrier stock is a separate normalized delivery pool, not additional global energy.
     const expression=[];for(const i of ids)expression[i]=geneExpression(alleles?.[i]);
     const weights=ids.map(i=>net.exposure[i]*(k(g[i])===2&&isolation!==2?2.4:1)*expression[i].capture);
     const total=weights.reduce((a,x)=>a+x,0),incoming=(p.ambient+p.harvest)*n*.9;
     for(let j=0;j<n;j++){
-      const i=ids[j],supply=Math.min(1-(nut[i]||0),incoming*weights[j]/Math.max(.001,total));
+      const i=ids[j],share=incoming*weights[j]/Math.max(.001,total),supply=Math.min(1-(nut[i]||0),share*(surface?.intake[i]??1));
+      skinRestrictedIntake+=Math.min(1-(nut[i]||0),share)-supply;
       nut[i]=clamp((nut[i]||0)+supply);intake+=supply;waste[i]=clamp(waste[i]||0);
     }
     // Pairwise conservative transfer; transport cells increase conductance along real contacts.
@@ -1338,7 +1429,7 @@
     if(pumped)flux+=pumped.stats.nutrientFlux;
     const liver=hepaticOptions?hepaticProcess(g,net,nut,waste,p,isolation,hepaticOptions.prior,hormones):null;
     if(liver)clearance+=liver.clearance;
-    const kidney=renalOptions?renalProcess(g,net,nut,waste,p,isolation,renalOptions.prior,hormones):null;
+    const kidney=renalOptions?renalProcess(g,surface?{...net,exposure:net.exposure.map((x,i)=>x*(surface.outlet[i]??1))}:net,nut,waste,p,isolation,renalOptions.prior,hormones):null;
     if(kidney)clearance+=kidney.clearance;
     for(const i of ids){
       const choice=policy?.[i],exchange=choice===1&&isolation!==3&&net.adj[i].length>0,clear=choice===2&&isolation!==5&&waste[i]>.015;
@@ -1351,14 +1442,14 @@
       const used=Math.min(nut[i],upkeep+extra+regulatedWork);
       nut[i]-=used;waste[i]=clamp(waste[i]+used*.42);
       const repair=k(g[i])===5&&isolation!==5,metab=k(g[i])===2&&isolation!==2;
-      const baseClear=(.003+net.exposure[i]*(.025+(repair?.09:0)+(metab?.045:0))+(clear?extra*2:0))*expression[i].clearance*(.65+.35*activity)*(1-.20*conserve);
+      const surfaceClear=net.exposure[i]*(.025+(repair?.09:0)+(metab?.045:0)),factor=expression[i].clearance*(.65+.35*activity)*(1-.20*conserve),baseClear=(.003+surfaceClear*(surface?.outlet[i]??1)+(clear?extra*2:0))*factor;
       const coordinated=clear&&social?.enabled?extra*.7*(social.remote[i]?.[1]||0)*social.throttle:0;
-      const ordinary=Math.min(waste[i],baseClear+coordinated),regulatedClear=Math.min(Math.max(0,waste[i]-ordinary),regulatedWork*3);
+      const ordinary=Math.min(waste[i],baseClear+coordinated);skinRestrictedClearance+=Math.max(0,Math.min(waste[i],baseClear+coordinated+surfaceClear*(1-(surface?.outlet[i]??1))*factor)-ordinary);const regulatedClear=Math.min(Math.max(0,waste[i]-ordinary),regulatedWork*3);
       const cleared=ordinary+regulatedClear;endocrineClearance+=regulatedClear;
       const additional=Math.max(0,ordinary-Math.min(waste[i],baseClear));coordinatedClearance+=additional;coordinatedUtility+=additional;assistance[i]=(assistance[i]||0)+additional;
       waste[i]-=cleared;clearance+=cleared;
     }
-    return {nut,waste,flux:r(flux),intake:r(intake),clearance:r(clearance),effort,assistance,hepatic:liver,renal:kidney,endocrineClearance:r(endocrineClearance),maintenanceSaved:r(maintenanceSaved),circulation:pumped?.stats,circulationAffinity:pumped?.affinity,coordinatedFlux:r(coordinatedFlux),coordinatedClearance:r(coordinatedClearance),coordinatedUtility:r(coordinatedUtility)};
+    return {nut,waste,flux:r(flux),intake:r(intake),clearance:r(clearance),effort,assistance,hepatic:liver,renal:kidney,endocrineClearance:r(endocrineClearance),maintenanceSaved:r(maintenanceSaved),circulation:pumped?.stats,circulationAffinity:pumped?.affinity,coordinatedFlux:r(coordinatedFlux),coordinatedClearance:r(coordinatedClearance),coordinatedUtility:r(coordinatedUtility),skinRestrictedIntake:r(skinRestrictedIntake),skinRestrictedClearance:r(skinRestrictedClearance)};
   }
   function inspect(g,net,o,isolation,p){
     const ids=net.ids,n=Math.max(1,ids.length),support=ids.filter(i=>k(g[i])===6),muscle=ids.filter(i=>k(g[i])===7);
@@ -1372,5 +1463,5 @@
     const transport=ids.filter(i=>k(g[i])===3),conduits=transport.reduce((a,i)=>a+net.adj[i].filter(j=>j>i&&k(g[j])===3).length,0);
     return {...integration(g,net,o,isolation).metrics,...(p?{architecture:tissueArchitecture(g,net,o,p)}:{}),supportStrain,skeletalLinks,contractileLinks,motorLinks,attachments,conduits,stiffness:r(stiffness),nutrients:r(ids.reduce((a,i)=>a+(o.nut[i]||0),0)/n),waste:r(ids.reduce((a,i)=>a+(o.waste[i]||0),0)/n),excitation:r(ids.reduce((a,i)=>a+(o.exc[i]||0),0)/n),x:o.h[0],y:o.h[1],z:height(o),distance:o.h[2],lastDistance:o.h[3],work:o.h[4],flux:o.h[5],clearance:o.h[6],intake:o.h[7],contraction:o.h[8],load:o.h[9]};
   }
-  root.AriOrganogenesis=Object.freeze({cellMind,collective,genetics,circulation,endocrine,hepatic,renal,apoptosis,cns,immune,receptors,developmentalStress,developmentalAffinity,principalFiber,tissueArchitecture,effective,legacy,read,pack,integration,prepare,flow,inspect,habitat,move,steer,locomote,patches,patchPositions,obstacles,GAITS});
+  root.AriOrganogenesis=Object.freeze({cellMind,collective,genetics,circulation,endocrine,hepatic,renal,apoptosis,cns,immune,receptors,skin,developmentalStress,developmentalAffinity,principalFiber,tissueArchitecture,effective,legacy,read,pack,integration,prepare,flow,inspect,habitat,move,steer,locomote,patches,patchPositions,obstacles,GAITS});
 })(globalThis);
