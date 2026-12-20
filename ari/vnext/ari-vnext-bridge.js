@@ -70,10 +70,11 @@ window.AriVNextBridge = {
     // Use current signed-in account telemetry, never a user-authored override or full body snapshot.
     if (window.AriBodyPerception?.relevant(text, history)) {
       context.bodyPerception = window.AriLifeHome?.getBodyPerception(session?.user?.id) || window.AriBodyPerception.unavailable();
+      if(currentBodyFeedback?.interoception)context.bodyFeedback=currentBodyFeedback;
     } else {
       const feedback = currentBodyFeedback;
       // Only active conversational pressure travels on ordinary turns; full geometry remains opt-in by relevance.
-      if (feedback && (feedback.work || feedback.evidenceGap || feedback.memoryDemand || feedback.semanticNovelty || feedback.semanticAmbiguity || feedback.socialSalience || feedback.semanticIntegration)) context.bodyFeedback = feedback;
+      if (feedback && (feedback.interoception || feedback.work || feedback.evidenceGap || feedback.memoryDemand || feedback.semanticNovelty || feedback.semanticAmbiguity || feedback.socialSalience || feedback.semanticIntegration)) context.bodyFeedback = feedback;
     }
     const surface = options?.page || options?.surface || window.location.pathname || "unknown";
     const turnId = normalizeTurnId(options?.turnId || options?.requestId) || makeTurnId();
@@ -174,7 +175,7 @@ window.AriVNextBridge = {
     // Observe only a completed successful server response, for this same signed-in account.
     // The organism receives numeric evidence, not a topic, transcript, model instruction or forced mutation.
     if (!signal?.aborted && data?.success === true && data?.ready === true && data?.turnId === turnId && !data?.idempotency?.replayed) {
-      try { window.AriLifeHome?.recordConversation?.(session?.user?.id, turnId, data); } catch { /* optional organism feedback cannot break chat */ }
+      try { window.AriLifeHome?.recordConversation?.(session?.user?.id, turnId, data,currentBodyFeedback?.tick); } catch { /* optional organism feedback cannot break chat */ }
     }
 
     // Reflection is deliberately not awaited. Ari's visible response remains on

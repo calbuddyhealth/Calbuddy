@@ -163,7 +163,7 @@ export function buildRelevantContext(turn = {}, route = {}) {
     selected.bodyPerception = bodyPerception.normalize(source.bodyPerception) || bodyPerception.unavailable();
   } else if (!route.creativeConversation) {
     const feedback = bodyPerception.normalizeFeedback(source.bodyFeedback);
-    if (feedback && (feedback.work || feedback.evidenceGap || feedback.memoryDemand || feedback.semanticNovelty || feedback.semanticAmbiguity || feedback.socialSalience || feedback.semanticIntegration)) selected.bodyFeedback = feedback;
+    if (feedback && (feedback.interoception || feedback.work || feedback.evidenceGap || feedback.memoryDemand || feedback.semanticNovelty || feedback.semanticAmbiguity || feedback.socialSalience || feedback.semanticIntegration)) selected.bodyFeedback = feedback;
   }
   // Persistent memory is protected conversational context. If retrieval or a
   // verified memory action supplied it, keep it model-facing regardless of

@@ -1,5 +1,6 @@
 import { isOwnerUltraRoute } from "./owner-ultra.js";
 import { newExperienceMarker, experienceInstruction, consumeExperience } from "./experience-appraisal.js";
+import embodiment from "../../../js/ari-body-perception.js";
 // ARI vNext — model-first orchestration through OpenAI Responses API.
 
 import { reviewExplicitApplicationIntent } from "./action-intent-verifier.js";
@@ -2297,7 +2298,8 @@ export async function callResponses({ turn, policy, instructions, input, tools =
   const conversationPolicy = selectConversationPolicy({ turn, policy, route: conversationRoute, safety: classifySafety(turn, conversationRoute) });
   instructions = String(instructions || "") + conversationPolicyInstruction(conversationPolicy.id);
   const experienceMarker = turn?.context?.bodyExperienceRequested === true ? newExperienceMarker() : null;
-  if (experienceMarker) instructions += experienceInstruction(experienceMarker);
+  const allowIntent=!!(!conversationRoute.creativeConversation&&embodiment.normalizeFeedback(turn?.context?.bodyFeedback||turn?.context?.bodyPerception?.cognitive)?.interoception);
+  if (experienceMarker) instructions += experienceInstruction(experienceMarker,allowIntent);
 
   const controller = new AbortController();
   const startedAt = Date.now();
@@ -2404,7 +2406,7 @@ export async function callResponses({ turn, policy, instructions, input, tools =
     while (attempts < MAX_PROVIDER_ATTEMPTS) {
       const attempt = await send(buildBody(activeModel, routingFallback?.from || null, { forceFreshReasoning }));
       if (attempt.response.ok) {
-        if (experienceMarker) consumeExperience(attempt.data, experienceMarker);
+        if (experienceMarker) consumeExperience(attempt.data, experienceMarker,allowIntent);
         attempt.data._ariPromptBudget = promptBudgetTelemetry({ instructions: attempt.body.instructions, input: attempt.body.input });
         attempt.data._ariContextRender = input?.contextRender || null;
         attempt.data._ariConversationPolicy = conversationPolicy;

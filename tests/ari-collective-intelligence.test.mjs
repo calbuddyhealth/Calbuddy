@@ -65,21 +65,21 @@ test("network trains in live runtime, survives roundtrip and never resets existi
  assert.equal(B.inspect(migrated.live.body).collective.cycles,0);for(const k of ["grid","mech","org","cellMind"])assert.deepEqual(migrated.live.body[k],b[k]);
  assert.deepEqual(L.step(s,{dormant:true}).live.body,b);
  const before=JSON.stringify(s),rows=L.organProbe(s),report=AriLabReport.liveReport(s,"test",[{rows}]);
- assert.equal(JSON.stringify(s),before);assert.equal(report.modelRevision,12);assert.equal(report.collectiveIntelligence.messages,m.messages);
+ assert.equal(JSON.stringify(s),before);assert.equal(report.modelRevision,14);assert.equal(report.collectiveIntelligence.messages,m.messages);
  assert.equal(rows.filter(x=>x.label.startsWith("Collective 12-cycle")).length,3);assert.equal(rows.filter(x=>x.label.startsWith("Neural efficiency")).length,5);
  assert.equal(P.observe(s,null,Date.now()).collective[2],m.messages);
  console.log("Live social counters at 80 active cycles:",JSON.stringify(m));
  console.log("Paired fixed-body stress probe:",JSON.stringify(rows.filter(x=>x.label.startsWith("Collective 12-cycle"))));
 });
-test("v7 restores collective memory from cloud even if a previous revision tab reports a newer timestamp",async()=>{
+test("v8 restores genome and collective memory from cloud even if a previous revision tab reports a newer timestamp",async()=>{
  const id="collective-session",store=new Map();let s=L.create(id,1000);for(let i=0;i<18;i++)s=L.step(s);
- const old=structuredClone(s);old.live.body.collective={v:2,c:s.live.body.collective.c,t:s.live.body.collective.t.slice(0,14)};old.updatedAt=s.updatedAt+1000;store.set("arixp.life.v6:"+id,JSON.stringify(old));
+ const old=structuredClone(s);delete old.live.body.genetics;delete old.live.eco;old.updatedAt=s.updatedAt+1000;store.set("arixp.life.v7:"+id,JSON.stringify(old));
  const client={from(){const q={select(){return q;},eq(){return q;},maybeSingle:async()=>({data:{state:s}})};return q;}};
  const ctx=vm.createContext({Date:class extends Date{static now(){return s.updatedAt+2000;}},calbuddySupabase:client,localStorage:{getItem:k=>store.get(k)||null,setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)},document:{hidden:false,addEventListener(){},removeEventListener(){}},setInterval:()=>1,clearInterval(){},addEventListener(){},removeEventListener(){}});
  for(const f of ["ari-life-engine","ari-mechanogenesis","ari-organogenesis","ari-morphogenesis","ari-communication","ari-semiogenesis","ari-life-runtime","ari-life-session"])vm.runInContext(fs.readFileSync(new URL("../js/"+f+".js",import.meta.url),"utf8"),ctx);
  const session=ctx.AriLifeSession.open(id);await new Promise(setImmediate);
- assert.equal(session.getState().live.body.collective.c,s.live.body.collective.c);
- assert.ok(store.has("arixp.life.v7:"+id));store.set("arixp.life.v6:"+id,JSON.stringify({...old,updatedAt:999999999}));session.touch();assert.equal(session.getState().live.body.collective.c,s.live.body.collective.c);session.close();
+ assert.equal(session.getState().live.body.collective.c,s.live.body.collective.c);assert.equal(session.getState().live.body.genetics.c,s.live.body.genetics.c);
+ assert.ok(store.has("arixp.life.v8:"+id));store.set("arixp.life.v7:"+id,JSON.stringify({...old,updatedAt:999999999}));session.touch();assert.equal(session.getState().live.body.collective.c,s.live.body.collective.c);assert.equal(session.getState().live.body.genetics.c,s.live.body.genetics.c);session.close();
 });
 test("revision 11 migrates prior signals and learned gain, then retains sub-revision-10 reward increments",()=>{
  const {g,net,stock}=chain(),ids=M.ids(g),A="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";

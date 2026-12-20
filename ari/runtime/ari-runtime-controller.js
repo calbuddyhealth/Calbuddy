@@ -43,7 +43,7 @@
     "ari/vnext/ari-vnext-training-context.js?v=1.3.0",
     "ari/vnext/ari-vnext-action-adapter.js?v=1.7.0",
     "ari/vnext/ari-vnext-activity-adapter.js?v=1.1.0",
-    "ari/vnext/ari-vnext-bridge.js?v=1.15.3",
+    "ari/vnext/ari-vnext-bridge.js?v=1.15.4",
     "ari/vnext/ari-vnext-context-guard.js?v=1.2.5",
     "ari/vnext/ari-vnext-initiative.js?v=1.2.1"
   ];

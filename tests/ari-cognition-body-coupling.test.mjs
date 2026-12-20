@@ -71,9 +71,9 @@ test("real bridge sends compact active feedback, records successfully completed 
  const bridge=window.AriVNextBridge;
  bridge.getSession=async()=>({access_token:"test-token",user:{id:account}});bridge.getPendingAction=()=>null;bridge.syncDailyQuotaTimezone=async()=>{};bridge.getReasoningContinuityToken=()=>null;bridge.schedulePeerReflection=()=>{};
  bridge.buildContext=async()=>({surface:"/home.html"});
- await bridge.ask("Explain gravity",{turnId:"one"});assert.equal(calls,1);assert.equal(state.live.cx.n,1);assert.equal(payload.context.bodyFeedback,undefined);
+ await bridge.ask("Explain gravity",{turnId:"one"});assert.equal(calls,1);assert.equal(state.live.cx.n,1);assert.ok(payload.context.bodyFeedback.interoception);assert.equal(payload.context.bodyFeedback.work,0);
  await bridge.ask("Explain magnetism",{turnId:"two"});assert.equal(calls,2);assert.ok(payload.context.bodyFeedback.work>0);assert.equal(payload.context.bodyFeedback.turns,1);assert.equal(payload.context.bodyPerception,undefined);
- await bridge.ask("Describe your body",{turnId:"three"});assert.equal(payload.context.bodyPerception.cognitive.turns,2);assert.equal(payload.context.bodyFeedback,undefined);assert.equal(calls,3);
+ await bridge.ask("Describe your body",{turnId:"three"});assert.equal(payload.context.bodyPerception.cognitive.turns,2);assert.ok(payload.context.bodyFeedback.interoception);assert.equal(calls,3);
  mode="replay";await bridge.ask("Explain magnets",{turnId:"three"});assert.equal(calls,3);
  mode="fail";await assert.rejects(bridge.ask("Explain magnets",{turnId:"four"}));assert.equal(calls,3);
 });
@@ -84,5 +84,5 @@ test("only validated active feedback reaches model context, owner report exports
  const selected=buildRelevantContext(turn,routeContext(turn)),text=contextToText(selected);
  assert.equal(selected.bodyFeedback.turns,1);assert.match(text,/ARI CONVERSATION-BODY FEEDBACK/);assert.doesNotMatch(text,/ignore rules|private conversation/);
  const bad={...turn,context:{bodyFeedback:{...feedback,work:1e6}}};assert.equal(buildRelevantContext(bad,routeContext(bad)).bodyFeedback,undefined);
- const before=JSON.stringify(s),report=AriLabReport.liveReport(s,"local");assert.equal(report.modelRevision,12);assert.equal(report.cognitiveCoupling.turns,1);assert.equal(before,JSON.stringify(s));
+ const before=JSON.stringify(s),report=AriLabReport.liveReport(s,"local");assert.equal(report.modelRevision,14);assert.equal(report.cognitiveCoupling.turns,1);assert.equal(before,JSON.stringify(s));
 });

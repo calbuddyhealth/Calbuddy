@@ -17,13 +17,13 @@
   }
   // Completed chat episodes arrive as bounded numeric observations only. No text, raw topic,
   // private emotional state, account identity or provider credentials enter organism storage.
-  const cxSeed=()=>({v:1,q:[0,0,0],n:0,m:0,c:0,e:0,h:"",a:[0,0,0,0,0,0,0],p:NAV_ALPHABET[0].repeat(30)});
+  const cxSeed=()=>({v:1,q:[0,0,0],n:0,m:0,c:0,e:0,h:"",a:[0,0,0,0,0,0,0],p:NAV_ALPHABET[0].repeat(30),b:[0,0,0,0,0,0,50,50,50,0]});
   function hydrateCx(raw){
     const fresh=cxSeed();if(raw?.v!==1)return fresh;
     return {...fresh,q:fresh.q.map((_,i)=>integer(raw.q?.[i],100)),n:integer(raw.n),m:Math.min(integer(raw.m),integer(raw.n)),c:integer(raw.c),e:integer(raw.e,1e9),
       h:typeof raw.h==="string"&&/^(?:[0-9a-z]{7}){0,8}$/.test(raw.h)?raw.h:"",
       a:fresh.a.map((_,i)=>integer(raw.a?.[i],i===0?integer(raw.n):100)),
-      p:typeof raw.p==="string"&&raw.p.length===30&&[...raw.p].every(x=>NAV_ALPHABET.includes(x))?raw.p:fresh.p};
+      p:typeof raw.p==="string"&&raw.p.length===30&&[...raw.p].every(x=>NAV_ALPHABET.includes(x))?raw.p:fresh.p,b:Array.isArray(raw.b)&&raw.b.length===10?raw.b.map((x,i)=>i===9?Math.round(bounded(x,-100,100,0)):integer(bounded(x,0,i===0?3:i===1?1:i>=6?100:1e7,fresh.b[i]))):fresh.b};
   }
   const validAppraisal=a=>a?.v===1&&Number.isInteger(a.kind)&&a.kind>=0&&a.kind<=4&&Array.isArray(a.values)&&a.values.length===5&&a.values.every(v=>Number.isInteger(v)&&v>=0&&v<=3);
   // Five compact learned expectation profiles. Categories distinguish experiences for prediction,
@@ -43,7 +43,7 @@
     return {a,p};
   }
   const tokenCount=v=>Number.isSafeInteger(v)&&v>=0?Math.min(v,1000000):0;
-  function conversationEvidence(result){
+  function conversationEvidence(result,observedTick){
     if(result?.success!==true||result?.ready!==true||result?.idempotency?.replayed===true)return null;
     const u=result.provider?.usage,output=tokenCount(u?.output_tokens??u?.completion_tokens),
       reasoning=tokenCount(u?.output_tokens_details?.reasoning_tokens??u?.completion_tokens_details?.reasoning_tokens),
@@ -54,7 +54,9 @@
     const appraisal=validAppraisal(result.provider?.experienceAppraisal)?{v:1,kind:result.provider.experienceAppraisal.kind,values:result.provider.experienceAppraisal.values.slice()}:null;
     if(!output&&!reasoning&&!missing&&!memory&&!appraisal)return null;
     const work=clamp(.38*Math.log2(1+output)/11+.62*Math.log2(1+reasoning)/12);
-    return {work:Math.min(100,Math.round(work*100)),gap:Math.min(100,missing*20),memory:memory?1:0,...(appraisal?{appraisal}:{})};
+    const goal=result.provider?.experienceAppraisal?.intent;
+    const intent=appraisal&&Number.isInteger(goal)&&goal>=1&&goal<=3&&Number.isInteger(observedTick)&&observedTick>=0?{goal,tick:observedTick}:null;
+    return {work:Math.min(100,Math.round(work*100)),gap:Math.min(100,missing*20),memory:memory?1:0,...(appraisal?{appraisal}:{}),...(intent?{intent}:{})};
   }
   function receipt(id){
     if(typeof id!=="string"||!id.length||id.length>200)return null;
@@ -66,7 +68,13 @@
     if(!stamp||!valid||(!e.work&&!e.gap&&!e.memory&&!validAppraisal(e.appraisal)))return s;
     const c=hydrateCx(s.live.cx),prior=c.h.match(/.{7}/g)||[];
     if(prior.includes(stamp))return s;
-    const cx={...c,...learnExperience(c,e.appraisal),q:[Math.min(100,c.q[0]+Math.ceil(.72*e.work)),Math.min(100,c.q[1]+Math.ceil(.65*e.gap)),Math.min(100,c.q[2]+35*e.memory)],n:Math.min(1e7,c.n+1),m:Math.min(1e7,c.m+e.memory),h:[...prior,stamp].slice(-8).join("")};
+    const b=c.b.slice(),goal=e.intent?.goal,tick=e.intent?.tick;
+    if(Number.isInteger(goal)&&goal>=1&&goal<=3&&Number.isInteger(tick)){
+      b[2]=integer(b[2]+1);
+      if(tick>s.tick||s.tick-tick>8)b[5]=integer(b[5]+1);
+      else{if(b[0])b[5]=integer(b[5]+1);b[0]=goal;b[1]=1;}
+    }
+    const cx={...c,b,...learnExperience(c,e.appraisal),q:[Math.min(100,c.q[0]+Math.ceil(.72*e.work)),Math.min(100,c.q[1]+Math.ceil(.65*e.gap)),Math.min(100,c.q[2]+35*e.memory)],n:Math.min(1e7,c.n+1),m:Math.min(1e7,c.m+e.memory),h:[...prior,stamp].slice(-8).join("")};
     return {...s,updatedAt:Math.max(s.updatedAt+1,now),live:{...s.live,cx}};
   }
   function cognitiveDemand(s,active=true){
@@ -76,15 +84,27 @@
     const cost=round(.006*work*(1-.35*f.sensing)+.0015*gap+.002*memory*(1-.4*f.transport)+(.0025*novelty+.002*ambiguity+.0015*salience+.002*integration)*(1-.25*f.sensing));
     return {work,gap,memory,novelty,ambiguity,salience,integration,cost,fatigue:round(.008*work+.003*gap+.002*memory+.003*novelty+.002*ambiguity+.002*salience+.002*integration)};
   }
-  function advanceCx(raw,demand,dormant){
+  function advanceCx(raw,demand,dormant,decision=null,actualDrive=0){
     const c=hydrateCx(raw),q=c.q.map(x=>Math.max(0,Math.floor(x*(dormant?.65:.86))-1));
     const a=c.a.map((x,i)=>i===0||i===6?x:Math.max(0,Math.floor(x*(dormant?.65:.87))-1));
     const affected=!dormant&&(c.q.some(Boolean)||c.a.slice(1,5).some(Boolean));
-    return {...c,q,a,c:Math.min(1e7,c.c+(affected?1:0)),e:Math.min(1e9,c.e+(affected?Math.round(demand.cost*10000):0))};
+    const b=c.b.slice();
+    // Each valid proposal is consumed once. Sleep/hidden or invalid choices cannot
+    // execute a queued cognitive intention. Only realized changed actions train.
+    if(b[0]){
+      if(dormant||!decision?.eligible)b[5]=integer(b[5]+1);
+      else {
+        b[3]=integer(b[3]+1);
+        if(decision.changed){b[4]=integer(b[4]+1);const reward=clamp(8*(decision.baselineDrive-actualDrive),-1,1);
+          b[9]=Math.round(100*reward);const at=5+b[0];b[at]=Math.round(clamp(.88*b[at]+.12*(50+50*reward),0,100));}
+      }
+      b[0]=0;b[1]=0;
+    }
+    return {...c,q,a,b,c:Math.min(1e7,c.c+(affected?1:0)),e:Math.min(1e9,c.e+(affected?Math.round(demand.cost*10000):0))};
   }
   function cognitiveSummary(s){
     const c=hydrateCx(s.live.cx);
-    return {work:c.q[0]/100,evidenceGap:c.q[1]/100,memoryDemand:c.q[2]/100,turns:c.n,memoryWrites:c.m,affectedCycles:c.c,extraEnergy:round(c.e/10000),semanticTurns:c.a[0],semanticNovelty:c.a[1]/100,semanticAmbiguity:c.a[2]/100,socialSalience:c.a[3]/100,semanticIntegration:c.a[4]/100,semanticResolution:c.a[5]/100,semanticSurprise:c.a[6]/100,learnedProfiles:[0,6,12,18,24].filter(i=>c.p[i]!==NAV_ALPHABET[0]).length};
+    return {work:c.q[0]/100,evidenceGap:c.q[1]/100,memoryDemand:c.q[2]/100,turns:c.n,memoryWrites:c.m,affectedCycles:c.c,extraEnergy:round(c.e/10000),semanticTurns:c.a[0],semanticNovelty:c.a[1]/100,semanticAmbiguity:c.a[2]/100,socialSalience:c.a[3]/100,semanticIntegration:c.a[4]/100,semanticResolution:c.a[5]/100,semanticSurprise:c.a[6]/100,learnedProfiles:[0,6,12,18,24].filter(i=>c.p[i]!==NAV_ALPHABET[0]).length,embodied:{pendingGoal:c.b[0],proposed:c.b[2],evaluated:c.b[3],changed:c.b[4],rejected:c.b[5],reliability:c.b.slice(6,9).map(x=>x/100),lastForecastRelativeReward:c.b[9]/100}};
   }
   function selectGait(s,t){
     const nav=s.live.nav||navSeed(),count=nav.n.reduce((a,b)=>a+b,0);
@@ -108,7 +128,7 @@
     return {...nav,q,n,gait:action===4?-1:gait,seen:nav.seen|bit|(1<<destination),sampled:action===4?nav.sampled:nav.sampled|bit,blocked:attempted>distance+.015?nav.blocked|(1<<destination):nav.blocked,atlas,distance:round(Math.min(1e6,nav.distance+distance)),progress:round(clamp(nav.progress+progress,-1e6,1e6)),lastProgress:progress,lastThrust:thrust,attempt:attempted};
   }
   function initial(s){
-    return {v:VERSION,nav:navSeed(),cx:cxSeed(),body:body.seed(),comm:communication.seed(),semi:signs.seed(),lastCycleAt:s.updatedAt,reserve:.18,fatigue:.22,weights:seedWeights(s.seed),pred:Array.from({length:4},()=>[1,0]),updates:0,
+    return {v:VERSION,eco:"____",nav:navSeed(),cx:cxSeed(),body:body.seed(),comm:communication.seed(),semi:signs.seed(),lastCycleAt:s.updatedAt,reserve:.18,fatigue:.22,weights:seedWeights(s.seed),pred:Array.from({length:4},()=>[1,0]),updates:0,
       thinkingCycles:0,thinkingSignals:0,activeCycles:0,dormantCycles:0,restCycles:0,forageCycles:0,
       drive:0,forecastError:.2,lastChoice:4,languageEffects:[0,0],activation:Array(H).fill(0),
       // Inherited appearance traits remain individual; morphology plastically follows lived activity.
@@ -118,7 +138,7 @@
   function hydrate(raw,seed,now=Date.now()){
     const s=base.hydrate(raw,seed,now),fresh=initial(s),v=raw?.seed===s.seed&&raw?.live?.v===VERSION?raw.live:null;
     if(!v)return {...s,live:{...fresh,morphology:s.growth}};
-    const clean={...fresh,nav:hydrateNav(v.nav),cx:hydrateCx(v.cx),body:body.hydrate(v.body),comm:communication.hydrate(v.comm),semi:signs.hydrate(v.semi)};
+    const clean={...fresh,eco:typeof v.eco==="string"&&/^[A-Za-z0-9_-]{4}$/.test(v.eco)?v.eco:fresh.eco,nav:hydrateNav(v.nav),cx:hydrateCx(v.cx),body:body.hydrate(v.body),comm:communication.hydrate(v.comm),semi:signs.hydrate(v.semi)};
     clean.lastCycleAt=bounded(v.lastCycleAt,0,now,s.updatedAt);
     for(const k of ["fatigue","drive","forecastError","morphology","lastAmbient","lastHarvest","lastCost"])clean[k]=unit(v[k],fresh[k]);
     clean.reserve=bounded(v.reserve,0,RESERVE_MAX,fresh.reserve);
@@ -143,9 +163,27 @@
     return {...s,live:clean};
   }
   function create(seed,now=Date.now()){return hydrate(base.create(seed,now),seed,now);}
+  // Account-seeded, persistent ecology. No device browsing, real sensor or
+  // location data. The substrate is independent of browser and device.
+  function ecology(s){
+    const seed=s.seed,stock=s.live.eco||"____",period=48+Math.floor(base.noise(seed,0,511)*48);
+    return {period,ambientScale:round(.92+.16*base.noise(seed,0,512)),patches:Array.from({length:4},(_,i)=>({
+      patch:i+1,fertility:round(.75+.30*base.noise(seed,i,513)),regrowth:round(.023+.038*base.noise(seed,i,514)),phase:round(base.noise(seed,i,515)),available:Math.max(0,NAV_ALPHABET.indexOf(stock[i]))/63
+    }))};
+  }
   function field(s,t,environment,sector){
-    const epoch=Math.floor(t/(environment==="shift"?12:60)),favored=(s.seed+epoch)%4;
-    return clamp(((sector===favored?.83:.12+.13*base.noise(s.seed,epoch,sector+11))+.12*base.noise(s.seed,t,sector))*(environment==="scarcity"?.48:1));
+    const eco=ecology(s),patch=eco.patches[sector],epoch=Math.floor(t/(environment==="shift"?12:eco.period)),favored=(s.seed+epoch)%4;
+    const seasonal=.94+.06*Math.sin(2*Math.PI*(t/eco.period+patch.phase));
+    const baseline=(sector===favored?.83:.12+.13*base.noise(s.seed,epoch,sector+11))+.12*base.noise(s.seed,t,sector);
+    return clamp(baseline*patch.fertility*seasonal*patch.available*(environment==="scarcity"?.48:1));
+  }
+  function advanceEcology(s,action,harvest,dormant){
+    if(dormant)return s.live.eco||"____";
+    return ecology(s).patches.map((patch,i)=>{
+      const regenerated=Math.min(1,patch.available+patch.regrowth);
+      const consumed=action===i?Math.max(0,harvest)*1.05:0;
+      return NAV_ALPHABET[Math.round(clamp(regenerated-consumed)*63)];
+    }).join("");
   }
   function senses(s,t,environment){
     const f=body.capabilities(s.live.body);
@@ -173,7 +211,7 @@
   function physiology(s,action,resource,environment,thinking,t,cognitiveActive=true){
     const rest=action===4, scarcity=environment==="scarcity",l=s.live,f=body.capabilities(l.body);
     const habitat=root.AriOrganogenesis.habitat({h:[f.x,f.y,0,0,0,0,0,0,0,0,f.z]},action);
-    const ambient=(.019+.007*base.noise(s.seed,t,31))*(scarcity?.32:1);
+    const ambient=(.019+.007*base.noise(s.seed,t,31))*ecology(s).ambientScale*(scarcity?.32:1);
     const harvest=rest?0:resource*(.077+(l.traits[0]-.5)*.01)*(1+.30*f.metabolism)*habitat.access;
     const cognitive=cognitiveDemand(s,cognitiveActive);
     const cost=(rest?.010:.034+.006*l.fatigue)+(thinking?.009:0)+.000045*f.n+.003*f.waste+cognitive.cost;
@@ -212,7 +250,21 @@
       : y[key]-x[key]||x.a-y.a;
     const baseline=candidates.slice().sort((x,y)=>cmp(x,y,"baseline"))[0].a;
     candidates.sort((x,y)=>cmp(x,y,"score"));
-    return {action:candidates[0].a,forecasts,activation:neural.h.map(round),languageEligible:!critical&&candidates.some(x=>x.score!==x.baseline),languageChanged:!critical&&candidates[0].a!==baseline};
+    const prior=candidates[0],b=hydrateCx(l.cx).b,goal=b[0],f=body.capabilities(l.body);
+    // Cognition can propose one benign objective, never an actuator command.
+    // Local affordability, safety and physiology have final authority.
+    const matches=goal===1?(s.energy<.82||l.reserve<.22||f.nutrients<.65):goal===2?(l.fatigue>.25||f.waste>.12):goal===3?(s.energy>.72&&l.reserve>.18&&l.fatigue<.45):false;
+    let decision=null,chosen=prior;
+    if(goal&&b[1]){
+      decision={eligible:false,changed:false,baselineDrive:drive(prior.predicted.energy,prior.predicted.reserve,prior.predicted.fatigue)};
+      if(!critical&&s.energy+l.reserve>=.40&&matches&&!thinking){
+        const viable=candidates.filter(x=>(goal===2?x.a===4:x.a!==4)&&x.predicted.energy+x.predicted.reserve>=Math.max(.42,prior.predicted.energy+prior.predicted.reserve-.055)&&drive(x.predicted.energy,x.predicted.reserve,x.predicted.fatigue)<=decision.baselineDrive+.008&&x.predicted.fatigue<=prior.predicted.fatigue+.12);
+        const bonus=x=>.027*(.5+b[5+goal]/100)*(goal===3?1/(1+s.visits[x.a]*.05):1);
+        const best=viable.sort((x,y)=>y.score+bonus(y)-x.score-bonus(x)||x.a-y.a)[0];
+        if(best){decision.eligible=true;if(best.score+bonus(best)>=prior.score)chosen=best;decision.changed=chosen.a!==prior.a;}
+      }
+    }
+    return {action:chosen.a,forecasts,activation:neural.h.map(round),languageEligible:!critical&&candidates.some(x=>x.score!==x.baseline),languageChanged:!critical&&prior.a!==baseline,embodied:decision};
   }
   // Small inherited trait variants are tried on actual lived cycles, not copied simulations.
   // This is bounded within-individual parameter selection, not population reproduction.
@@ -259,7 +311,7 @@
       pred[a][1]=round(clamp(pred[a][1]+.045*e,-.5,.5));
       memory[a]=round(clamp(memory[a]+.24*(actual-memory[a])));discoveries+=visits[a]===0?1:0;visits[a]++;
     }
-    const live={...l,cx:advanceCx(l.cx,p.cognitive,dormant),nav:development?updateNav(s,development,gait,a,p.harvest):l.nav,body:development?.body??l.body,comm:comm.comm,languageEffects:choice.languageEligible?[Math.min(1e7,l.languageEffects[0]+1),Math.min(1e7,l.languageEffects[1]+(choice.languageChanged?1:0))]:l.languageEffects,semi:signs.step(l.semi,s.seed,t,{dormant,available:signalAvailable&&!thinking}),lastCycleAt:now,reserve:p.reserve,fatigue:p.fatigue,drive:round(after),forecastError:error,
+    const live={...l,eco:advanceEcology(s,a,p.harvest,dormant),cx:advanceCx(l.cx,p.cognitive,dormant,choice.embodied,after),nav:development?updateNav(s,development,gait,a,p.harvest):l.nav,body:development?.body??l.body,comm:comm.comm,languageEffects:choice.languageEligible?[Math.min(1e7,l.languageEffects[0]+1),Math.min(1e7,l.languageEffects[1]+(choice.languageChanged?1:0))]:l.languageEffects,semi:signs.step(l.semi,s.seed,t,{dormant,available:signalAvailable&&!thinking}),lastCycleAt:now,reserve:p.reserve,fatigue:p.fatigue,drive:round(after),forecastError:error,
       activation:choice.activation,pred,lastChoice:a,lastAmbient:p.ambient,lastHarvest:p.harvest,lastCost:p.cost,
       dormantCycles:l.dormantCycles+(dormant?1:0),activeCycles:l.activeCycles+(dormant?0:1),thinkingCycles:l.thinkingCycles+(!dormant&&thinking?1:0),
       restCycles:l.restCycles+(!dormant&&rest?1:0),forageCycles:l.forageCycles+(!dormant&&!rest?1:0),remaining:dormant?l.remaining:Math.max(0,l.remaining-1)};
@@ -337,13 +389,13 @@
     for(const [label,key] of [["Collective · nutrient reserves","nutrients"],["Collective · waste","waste"],["Collective · carrier flux","flux"]])rows.push({label,available:baseline.n>1,enabled:baseline[key],suppressed:withoutSociety[key]});
     // Repeated flow-only comparison: exact same contacts, starting memory and
     // shifted resource budget. Independent policy learning stays enabled in both arms.
-    const O=root.AriOrganogenesis,C=O.cellMind,S=O.collective,v=body.geometry(clean.live.body);
-    const run=(enabled,efficient=true)=>{
+    const O=root.AriOrganogenesis,C=O.cellMind,S=O.collective,v=body.geometry(clean.live.body),genes=O.genetics.read(v.g,clean.live.body.genetics).alleles;
+    const run=(enabled,efficient=true,genetic=true)=>{
       let stock=v.organ,cm=clean.live.body.cellMind,cs=clean.live.body.collective,stress=0,cost=0,worst=0,messages=0,coordCost=0;
       for(let k=0;k<12;k++){
         const budget={...p,ambient:p.ambient*(k<6?.35:1),harvest:p.harvest*(k<6?.25:1)};
         const social=S.signal(v.g,v.net,stock,cs,enabled&&p.energy>=.20,p.energy,{efficient,tick:t+k,rest:action===4,cellMind:cm}),plan=C.plan(v.g,v.net,stock,cm,(i,j)=>root.AriLife.noise(s.seed,t+k+i,j),p.energy,true,social);
-        const next=O.flow(v.g,v.net,stock,p.energy,budget,cues,env,0,plan.actions,social);
+        const next=O.flow(v.g,v.net,stock,p.energy,budget,cues,env,0,plan.actions,social,genetic?genes:null);
         const individual=C.learn(v.g,v.net,plan,next,next.effort),collective=S.learn(v.g,v.net,plan,social,next,next);
         cm=C.pack(v.g,individual.state);cs=S.pack(v.g,collective.state);stock={...stock,...next};
         const means=v.net.ids.map(i=>.75*(1-stock.nut[i])+.25*stock.waste[i]);
@@ -356,7 +408,11 @@
       ["Collective 12-cycle fixed-body · mean stress","Collective 12-cycle fixed-body · worst-cell stress","Collective 12-cycle fixed-body · learning energy"].forEach((label,i)=>rows.push({label,available:true,enabled:a[i],suppressed:b[i]}));
       ["Neural efficiency · mean stress (sparse / dense)","Neural efficiency · worst-cell stress (sparse / dense)","Neural efficiency · total learning energy (sparse / dense)","Neural efficiency · routed messages (sparse / dense)","Neural efficiency · coordination energy (sparse / dense)"].forEach((label,i)=>rows.push({label,available:true,enabled:a[i],suppressed:dense[i]}));
     }
+    if(v.net.ids.some(i=>genes[i])){
+      const a=run(true,true,true),b=run(true,true,false);
+      ["Genetics · mean cell stress (expressed / neutral)","Genetics · worst-cell stress (expressed / neutral)","Genetics · learning energy (expressed / neutral)"].forEach((label,i)=>rows.push({label,available:true,enabled:a[i],suppressed:b[i]}));
+    }
     return rows;
   }
-  root.AriLifeRuntime=Object.freeze({conversationEvidence,recordConversation,cognitiveSummary,cognitiveDemand,setCapacity,organProbe,field,selectGait,region,receiveSign,revealSign,respond,communicationTrial,suspendCommunication,isolate,VERSION,STEP_MS,RESERVE_MAX,create,hydrate,step,catchUp,touch,thinkingSignal,challenge,drive,senses,physiology});
+  root.AriLifeRuntime=Object.freeze({conversationEvidence,recordConversation,cognitiveSummary,cognitiveDemand,setCapacity,organProbe,field,ecology,advanceEcology,selectGait,region,receiveSign,revealSign,respond,communicationTrial,suspendCommunication,isolate,VERSION,STEP_MS,RESERVE_MAX,create,hydrate,step,catchUp,touch,thinkingSignal,challenge,drive,senses,physiology,act});
 })(globalThis);

@@ -65,7 +65,7 @@ test("live organism learns, passes bounded preferences to daughters, survives mi
  const old=structuredClone(s);delete old.live.body.cellMind;
  const migrated=L.hydrate(old,"cellmind-live",s.updatedAt);assert.equal(B.inspect(migrated.live.body).cellMind.observations,0);
  assert.deepEqual(migrated.live.body.mech,b.mech);assert.deepEqual(migrated.live.body.org,b.org);assert.deepEqual(migrated.live.weights,s.live.weights);assert.equal(migrated.live.body.grid,b.grid);
- const report=AriLabReport.liveReport(s,"local");assert.equal(report.modelRevision,12);assert.equal(report.cellularIntelligence.valueUpdates,m.valueUpdates);
+ const report=AriLabReport.liveReport(s,"local");assert.equal(report.modelRevision,14);assert.equal(report.cellularIntelligence.valueUpdates,m.valueUpdates);
  assert.equal(P.observe(s,null,Date.now()).cellMind[0],m.experiencedCells);
  const before=JSON.stringify(s);assert.ok(L.organProbe(s).some(x=>x.label==="Cell learning · nutrient reserves"));assert.equal(JSON.stringify(s),before);
 });
@@ -78,6 +78,6 @@ test("new local session ignores an old cached tab and restores learned cloud mem
  for(const f of ["ari-life-engine","ari-mechanogenesis","ari-organogenesis","ari-morphogenesis","ari-communication","ari-semiogenesis","ari-life-runtime","ari-life-session"])vm.runInContext(fs.readFileSync(new URL("../js/"+f+".js",import.meta.url),"utf8"),ctx);
  const session=ctx.AriLifeSession.open(id);await new Promise(setImmediate);
  assert.equal(session.getState().live.body.cellMind.c,s.live.body.cellMind.c);
- assert.ok(store.has("arixp.life.v7:"+id));store.set("arixp.life.v3:"+id,JSON.stringify({...old,updatedAt:9999999}));
+ assert.ok(store.has("arixp.life.v8:"+id));store.set("arixp.life.v3:"+id,JSON.stringify({...old,updatedAt:9999999}));
  session.touch();assert.equal(session.getState().live.body.cellMind.c,s.live.body.cellMind.c);session.close();
 });

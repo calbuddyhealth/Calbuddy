@@ -406,10 +406,57 @@
     const scale=work>.004?.004/work:1;if(scale<1)for(const i of ids)active[i]*=scale;
     return {stiff,exc,active,load,work:work>0?Math.max(.0001,r(Math.min(work,.004))):0,mineralCost:r(Math.min(.002,mineralCost)),contraction:r(contraction*scale/Math.max(1,ids.filter(i=>k(g[i])===7).length)),axis,gripPhase:Math.sin(t*pattern.frequency)>0?1:-1};
   }
-  function flow(g,net,o,energy,p,cues,env,isolation,policy=null,social=null){
+  // Revision 13: four inheritable regulatory loci, packed into 4 bits per
+  // occupied cell (no per-cell objects in persistence). A mutation flips one
+  // random locus at division; physiology, not a named genotype, selects parents.
+  const GENE_LABELS=["Resource capture","Waste clearance","Conservation","Exchange"];
+  const GENE_MUTATION=.25;
+  function geneValid(g,raw){
+    const n=M.ids(g).length,bits=n*4,pad=(6-bits%6)%6;
+    return raw?.v===1&&typeof raw.c==="string"&&raw.c.length===Math.ceil(bits/6)&&/^[A-Za-z0-9_-]+$/.test(raw.c)&&(!pad||(A.indexOf(raw.c.at(-1))&((1<<pad)-1))===0)&&Array.isArray(raw.t)&&raw.t.length===4&&raw.t.every(v=>Number.isInteger(v)&&v>=0&&v<=1e7);
+  }
+  function geneRead(g,raw){
+    const ids=M.ids(g),alleles=[],ok=geneValid(g,raw);let buffer=0,bits=0,at=0;
+    for(const i of ids){
+      if(!ok){alleles[i]=0;continue;}
+      while(bits<4){buffer=(buffer<<6)|A.indexOf(raw.c[at++]);bits+=6;}
+      bits-=4;alleles[i]=(buffer>>bits)&15;buffer&=(1<<bits)-1;
+    }
+    return {alleles,t:ok?raw.t.slice():[0,0,0,0]};
+  }
+  function genePack(g,raw){
+    let c="",buffer=0,bits=0;
+    for(const i of M.ids(g)){buffer=(buffer<<4)|cmInt(raw.alleles[i],15);bits+=4;
+      while(bits>=6){bits-=6;c+=A[(buffer>>bits)&63];buffer&=(1<<bits)-1;}}
+    if(bits)c+=A[(buffer<<(6-bits))&63];
+    return {v:1,c,t:raw.t.map(v=>cmInt(v))};
+  }
+  function geneInherit(state,child,parent,noise,turnover=false){
+    let genotype=state.alleles[parent]||0;state.t[0]++;
+    if(noise(child,401)<GENE_MUTATION){genotype^=1<<Math.min(3,Math.floor(noise(child,402)*4));state.t[1]++;}
+    state.alleles[child]=genotype;if(turnover)state.t[2]++;
+  }
+  function geneExpression(a=0){
+    return {capture:(a&1?1.23:1)*(a&4?.82:1),upkeep:(a&4?.80:1)*(1+(a&1?.17:0)+(a&2?.13:0)+(a&8?.10:0)),clearance:a&2?1.40:1,exchange:a&8?.032:0};
+  }
+  // Parent fitness is measured resource retention and waste, with local mechanical
+  // fitness. No allele has a hard-coded reproductive score.
+  function geneFitness(stock,net,i){return clamp(.78*(stock.nut[i]||0)-.30*(stock.waste[i]||0)-.18*(net.pressure[i]||0),-.5,1);}
+  function geneAffinity(a,role,stock,net,i){
+    const exposure=net.exposure[i],waste=stock.waste[i]||0,deficit=1-(stock.nut[i]||0);
+    return (role===2&&(a&1)?.045*exposure:0)+(role===5&&(a&2)?.06*waste:0)+(role===6&&(a&4)?.035*net.pressure[i]:0)+(role===3&&(a&8)?.045*deficit:0);
+  }
+  function geneInspect(g,net,stock,raw){
+    const state=geneRead(g,raw),hist=Array(16).fill(0),loci=Array(4).fill(0),sums=Array.from({length:16},()=>[0,0,0]),n=net.ids.length;
+    for(const i of net.ids){const a=state.alleles[i]||0;hist[a]++;for(let k=0;k<4;k++)loci[k]+=(a>>k)&1;sums[a][0]+=stock.nut[i]||0;sums[a][1]+=stock.waste[i]||0;sums[a][2]+=geneFitness(stock,net,i);}
+    return {loci:GENE_LABELS.map((label,i)=>({label,cells:loci[i],frequency:r(loci[i]/Math.max(1,n))})),genotypes:hist.flatMap((cells,id)=>cells?[{id,cells,meanNutrients:r(sums[id][0]/cells),meanWaste:r(sums[id][1]/cells),meanLocalFitness:r(sums[id][2]/cells)}]:[]),diversity:r(1-hist.reduce((v,c)=>v+(c/Math.max(1,n))**2,0)),variantCells:n-hist[0],reproductions:state.t[0],mutations:state.t[1],replacements:state.t[2],cycles:state.t[3],mutationProbability:GENE_MUTATION,bytes:Math.ceil(n*4/6)};
+  }
+  const genetics=Object.freeze({valid:geneValid,read:geneRead,pack:genePack,inherit:geneInherit,expression:geneExpression,fitness:geneFitness,affinity:geneAffinity,inspect:geneInspect});
+  function flow(g,net,o,energy,p,cues,env,isolation,policy=null,social=null,alleles=null){
     const ids=net.ids,nut=o.nut.slice(),waste=o.waste.slice(),n=ids.length,effort=[],assistance=[],exchangeWork=[];let intake=0,flux=0,clearance=0,coordinatedFlux=0,coordinatedClearance=0,coordinatedUtility=0;
     // Local carrier stock is a separate normalized delivery pool, not additional global energy.
-    const weights=ids.map(i=>net.exposure[i]*(k(g[i])===2&&isolation!==2?2.4:1));
+    const expression=[];for(const i of ids)expression[i]=geneExpression(alleles?.[i]);
+    const weights=ids.map(i=>net.exposure[i]*(k(g[i])===2&&isolation!==2?2.4:1)*expression[i].capture);
     const total=weights.reduce((a,x)=>a+x,0),incoming=(p.ambient+p.harvest)*n*.9;
     for(let j=0;j<n;j++){
       const i=ids[j],supply=Math.min(1-(nut[i]||0),incoming*weights[j]/Math.max(.001,total));
@@ -422,7 +469,8 @@
       const high=nut[i]>=nut[j]?i:j,low=high===i?j:i;
       const demand=social?.enabled&&isolation!==3&&policy?.[high]===1?(social.channels[low]?.[0]||0):0;
       const bonus=.045*demand*(social?.throttle||0)*(social?.enabled?(.75+.25*(social.gain[high]||0)):0);
-      const rate=(conduit?.22:.035)+(boosted?.045:0)+bonus;
+      const heritableExchange=isolation!==3?(expression[i].exchange+expression[j].exchange)/2:0;
+      const rate=(conduit?.22:.035)+(boosted?.045:0)+bonus+heritableExchange;
       const assist=Math.abs(nut[i]-nut[j])*bonus,utility=assist*(1-nut[low]);
       coordinatedFlux+=assist;coordinatedUtility+=utility;
       assistance[high]=(assistance[high]||0)+utility;assistance[low]=(assistance[low]||0)+utility*.5;
@@ -433,13 +481,13 @@
     }
     for(const i of ids){
       const choice=policy?.[i],exchange=choice===1&&isolation!==3&&net.adj[i].length>0,clear=choice===2&&isolation!==5&&waste[i]>.015;
-      const upkeep=(.018+(k(g[i])===7?.018:0)+(k(g[i])===6?.006:0))*(choice===0?.92:1);
+      const upkeep=(.018+(k(g[i])===7?.018:0)+(k(g[i])===6?.006:0))*(choice===0?.92:1)*expression[i].upkeep;
       const workFactor=social?.enabled&&social.efficient?clamp((exchangeWork[i]||0)/.025,.10,1):1;
       const extra=Math.min(Math.max(0,nut[i]-upkeep),(exchange?.005*workFactor:0)+(clear?.006:0));effort[i]=extra;
       const used=Math.min(nut[i],upkeep+extra);
       nut[i]-=used;waste[i]=clamp(waste[i]+used*.42);
       const repair=k(g[i])===5&&isolation!==5,metab=k(g[i])===2&&isolation!==2;
-      const baseClear=.003+net.exposure[i]*(.025+(repair?.09:0)+(metab?.045:0))+(clear?extra*2:0);
+      const baseClear=(.003+net.exposure[i]*(.025+(repair?.09:0)+(metab?.045:0))+(clear?extra*2:0))*expression[i].clearance;
       const coordinated=clear&&social?.enabled?extra*.7*(social.remote[i]?.[1]||0)*social.throttle:0;
       const cleared=Math.min(waste[i],baseClear+coordinated);
       const additional=Math.max(0,cleared-Math.min(waste[i],baseClear));coordinatedClearance+=additional;coordinatedUtility+=additional;assistance[i]=(assistance[i]||0)+additional;
@@ -459,5 +507,5 @@
     const transport=ids.filter(i=>k(g[i])===3),conduits=transport.reduce((a,i)=>a+net.adj[i].filter(j=>j>i&&k(g[j])===3).length,0);
     return {...integration(g,net,o,isolation).metrics,supportStrain,skeletalLinks,contractileLinks,motorLinks,attachments,conduits,stiffness:r(stiffness),nutrients:r(ids.reduce((a,i)=>a+(o.nut[i]||0),0)/n),waste:r(ids.reduce((a,i)=>a+(o.waste[i]||0),0)/n),excitation:r(ids.reduce((a,i)=>a+(o.exc[i]||0),0)/n),x:o.h[0],y:o.h[1],z:height(o),distance:o.h[2],lastDistance:o.h[3],work:o.h[4],flux:o.h[5],clearance:o.h[6],intake:o.h[7],contraction:o.h[8],load:o.h[9]};
   }
-  root.AriOrganogenesis=Object.freeze({cellMind,collective,effective,legacy,read,pack,integration,prepare,flow,inspect,habitat,move,steer,locomote,patches,patchPositions,obstacles,GAITS});
+  root.AriOrganogenesis=Object.freeze({cellMind,collective,genetics,effective,legacy,read,pack,integration,prepare,flow,inspect,habitat,move,steer,locomote,patches,patchPositions,obstacles,GAITS});
 })(globalThis);
