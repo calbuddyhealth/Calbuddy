@@ -342,7 +342,7 @@
       let stock=v.organ,cm=clean.live.body.cellMind,cs=clean.live.body.collective,stress=0,cost=0,worst=0;
       for(let k=0;k<12;k++){
         const budget={...p,ambient:p.ambient*(k<6?.35:1),harvest:p.harvest*(k<6?.25:1)};
-        const social=S.signal(v.g,v.net,stock,cs,enabled&&p.energy>=.20),plan=C.plan(v.g,v.net,stock,cm,(i,j)=>root.AriLife.noise(s.seed,t+k+i,j),p.energy,true,social);
+        const social=S.signal(v.g,v.net,stock,cs,enabled&&p.energy>=.20,p.energy),plan=C.plan(v.g,v.net,stock,cm,(i,j)=>root.AriLife.noise(s.seed,t+k+i,j),p.energy,true,social);
         const next=O.flow(v.g,v.net,stock,p.energy,budget,cues,env,0,plan.actions,social);
         const individual=C.learn(v.g,v.net,plan,next,next.effort),collective=S.learn(v.g,v.net,plan,social,next,next);
         cm=C.pack(v.g,individual.state);cs=S.pack(v.g,collective.state);stock={...stock,...next};

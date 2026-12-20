@@ -35,8 +35,8 @@ test("signals propagate at most one contact hop per cycle, never to a disconnect
  assert.equal(S.inspect(g,net,packed).signalingCells,0);
 });
 test("learned gain changes relay range and cooperation can change actual decisions and conserved nutrient flow",()=>{
- const {g,net,stock}=chain(),m=S.read(g);m.memory[220]=[63,63,32];
- m.memory[0][2]=63;const a=S.signal(g,net,stock,S.pack(g,m),true);
+ const {g,net,stock}=chain(),m=S.read(g);m.memory[220]=[63,63,256,256];
+ m.memory[0][2]=511;const a=S.signal(g,net,stock,S.pack(g,m),true);
  m.memory[0][2]=1;const b=S.signal(g,net,stock,S.pack(g,m),true);
  assert.ok(a.channels[0][0]>b.channels[0][0]);
  // Keep individual score near a tie: cooperative information changes a real action.
@@ -60,24 +60,61 @@ test("learned gain changes relay range and cooperation can change actual decisio
 test("network trains in live runtime, survives roundtrip and never resets existing morphology or cell memory",()=>{
  let s=L.create("collective-live",0);for(let i=0;i<80;i++)s=L.step(s);
  const b=s.live.body,m=B.inspect(b).collective;assert.ok(m.messages>0&&m.cooperationUpdates>0&&m.changedDecisions>0&&m.relayedCellCycles>0);
- assert.equal(b.collective.c.length,3*m.cells);assert.deepEqual(L.hydrate(JSON.parse(JSON.stringify(s)),"collective-live",s.updatedAt),s);
+ assert.equal(b.collective.c.length,5*m.cells);assert.deepEqual(L.hydrate(JSON.parse(JSON.stringify(s)),"collective-live",s.updatedAt),s);
  const old=structuredClone(s);delete old.live.body.collective;const migrated=L.hydrate(old,"collective-live",s.updatedAt);
  assert.equal(B.inspect(migrated.live.body).collective.cycles,0);for(const k of ["grid","mech","org","cellMind"])assert.deepEqual(migrated.live.body[k],b[k]);
  assert.deepEqual(L.step(s,{dormant:true}).live.body,b);
  const before=JSON.stringify(s),rows=L.organProbe(s),report=AriLabReport.liveReport(s,"test",[{rows}]);
- assert.equal(JSON.stringify(s),before);assert.equal(report.modelRevision,10);assert.equal(report.collectiveIntelligence.messages,m.messages);
+ assert.equal(JSON.stringify(s),before);assert.equal(report.modelRevision,11);assert.equal(report.collectiveIntelligence.messages,m.messages);
  assert.equal(rows.filter(x=>x.label.startsWith("Collective 12-cycle")).length,3);
  assert.equal(P.observe(s,null,Date.now()).collective[2],m.messages);
  console.log("Live social counters at 80 active cycles:",JSON.stringify(m));
  console.log("Paired fixed-body stress probe:",JSON.stringify(rows.filter(x=>x.label.startsWith("Collective 12-cycle"))));
 });
-test("v5 restores collective memory from cloud even if a previous revision tab reports a newer timestamp",async()=>{
+test("v6 restores collective memory from cloud even if a previous revision tab reports a newer timestamp",async()=>{
  const id="collective-session",store=new Map();let s=L.create(id,1000);for(let i=0;i<18;i++)s=L.step(s);
- const old=structuredClone(s);delete old.live.body.collective;old.updatedAt=s.updatedAt+1000;store.set("arixp.life.v4:"+id,JSON.stringify(old));
+ const old=structuredClone(s);old.live.body.collective={v:1,c:"AAg".repeat(B.inspect(s.live.body).n),t:s.live.body.collective.t.slice(0,10)};old.updatedAt=s.updatedAt+1000;store.set("arixp.life.v5:"+id,JSON.stringify(old));
  const client={from(){const q={select(){return q;},eq(){return q;},maybeSingle:async()=>({data:{state:s}})};return q;}};
  const ctx=vm.createContext({Date:class extends Date{static now(){return s.updatedAt+2000;}},calbuddySupabase:client,localStorage:{getItem:k=>store.get(k)||null,setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)},document:{hidden:false,addEventListener(){},removeEventListener(){}},setInterval:()=>1,clearInterval(){},addEventListener(){},removeEventListener(){}});
  for(const f of ["ari-life-engine","ari-mechanogenesis","ari-organogenesis","ari-morphogenesis","ari-communication","ari-semiogenesis","ari-life-runtime","ari-life-session"])vm.runInContext(fs.readFileSync(new URL("../js/"+f+".js",import.meta.url),"utf8"),ctx);
  const session=ctx.AriLifeSession.open(id);await new Promise(setImmediate);
  assert.equal(session.getState().live.body.collective.c,s.live.body.collective.c);
- assert.ok(store.has("arixp.life.v5:"+id));store.set("arixp.life.v4:"+id,JSON.stringify({...old,updatedAt:999999999}));session.touch();assert.equal(session.getState().live.body.collective.c,s.live.body.collective.c);session.close();
+ assert.ok(store.has("arixp.life.v6:"+id));store.set("arixp.life.v5:"+id,JSON.stringify({...old,updatedAt:999999999}));session.touch();assert.equal(session.getState().live.body.collective.c,s.live.body.collective.c);session.close();
+});
+test("revision 11 migrates prior signals and learned gain, then retains sub-revision-10 reward increments",()=>{
+ const {g,net,stock}=chain(),ids=M.ids(g),A="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+ const old={v:1,c:ids.map(i=>i===220?"__g":i===0?"AAp":"AAg").join(""),t:[8,100,12,10,3,-.02,.0003,.02,.03,5]};
+ const migrated=S.pack(g,S.read(g,old)),state=S.read(g,migrated);
+ assert.equal(migrated.v,2);assert.equal(migrated.c.length,5*ids.length);
+ assert.deepEqual(state.t.slice(0,10),old.t);assert.equal(state.t[13],0);
+ assert.ok(Math.abs((state.memory[0][2]-256)/255-(A.indexOf("p")-32)/31)<.004);
+ // A tiny expenditure without any observed relief was rounded to neutral in v1.
+ let raw=S.pack(g,S.read(g,{...old,c:ids.map(i=>i===220?"__g":"AAg").join("")}));
+ for(let t=0;t<5;t++){
+   const social=S.signal(g,net,stock,raw,true,.9);
+   const plan=C.plan(g,net,stock,C.pack(g,C.read(g)),()=>.5,.9,true,social);
+   plan.actions[0]=2;plan.individual[0]=2;
+   const effort=[];effort[0]=.004;
+   const learned=S.learn(g,net,plan,social,stock,{effort});
+   raw=S.pack(g,learned.state);
+ }
+ const result=S.read(g,raw),metrics=S.inspect(g,net,raw);
+ assert.ok(result.memory[0][2]<256,"small negative credit must persist, rather than stay neutral");
+ assert.ok(metrics.cooperationUpdates>3&&metrics.relayUpdates>0&&metrics.precisionCycles===5);
+ // Deterministic roundtrip retains both learned values and all counters.
+ assert.deepEqual(S.pack(g,S.read(g,raw)),raw);
+});
+test("energy shortage throttles optional exchange and network overhead, not core flow; learned relay changes real contact conductance",()=>{
+ const {g,net,stock}=chain(),state=S.read(g);state.memory[220]=[63,63,256,511];state.memory[0][3]=511;
+ const raw=S.pack(g,state),high=S.signal(g,net,stock,raw,true,.9),low=S.signal(g,net,stock,raw,true,.25);
+ assert.ok(high.throttle>low.throttle&&high.remote[0][0]>low.remote[0][0]);
+ state.memory[220][3]=1;state.memory[0][3]=1;
+ const weak=S.signal(g,net,stock,S.pack(g,state),true,.9);
+ assert.ok(high.remote[0][0]>weak.remote[0][0]);assert.ok(S.affinity(high,0,4)>S.affinity(weak,0,4));
+ const policy=[];policy[0]=1;
+ const budget={ambient:0,harvest:0},cue=[.5,.5,.5,.5];
+ const hf=O.flow(g,net,stock,.9,budget,cue,"stable",0,policy,high),lf=O.flow(g,net,stock,.25,budget,cue,"stable",0,policy,low);
+ assert.ok(hf.coordinatedFlux>lf.coordinatedFlux&&lf.flux>0);
+ const a=C.plan(g,net,stock,C.pack(g,C.read(g)),()=>.5,.9,true,high),b=C.plan(g,net,stock,C.pack(g,C.read(g)),()=>.5,.25,true,low);
+ assert.ok(S.learn(g,net,a,high,hf,hf).cost>=S.learn(g,net,b,low,lf,lf).cost);
 });
