@@ -431,8 +431,8 @@
   // Role choice responds to actual local resources, contact geometry, strained load
   // paths and missing motor/structural functions. Useful tissue is more expensive
   // than an unspecialized cell; unconnected muscle is not rewarded by its category.
-  function developmentalAffinity(g,net,stock,stress,i,role,locomotion,action){
-    const ns=net.adj[i],n=Math.max(1,ns.length),supplied=clamp((stock.nut[i]||0)*1.4),shares=role=>ns.filter(j=>k(g[j])===role).length/n;
+  function developmentalAffinity(g,net,stock,stress,i,role,locomotion,action,roleCounts=null){
+    const ns=net.adj[i],n=Math.max(1,ns.length),supplied=clamp((stock.nut[i]||0)*1.4),shares=role=>(roleCounts?roleCounts[role]:ns.filter(j=>k(g[j])===role).length)/n;
     const support=shares(6),motor=shares(4),carrier=shares(3),muscle=shares(7),load=stress.load[i]||0;
     const need=action===4?0:clamp(.58*stress.demand+.42*clamp(1-(Math.max(0,locomotion.progress)/.18)));
     const stressRelief=clamp(load*(.35+.65*supplied));
@@ -467,7 +467,7 @@
       const role=k(g[i]),ns=net.adj[i],s=signal(g[i]),q=o.nut[i]||0,conserving=policy?.[i]===0;
       const strain=ns.length?ns.reduce((a,j)=>a+Math.abs(M.dist(p[i],p[j])-(M.radius(g[i])+M.radius(g[j])-.025)),0)/ns.length:0;
       load[i]=stress?stress.load[i]:clamp(net.pressure[i]*.8+strain*2.7);
-      const expression=geneExpression(alleles?.[i]||0);
+      const expression=geneExpressionCached(alleles?.[i]||0);
       if(role===6){
         const prev=stiff[i]||0;
         // Quantized material accumulates only where loaded and supplied; underuse permits resorption.
@@ -534,6 +534,10 @@
   function geneExpression(a=0){
     return {capture:(a&1?1.23:1)*(a&4?.82:1),upkeep:(a&4?.80:1)*(1+(a&1?.17:0)+(a&2?.13:0)+(a&8?.10:0)),clearance:a&2?1.40:1,exchange:a&8?.032:0,mineralResponse:a&4?1.35:1,motorGain:(a&8?1.20:1)*(a&4?.82:1),motorCost:a&8?1.14:1};
   }
+  // There are exactly 16 possible four-bit genotypes. Internal expressions are
+  // immutable and shared; the public expression function still returns a fresh object.
+  const GENE_EXPRESSIONS=Array.from({length:16},(_,a)=>Object.freeze(geneExpression(a)));
+  const geneExpressionCached=(a=0)=>GENE_EXPRESSIONS[a&15];
   // Parent fitness is measured resource retention and waste, with local mechanical
   // fitness. No allele has a hard-coded reproductive score.
   function geneFitness(stock,net,i){return clamp(.78*(stock.nut[i]||0)-.30*(stock.waste[i]||0)-.18*(net.pressure[i]||0),-.5,1);}
@@ -1690,7 +1694,7 @@
   function flow(g,net,o,energy,p,cues,env,isolation,policy=null,social=null,alleles=null,circulationOptions=null,hormones=null,hepaticOptions=null,renalOptions=null,surface=null){
     const activity=p.metabolicActivity??1,ids=net.ids,nut=o.nut.slice(),waste=o.waste.slice(),n=ids.length,effort=[],assistance=[],exchangeWork=[];let intake=0,flux=0,clearance=0,coordinatedFlux=0,coordinatedClearance=0,coordinatedUtility=0,endocrineClearance=0,maintenanceSaved=0,skinRestrictedIntake=0,skinRestrictedClearance=0,environmentalWear=0;
     // Local carrier stock is a separate normalized delivery pool, not additional global energy.
-    const expression=[];for(const i of ids)expression[i]=geneExpression(alleles?.[i]);
+    const expression=[];for(const i of ids)expression[i]=geneExpressionCached(alleles?.[i]);
     const weights=ids.map(i=>net.exposure[i]*(k(g[i])===2&&isolation!==2?2.4:1)*expression[i].capture);
     const total=weights.reduce((a,x)=>a+x,0),incoming=(p.ambient+p.harvest)*n*.9;
     for(let j=0;j<n;j++){

@@ -3,6 +3,7 @@
 (function(root){
   "use strict";
   const M=root.AriMechanogenesis,O=root.AriOrganogenesis, CM=O.cellMind, CS=O.collective, G=O.genetics, E=O.endocrine, H=O.hepatic, R=O.renal, AP=O.apoptosis, CNS=O.cns, CB=O.cerebellum, RH=O.rhythm, IMM=O.immune, SENSE=O.receptors, SKIN=O.skin, CT=O.connective, W=21, C=220, MAX=1000, LIMITS=[100,250,500,1000], A="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+  const BUD_DIRECTIONS=Array.from({length:18},(_,a)=>{const vertical=1-2*(a+.5)/18;return [vertical,a*Math.PI*(3-Math.sqrt(5)),Math.sqrt(1-vertical*vertical)];});
   const names=["Empty","Stem","Metabolic","Transport","Sensory","Repair","Support","Contractile"];
   const clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x)), r=x=>Math.round(x*10000)/10000;
   const num=(x,max)=>Number.isFinite(x)?clamp(x,0,max):0, int=(x,max)=>Math.floor(num(x,max));
@@ -52,12 +53,12 @@
   }
   const capabilities=inspect;
   function develop(s,p,cues,env,thinking,t,action=4,gait=1,adaptive=true,learning=true,cooperation=true,genetic=true,developmental=true,circulation=true,endocrine=true,hepatic=true,renal=true,programmed=true,neural=true,immunity=true,sensory=true,integument=true,connective=true,cerebellar=true,spontaneous=true){
-    const b=s.live.body,g=decode(b),stats=inspect(b,adaptive),noise=(i,j)=>root.AriLife.noise(s.seed,t+i,j);
+    const b=s.live.body,view=geometry(b,adaptive),g=view.g,stats=inspect(b,adaptive),noise=(i,j)=>root.AriLife.noise(s.seed,t+i,j);
     // Matter enters only through resource acquisition. It is distinct from energy.
     const matter=r(clamp(p.ambient*23+p.harvest*12,0,2));
     let material=Math.min(12,b.material+matter),births=b.births,losses=b.losses,specialized=b.specialized;
     let n=stats.n,spent=0,grew=0;
-    const view=geometry(b,adaptive),raw={p:view.p.map(a=>a.slice()),e:view.e},organ=view.organ,initialNet=view.net,isolation=b.remaining?b.isolation:0;
+    const raw={p:view.p.map(a=>a.slice()),e:view.e},organ=view.organ,initialNet=view.net,isolation=b.remaining?b.isolation:0;
     const activity=p.metabolicActivity??1,workEnergy=p.energy*(.45+.55*activity);
     const genes=G.read(g,b.genetics);
     if(genetic)genes.t[3]++;
@@ -123,26 +124,41 @@
       const q=clamp(Math.max(surface,i===C?.48:0,...sources)*.84+.16*signal(g[i])+(k===2&&!(b.remaining&&b.isolation===2)?.09:0));
       next[i]=cell(k,clamp(q*.77+.23*(flow.nut[i]||0))*(1-.16*net.pressure[i]-.12*(flow.waste[i]||0)));
     }
-    const score=(i,k)=>{
-      const ns=net.adj[i],d=ns.length,exposed=net.exposure[i],q=signal(next[i]),same=ns.filter(j=>kind(g[j])===k).length;
-      const muscleNeighbors=ns.filter(j=>kind(g[j])===7).length, motorNeighbors=ns.filter(j=>kind(g[j])===4).length,
-        carrierNeighbors=ns.filter(j=>kind(g[j])===3).length,supportNeighbors=ns.filter(j=>kind(g[j])===6).length;
-      const pumpAffinity=circulation&&[3,7].includes(k)?(.08*(flow.circulationAffinity?.[i]||0)+.035*ns.reduce((v,j)=>Math.max(v,flow.circulationAffinity?.[j]||0),0)):0;
+    // All six differentiation candidates see the same immutable local contact
+    // graph and regulatory signals. Read neighbors once, not once per role and
+    // organ; retain every affinity, numeric expression and tie-breaking rule.
+    function neighborhood(i){
+      const ns=net.adj[i],counts=new Uint16Array(8),d=ns.length;
+      let pump=0,hep=0,renalMax=0,brainMax=0,immuneMax=0,receptorMax=0;
+      for(const j of ns){
+        counts[kind(g[j])]++;
+        if(circulation)pump=Math.max(pump,flow.circulationAffinity?.[j]||0);
+        if(hepatic)hep=Math.max(hep,flow.hepatic?.affinity[j]||0);
+        if(renal)renalMax=Math.max(renalMax,flow.renal?.affinity[j]||0);
+        if(neural)brainMax=Math.max(brainMax,brainPlan?.affinity[j]||0);
+        if(immunity)immuneMax=Math.max(immuneMax,immuneWork?.affinity[j]||0);
+        if(sensory)receptorMax=Math.max(receptorMax,sensePlan?.affinity[j]||0);
+      }
+      return {counts,d,cue:cues[sector(pos[i])],pump,hep,renalMax,brainMax,immuneMax,receptorMax};
+    }
+    const score=(i,k,v)=>{
+      const {counts,d,cue}=v,exposed=net.exposure[i],q=signal(next[i]),same=counts[k],
+        muscleNeighbors=counts[7],motorNeighbors=counts[4],carrierNeighbors=counts[3],supportNeighbors=counts[6];
+      const pumpAffinity=circulation&&[3,7].includes(k)?(.08*(flow.circulationAffinity?.[i]||0)+.035*v.pump):0;
       const junction=k===3?.18*muscleNeighbors/Math.max(1,d):k===4?.20*muscleNeighbors/Math.max(1,d):k===6?.18*muscleNeighbors/Math.max(1,d):k===7?.18*Math.min(1,(motorNeighbors+carrierNeighbors+supportNeighbors)/2):0;
-      const suitability=k===2?.36*exposed+.16*cues[sector(pos[i])]:k===3?.36*Math.min(1,d/6)+.24*(1-q):k===4?.34*exposed+.14*(1-cues[sector(pos[i])]):k===5?.25*(1-q)+.17*Math.min(1,d/6)+.14*(flow.waste[i]||0):k===6?(developmental?.23:.35)*prepared.load[i]+.10*Math.min(1,d/4)+.08*(matrix[i]||0):.22*exposed+.16*ns.filter(j=>kind(g[j])===4||kind(g[j])===6).length/Math.max(1,d)+.10*cues[sector(pos[i])];
-      // Shared local differentiation rule: need, neighborhood affinity, demand and inherited variability.
+      const suitability=k===2?.36*exposed+.16*cue:k===3?.36*Math.min(1,d/6)+.24*(1-q):k===4?.34*exposed+.14*(1-cue):k===5?.25*(1-q)+.17*Math.min(1,d/6)+.14*(flow.waste[i]||0):k===6?(developmental?.23:.35)*prepared.load[i]+.10*Math.min(1,d/4)+.08*(matrix[i]||0):.22*exposed+.16*(motorNeighbors+supportNeighbors)/Math.max(1,d)+.10*cue;
       const regulatory=hormone?.responses[i]||[0,0,0];
-      const liverAffinity=hepatic&&[2,5,3].includes(k)?(.060*(flow.hepatic?.affinity[i]||0)+.035*ns.reduce((v,j)=>Math.max(v,flow.hepatic?.affinity[j]||0),0)):0;
-      const renalAffinity=renal&&[3,5].includes(k)?(.055*(flow.renal?.affinity[i]||0)+.035*ns.reduce((v,j)=>Math.max(v,flow.renal?.affinity[j]||0),0)):0;
-      const brainAffinity=neural&&k===4?(.075*(brainPlan?.affinity[i]||0)+.035*ns.reduce((v,j)=>Math.max(v,brainPlan?.affinity[j]||0),0)+.04*(coordination.affinity[i]||0)):0;
-      const immuneAffinity=immunity&&[3,5].includes(k)?(.075*(immuneWork?.affinity[i]||0)+.04*ns.reduce((v,j)=>Math.max(v,immuneWork?.affinity[j]||0),0)):0;
-      const receptorAffinity=sensory&&k===4?(.055*(sensePlan?.affinity[i]||0)+.03*ns.reduce((v,j)=>Math.max(v,sensePlan?.affinity[j]||0),0)):0;
-      return receptorAffinity+immuneAffinity+brainAffinity+renalAffinity+liverAffinity+needs[k-2]*.85*(1+.16*regulatory[2])+(k===5?.14*regulatory[1]:0)+suitability+junction+pumpAffinity+Math.min(.16,same*.085)+(learning?CM.affinity(learned.state,i,k):0)+CS.affinity(social,i,k)+(genetic?G.affinity(genes.alleles[i]||0,k,flow,net,i):0)+(developmental?O.developmentalAffinity(g,net,flow,mechanical,i,k,locomotion,action):0)-.85*stats.counts[k]/Math.max(1,n)+.06*noise(i,k+80);
+      const liverAffinity=hepatic&&[2,5,3].includes(k)?(.060*(flow.hepatic?.affinity[i]||0)+.035*v.hep):0;
+      const renalAffinity=renal&&[3,5].includes(k)?(.055*(flow.renal?.affinity[i]||0)+.035*v.renalMax):0;
+      const brainAffinity=neural&&k===4?(.075*(brainPlan?.affinity[i]||0)+.035*v.brainMax+.04*(coordination.affinity[i]||0)):0;
+      const immuneAffinity=immunity&&[3,5].includes(k)?(.075*(immuneWork?.affinity[i]||0)+.04*v.immuneMax):0;
+      const receptorAffinity=sensory&&k===4?(.055*(sensePlan?.affinity[i]||0)+.03*v.receptorMax):0;
+      return receptorAffinity+immuneAffinity+brainAffinity+renalAffinity+liverAffinity+needs[k-2]*.85*(1+.16*regulatory[2])+(k===5?.14*regulatory[1]:0)+suitability+junction+pumpAffinity+Math.min(.16,same*.085)+(learning?CM.affinity(learned.state,i,k):0)+CS.affinity(social,i,k)+(genetic?G.affinity(genes.alleles[i]||0,k,flow,net,i):0)+(developmental?O.developmentalAffinity(g,net,flow,mechanical,i,k,locomotion,action,counts):0)-.85*stats.counts[k]/Math.max(1,n)+.06*noise(i,k+80);
     };
     // Re-specialization is driven by the need signal, not a developmental clock.
     let change=null;
     for(let i=0;i<g.length;i++)if(g[i]&&i!==C){
-      const old=kind(g[i]),scores=Array.from({length:6},(_,j)=>score(i,j+2));let best=2;for(let k=3;k<=7;k++)if(scores[k-2]>scores[best-2])best=k;
+      const old=kind(g[i]),localNeighbors=neighborhood(i),scores=Array.from({length:6},(_,j)=>score(i,j+2,localNeighbors));let best=2;for(let k=3;k<=7;k++)if(scores[k-2]>scores[best-2])best=k;
       const gain=scores[best-2]-(old===1?.35:scores[old-2]+.16+(old===6?.12*(prepared.stiff[i]||0):old===7&&developmental?.10*(prepared.active[i]||0):0));
       if(best!==old&&gain>.10-.05*(hormone?.responses[i]?.[2]||0)+(hepatic?.08*(liver?.units[i]||0)/H.CAP:0)&&(!change||gain>change.gain))change={i,best,gain};
     }
@@ -182,16 +198,18 @@
       // Identity slots are unrelated to physical placement. A daughter buds from a viable surface.
       let free=next.findIndex((v,i)=>!v&&i!==C);
       if(free<0&&next.length<MAX){free=next.length;while(next.length<MAX)next.push(0);}
+      const greatestNeed=Math.max(...needs);
       for(const i of net.ids)if(signal(next[i])>=.28&&net.pressure[i]<.62&&(hormone?.responses[i]?.[0]||0)<.4){
+        const rotation=noise(i,92)*Math.PI*2,fitness=genetic?.24*localFitness(i):0;
         for(let a=0;a<18;a++){
-          const vertical=1-2*(a+.5)/18,azimuth=a*Math.PI*(3-Math.sqrt(5))+noise(i,92)*Math.PI*2,radial=Math.sqrt(1-vertical*vertical);
+          const [vertical,angle,radial]=BUD_DIRECTIONS[a],azimuth=angle+rotation;
           const rawZ=(pos[i][2]||0)+.92*vertical;if(rawZ<-8||rawZ>7.75)continue;
           const candidate=[M.quant(pos[i][0]+.92*radial*Math.cos(azimuth)),M.quant(pos[i][1]+.92*radial*Math.sin(azimuth)),M.quantZ(rawZ)];
           if(candidate.some(v=>Math.abs(v)>29))continue;
           const parents=net.index.query(candidate,M.CONTACT);if(parents.some(j=>M.dist(candidate,pos[j])<.70))continue;
           const q=Math.max(...parents.map(j=>signal(next[j])));
           if(!parents.length||q<.28)continue;
-          const value=.43*q+.28*cues[sector(candidate)]+.22*Math.max(...parents.map(j=>kind(next[j])>=2?needs[kind(next[j])-2]:Math.max(...needs)))+.20*noise(i,a+94)+.14*Math.min(3,parents.length)-.12*net.pressure[i]+(genetic?.24*localFitness(i):0)+.28*(hormone?.responses[i]?.[2]||0)-.22*(hormone?.responses[i]?.[0]||0);
+          const value=.43*q+.28*cues[sector(candidate)]+.22*Math.max(...parents.map(j=>kind(next[j])>=2?needs[kind(next[j])-2]:greatestNeed))+.20*noise(i,a+94)+.14*Math.min(3,parents.length)-.12*net.pressure[i]+fitness+.28*(hormone?.responses[i]?.[2]||0)-.22*(hormone?.responses[i]?.[0]||0);
           if(!best||value>best.value)best={candidate,q,value,parent:i};
         }
       }

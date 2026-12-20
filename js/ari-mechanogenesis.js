@@ -6,7 +6,8 @@
   const quantZ=v=>Math.round(clamp(Number.isFinite(v)?v:0,-8,7.75)*4)/4, z=p=>p?.[2]||0;
   const ids=g=>g.flatMap((v,i)=>v?[i]:[]);
   const kind=v=>v>>3;
-  const radius=v=>[0,.49,.50,.46,.48,.51,.49,.49][kind(v)]||.49;
+  const RADII=[0,.49,.50,.46,.48,.51,.49,.49];
+  const radius=v=>RADII[kind(v)]||.49;
   const dist=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1],z(a)-z(b));
   function read(g,raw){
     const p=[],e=[],list=ids(g),valid=raw?.v===1&&typeof raw.p==="string"&&raw.p.length===list.length*4&&typeof raw.e==="string"&&raw.e.length===list.length&&[...raw.p+raw.e].every(x=>A.includes(x));
@@ -28,15 +29,21 @@
   // preserves the exact pair iteration order of the original all-pairs solver.
   function spatial(list,p){
     const width=1.65,buckets=new Map();let checks=0;
-    const key=(x,y,z)=>x+":"+y+":"+z;
-    for(const i of list){const [x,y,z=0]=p[i],k=key(Math.floor(x/width),Math.floor(y/width),Math.floor(z/width));if(!buckets.has(k))buckets.set(k,[]);buckets.get(k).push(i);}
-    function query([x,y,z=0],radius,after=-1){
-      const found=[],rr=radius*radius;
-      for(let a=Math.floor((x-radius)/width);a<=Math.floor((x+radius)/width);a++)for(let b=Math.floor((y-radius)/width);b<=Math.floor((y+radius)/width);b++)for(let c=Math.floor((z-radius)/width);c<=Math.floor((z+radius)/width);c++){
-        const bucket=buckets.get(key(a,b,c));if(!bucket)continue;
-        for(const i of bucket)if(i>after){checks++;const dx=p[i][0]-x,dy=p[i][1]-y,dz=(p[i][2]||0)-z;if(dx*dx+dy*dy+dz*dz<=rr)found.push(i);}
+    // Exact integer keys for the bounded body habitat; collision-free string
+    // fallback for external callers with positions outside the packed range.
+    const key=(x,y,z)=>x>=-512&&x<512&&y>=-512&&y<512&&z>=-512&&z<512?x*1048576+y*1024+z:x+":"+y+":"+z;
+    for(const i of list){const [x,y,z=0]=p[i],k=key(Math.floor(x/width),Math.floor(y/width),Math.floor(z/width));let bucket=buckets.get(k);if(!bucket)buckets.set(k,bucket=[]);bucket.push(i);}
+    function query([x,y,z=0],radius,after=-1,ordered=true){
+      const found=[],rr=radius*radius,amin=Math.floor((x-radius)/width),amax=Math.floor((x+radius)/width),bmin=Math.floor((y-radius)/width),bmax=Math.floor((y+radius)/width),cmin=Math.floor((z-radius)/width),cmax=Math.floor((z+radius)/width);
+      const packed=amin>=-512&&amax<512&&bmin>=-512&&bmax<512&&cmin>=-512&&cmax<512;
+      for(let a=amin;a<=amax;a++)for(let b=bmin;b<=bmax;b++){
+        const prefix=a*1048576+b*1024;
+        for(let c=cmin;c<=cmax;c++){
+        const bucket=buckets.get(packed?prefix+c:key(a,b,c));if(!bucket)continue;
+        for(const i of bucket)if(i>after){checks++;const cell=p[i],dx=cell[0]-x,dy=cell[1]-y,dz=(cell[2]||0)-z;if(dx*dx+dy*dy+dz*dz<=rr)found.push(i);}
       }
-      return found.sort((a,b)=>a-b);
+      }
+      return ordered?found.sort((a,b)=>a-b):found;
     }
     return {query,get checks(){return checks;}};
   }
@@ -47,13 +54,30 @@
   // surface and deformation cost; no new per-cell database state is needed.
   function radial(shape,dx,dy,dz){
     if(!shape)return 1;
+    const compliance=shape.compliance,base=shape.expansion*(1-compliance),planes=shape.planes;
     let r=shape.expansion;
-    for(const [x,y,z,plane] of shape.planes){
-      const dot=dx*x+dy*y+dz*z;
-      if(dot>.01)r=Math.min(r,shape.expansion*(1-shape.compliance)+shape.compliance*plane/dot);
+    for(let j=0;j<planes.length;j++){
+      const v=planes[j],dot=dx*v[0]+dy*v[1]+dz*v[2];
+      if(dot>.01)r=Math.min(r,base+compliance*v[3]/dot);
     }
     return clamp(r,.68,1.28);
   }
+  // A fixed ray intersects the same contact planes in both candidate shape
+  // passes. Retain the exact original multiplication/division order for each
+  // compliance and defer adding the candidate's expansion until evaluation.
+  function clipTerms(planes,directions){
+    const half=[],full=[];
+    for(let j=0;j<directions.length;j++){
+      const v=directions[j];let h=Infinity,f=Infinity;
+      for(let k=0;k<planes.length;k++){
+        const q=planes[k],dot=v[0]*q[0]+v[1]*q[1]+v[2]*q[2];
+        if(dot>.01){h=Math.min(h,.5*q[3]/dot);f=Math.min(f,q[3]/dot);}
+      }
+      half[j]=h;full[j]=f;
+    }
+    return [half,full];
+  }
+  const fromTerm=(expansion,compliance,term)=>clamp(Math.min(expansion,expansion*(1-compliance)+term),.68,1.28);
   function membrane(g,p,adj,i,open,openMask,adaptive){
     if(!adaptive||!adj[i].length)return {expansion:1,compliance:0,planes:[],strain:0,aspect:1,gain:0,surface:open};
     const r=radius(g[i]),planes=[];
@@ -67,14 +91,16 @@
     if(!planes.length)return sphere;
     const active=(g[i]&7)/7,baseline=planes.reduce((a,v)=>a+Math.max(0,1-v[3]),0)/planes.length;
     let best=sphere,score=0;
+    const angleTerms=clipTerms(planes,angles),planeTerms=clipTerms(planes,planes);
     for(const compliance of [.5,1]){
+      const ix=compliance===.5?0:1,terms=angleTerms[ix],residualTerms=planeTerms[ix];
       const candidate={expansion:1,compliance,planes};
       // Approximate volume compensation with spherical radial quadrature, bounded
       // so heavily enclosed cells cannot invent unlimited material or size.
-      const volume=angles.reduce((a,v)=>a+radial(candidate,...v)**3,0)/angles.length;
+      const volume=terms.reduce((a,v)=>a+fromTerm(1,compliance,v)**3,0)/angles.length;
       candidate.expansion=clamp(1/Math.cbrt(volume),1,1.22);
-      const samples=angles.map(v=>radial(candidate,...v)),strain=samples.reduce((a,v)=>a+Math.abs(v-1),0)/angles.length;
-      const residual=planes.reduce((a,v)=>a+Math.max(0,radial(candidate,v[0],v[1],v[2])-v[3]),0)/planes.length;
+      const samples=terms.map(v=>fromTerm(candidate.expansion,compliance,v)),strain=samples.reduce((a,v)=>a+Math.abs(v-1),0)/angles.length;
+      const residual=planes.reduce((a,v,k)=>a+Math.max(0,fromTerm(candidate.expansion,compliance,residualTerms[k])-v[3]),0)/planes.length;
       const surface=clamp(angles.reduce((a,v,k)=>a+(openMask[k]?samples[k]**2:0),0)/angles.length);
       const gain=Math.max(0,baseline-residual);
       // Exchange benefit matters where cells have an exposed surface and local supply.
@@ -87,24 +113,23 @@
   // Compute the same occlusion tests once per contact vector, rather than
   // repeating the distance calculation for each of the 18 directions.
   function openMaskFor(neighbors,p,i){
-    const x=p[i][0],y=p[i][1],zi=z(p[i]),open=angles.map(()=>true);
-    let remaining=angles.length;
+    const x=p[i][0],y=p[i][1],zi=z(p[i]);let mask=(1<<angles.length)-1;
     for(const j of neighbors){
       const dx=p[j][0]-x,dy=p[j][1]-y,dz=z(p[j])-zi,threshold=.75*Math.hypot(dx,dy,dz);
-      for(let a=0;a<angles.length;a++)if(open[a]){
-        const [cx,cy,cz]=angles[a];
-        if(dx*cx+dy*cy+dz*cz>threshold){open[a]=false;remaining--;}
+      for(let bits=mask;bits;){
+        const bit=bits&-bits,a=31-Math.clz32(bit),v=angles[a];bits^=bit;
+        if(dx*v[0]+dy*v[1]+dz*v[2]>threshold)mask&=~bit;
       }
-      if(!remaining)break;
+      if(!mask)break;
     }
-    return open;
+    return angles.map((_,a)=>!!(mask&(1<<a)));
   }
   function graph(g,p,full=true,adaptive=true){
     const list=ids(g),adj=[],pressure=[],exposure=[],shapes=[],index=spatial(list,p);let contacts=0;
     for(const i of list){adj[i]=[];pressure[i]=0;}
     for(const i of list)for(const j of index.query(p[i],CONTACT,i)){
-      const d=dist(p[i],p[j]);adj[i].push(j);adj[j].push(i);contacts++;
-      const overlap=full?Math.max(0,radius(g[i])+radius(g[j])-d):0;pressure[i]+=overlap;pressure[j]+=overlap;
+      adj[i].push(j);adj[j].push(i);contacts++;
+      if(full&&!adaptive){const overlap=Math.max(0,radius(g[i])+radius(g[j])-dist(p[i],p[j]));pressure[i]+=overlap;pressure[j]+=overlap;}
     }
     const checks=index.checks;
     if(full){
@@ -133,6 +158,25 @@
     for(let k=0;k<queue.length;k++)for(const j of net.adj[queue[k]])if(!found.has(j)){found.add(j);queue.push(j);}
     return found;
   }
+  // Connectivity-only checks do not need membrane geometry, graph allocation,
+  // sorted neighbor lists, or a second traversal. Union precisely the same
+  // radius-qualified contacts, and stop only once every cell is connected.
+  function connectedAll(list,p,founder=C,preparedIndex=null){
+    if(!list.includes(founder))return list.length===0;
+    if(list.length===1)return true;
+    const index=preparedIndex||spatial(list,p),parent=new Int32Array(Math.max(...list)+1),rank=new Uint8Array(parent.length);
+    for(const i of list)parent[i]=i;
+    const find=i=>{while(parent[i]!==i){parent[i]=parent[parent[i]];i=parent[i];}return i;};
+    let components=list.length;
+    for(const i of list)for(const j of index.query(p[i],CONTACT,i,false)){
+      let a=find(i),b=find(j);if(a===b)continue;
+      if(rank[a]<rank[b]){const t=a;a=b;b=t;}
+      parent[b]=a;if(rank[a]===rank[b])rank[a]++;
+      if(--components===1)return true;
+    }
+    return false;
+  }
+  const fiberProjection=(a,dx,dy,dz,d)=>a&&d>.001?.25+.75*((a[0]*dx+a[1]*dy+a[2]*dz)/d)**2:1;
   function relax(g,p,e,noise,cues,energy,isolateRepair,org=null,adaptive=true,initialGraph=null){
     const list=ids(g);p=p.map(a=>[a[0],a[1],z(a)]);const original=p.map(a=>a.slice()),initial=initialGraph||graph(g,p,true,adaptive);
     // Local matrix production/decay. Matrix increases adhesion and limits motion.
@@ -142,10 +186,11 @@
     if(list.length<2||energy<.18)return {p,e:matrix,movement:0,drift:[0,0,0]};
     const active=clamp((energy-.18)/.5),motor=org?.active?.some(x=>x>0),drift=[0,0,0];
     // Overdamped mechanics: short-range repulsion, homotypic adhesion and local cue-driven motility.
+    const fx=new Float64Array(g.length),fy=new Float64Array(g.length),fz=new Float64Array(g.length);
+    let forceIndex=initial.index||spatial(list,p);
     for(let step=0;step<5;step++){
-      const f=[];
-      for(const i of list)f[i]=[0,0,0];
-      const index=spatial(list,p);
+      fx.fill(0);fy.fill(0);fz.fill(0);
+      const index=forceIndex;
       for(const i of list)for(const j of index.query(p[i],1.65,i)){
         const dx=p[j][0]-p[i][0],dy=p[j][1]-p[i][1],dz=z(p[j])-z(p[i]),d=Math.hypot(dx,dy,dz);
         if(d>1.65)continue;
@@ -155,33 +200,33 @@
         const target=clamp(.6*base+.4*directional,.88*base,1.10*base);
         const same=kind(g[i])===kind(g[j]),scaffold=(matrix[i]+matrix[j])/2;
         const rigid=org?.isolateSupport?0:Math.max(org?.stiff?.[i]||0,org?.stiff?.[j]||0);
-        const projection=i=>{const a=org?.fiber?.[i];return a&&d>.001?.25+.75*((a[0]*dx+a[1]*dy+a[2]*dz)/d)**2:1;};
-        const muscle=Math.max((org?.active?.[i]||0)*projection(i),(org?.active?.[j]||0)*projection(j));
+        const muscle=Math.max((org?.active?.[i]||0)*fiberProjection(org?.fiber?.[i],dx,dy,dz,d),(org?.active?.[j]||0)*fiberProjection(org?.fiber?.[j],dx,dy,dz,d));
         // Stiffened contacts resist deformation; powered muscle changes tensile force.
         const junction=org?.skinSeal&&initial.adj[i].includes(j)?Math.min(org.skinSeal[i]||0,org.skinSeal[j]||0):0;
         const attach=org?.connectiveLinks?.get(i*1024+j)?.values,ligament=attach?.[0]||0,tendon=attach?.[1]||0,cartilage=attach?.[2]||0;
         // Reinforce tensile links and resist compression via passive equal-and-opposite forces, never added motor energy.
         const force=(d<target?-(target-d)*(4.2+rigid*3+.30*junction+1.8*cartilage):(d-target)*(.18+(same?.18:0)+.14*scaffold+rigid*1.5+.45*junction+1.6*ligament+1.35*tendon)*Math.max(0,(1.65-d)/.65))+(d<=CONTACT?muscle*.46:0);
         const ux=d>.001?dx/d:Math.cos(noise(i,j)*Math.PI*2),uy=d>.001?dy/d:Math.sin(noise(i,j)*Math.PI*2);
-        const uz=d>.001?dz/d:0;f[i][0]+=force*ux;f[i][1]+=force*uy;f[i][2]+=force*uz;f[j][0]-=force*ux;f[j][1]-=force*uy;f[j][2]-=force*uz;
+        const uz=d>.001?dz/d:0;fx[i]+=force*ux;fy[i]+=force*uy;fz[i]+=force*uz;fx[j]-=force*ux;fy[j]-=force*uy;fz[j]-=force*uz;
       }
       const trial=[];
       for(const i of list){
         const two=kind(g[i])===2||kind(g[i])===4, motility=two?.045:.022,ang=noise(i,step+33)*Math.PI*2;
-        f[i][0]+=motility*(cues[0]-cues[2])+Math.cos(ang)*.055;
-        f[i][1]+=motility*(cues[1]-cues[3])+Math.sin(ang)*.055;
-        f[i][2]+=motility*(org?.axis?.[2]||0)+(noise(i,step+113)-.5)*.11;
-        if(org?.drag?.[i])for(let j=0;j<3;j++)f[i][j]+=org.drag[i][j];
+        fx[i]+=motility*(cues[0]-cues[2])+Math.cos(ang)*.055;
+        fy[i]+=motility*(cues[1]-cues[3])+Math.sin(ang)*.055;
+        fz[i]+=motility*(org?.axis?.[2]||0)+(noise(i,step+113)-.5)*.11;
+        if(org?.drag?.[i]){fx[i]+=org.drag[i][0];fy[i]+=org.drag[i][1];fz[i]+=org.drag[i][2];}
         const grip=motor?clamp(.5+.48*org.gripPhase*Math.tanh((p[i][0]*org.axis[0]+p[i][1]*org.axis[1]+z(p[i])*(org.axis[2]||0))*.65)):0;
-        const mobility=.32*active*(1-.55*matrix[i])*(1-.67*grip)*(1-.35*(org?.environmentDrag?.[i]||0)),dx=clamp(f[i][0]*mobility,-.10,.10),dy=clamp(f[i][1]*mobility,-.10,.10);
-        trial[i]=[quant(p[i][0]+dx),quant(p[i][1]+dy),quant(Math.max(-8,Math.min(7.75,z(p[i])+clamp(f[i][2]*mobility,-.10,.10))))];
+        const mobility=.32*active*(1-.55*matrix[i])*(1-.67*grip)*(1-.35*(org?.environmentDrag?.[i]||0)),dx=clamp(fx[i]*mobility,-.10,.10),dy=clamp(fy[i]*mobility,-.10,.10);
+        trial[i]=[quant(p[i][0]+dx),quant(p[i][1]+dy),quant(Math.max(-8,Math.min(7.75,z(p[i])+clamp(fz[i]*mobility,-.10,.10))))];
       }
       // Reject disconnected proposals; backtrack until continuous tissue integrity is maintained.
       let accepted=false;
       for(let k=0;k<5;k++){
-        if(connected(graph(g,trial,false)).size===list.length){
+        const trialIndex=spatial(list,trial);
+        if(connectedAll(list,trial,C,trialIndex)){
           if(motor)for(const i of list){drift[0]+=(trial[i][0]-p[i][0])/list.length;drift[1]+=(trial[i][1]-p[i][1])/list.length;drift[2]+=(z(trial[i])-z(p[i]))/list.length;}
-          p=trial;accepted=true;break;
+          p=trial;forceIndex=trialIndex;accepted=true;break;
         }
         for(const i of list)trial[i]=[quant((trial[i][0]+p[i][0])/2),quant((trial[i][1]+p[i][1])/2),quant((z(trial[i])+z(p[i]))/2)];
       }
@@ -191,8 +236,8 @@
     // Resolve the compact depth lattice after continuous mechanics; stochastic rounding
     // retains weak vertical movement, and the entire persisted graph must stay connected.
     const candidate=p.map((a,i)=>{const floor=Math.floor(a[2]*4),q=(floor+(noise(i,229)<a[2]*4-floor?1:0))/4;return [a[0],a[1],quantZ(q)];});
-    if(connected(graph(g,candidate,false)).size===list.length)p=candidate;
-    else {const rounded=p.map(a=>[a[0],a[1],quantZ(a[2])]);p=connected(graph(g,rounded,false)).size===list.length?rounded:original;if(p===original)drift.fill(0);}
+    if(connectedAll(list,candidate))p=candidate;
+    else {const rounded=p.map(a=>[a[0],a[1],quantZ(a[2])]);p=connectedAll(list,rounded)?rounded:original;if(p===original)drift.fill(0);}
     const cx=list.reduce((v,i)=>v+p[i][0],0)/list.length,cy=list.reduce((v,i)=>v+p[i][1],0)/list.length,cz=list.reduce((v,i)=>v+z(p[i]),0)/list.length;
     const ox=list.reduce((v,i)=>v+original[i][0],0)/list.length,oy=list.reduce((v,i)=>v+original[i][1],0)/list.length,oz=list.reduce((v,i)=>v+z(original[i]),0)/list.length;
     const movement=list.reduce((v,i)=>v+Math.hypot(p[i][0]-original[i][0]-cx+ox,p[i][1]-original[i][1]-cy+oy,z(p[i])-z(original[i])-cz+oz),0)/list.length;
@@ -201,5 +246,5 @@
     if(list.every(i=>Math.abs(p[i][0]-sx)<=30&&Math.abs(p[i][1]-sy)<=30&&z(p[i])-sz>=-8&&z(p[i])-sz<=7.75))for(const i of list)p[i]=[p[i][0]-sx,p[i][1]-sy,z(p[i])-sz];
     return {p,e:matrix,movement,drift};
   }
-  root.AriMechanogenesis=Object.freeze({CONTACT,spatial,ids,read,pack,graph,connected,relax,dist,radius,radial,quant,quantZ});
+  root.AriMechanogenesis=Object.freeze({CONTACT,spatial,ids,read,pack,graph,connected,connectedAll,relax,dist,radius,radial,quant,quantZ});
 })(globalThis);
