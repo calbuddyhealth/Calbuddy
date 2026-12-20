@@ -331,6 +331,8 @@
     // Same initial cells, resources, action and noise; only geometry adaptation differs.
     const roundOnly=body.inspect(body.develop(clean,{...p},cues,env,false,t,action,1,false).body,false);
     for(const [label,key] of [["Membrane · pressure","pressure"],["Membrane · resource delivery","delivery"],["Membrane · waste","waste"]])rows.push({label,available:true,enabled:baseline[key],suppressed:roundOnly[key]});
+    const withoutLearning=body.inspect(body.develop(clean,{...p},cues,env,false,t,action,1,true,false).body);
+    for(const [label,key] of [["Cell learning · nutrient reserves","nutrients"],["Cell learning · waste","waste"],["Cell learning · resource delivery","delivery"]])rows.push({label,available:true,enabled:baseline[key],suppressed:withoutLearning[key]});
     return rows;
   }
   root.AriLifeRuntime=Object.freeze({conversationEvidence,recordConversation,cognitiveSummary,cognitiveDemand,setCapacity,organProbe,field,selectGait,region,receiveSign,revealSign,respond,communicationTrial,suspendCommunication,isolate,VERSION,STEP_MS,RESERVE_MAX,create,hydrate,step,catchUp,touch,thinkingSignal,challenge,drive,senses,physiology});
