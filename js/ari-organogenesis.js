@@ -870,7 +870,7 @@
     const state=cnsRead(g,raw),prior=state.t.slice(),ids=net.ids,n=Math.max(1,ids.length),directives=[],domains=[],local=[],affinity=[],owner=[],seen=new Set();
     const activity=p.metabolicActivity??1,budget=Math.max(0,Math.min(CNS_COST,(p.energy-.20)*.009*(.45+.55*activity))),cog=p.cognitive||{},workload=clamp((cog.work||0)+.5*(cog.gap||0)+.4*(cog.integration||0));
     const goal=Number.isInteger(p.neuralGoal)&&p.neuralGoal>=1&&p.neuralGoal<=3?p.neuralGoal:0,eligible=i=>k(g[i])===4&&isolation!==4;
-    for(const i of ids){local[i]=[clamp((.70-o.nut[i])/.70),clamp((o.waste[i]-.055)/.40),action===4?0:clamp((net.pressure[i]||0)*.55+(k(g[i])===7?.28:0))];}
+    for(const i of ids){local[i]=[clamp((.70-o.nut[i])/.70),Math.max(clamp((o.waste[i]-.055)/.40),p.immuneAlerts?.[i]||0),action===4?0:clamp((net.pressure[i]||0)*.55+(k(g[i])===7?.28:0))];}
     for(const i of ids){
       if(k(g[i])!==4){state.level[i]=0;state.gain[i]=32;continue;}
       if(!eligible(i))continue;
@@ -1081,6 +1081,113 @@
     return {i,matter,cost:APO_COST};
   }
   const apoptosis=Object.freeze({read:apoptosisRead,pack:apoptosisPack,inspect:apoptosisInspect,plan:apoptosisPlan,execute:apoptosisExecute,connectedAfter});
+  // Digital immunity: acquired local repair competence, learned recognition of
+  // two actual injury classes, and contact-constrained carrier drainage.
+  // No new resources, pathogen simulation, killing rule, or fixed anatomy.
+  const IMMUNE_COST=.0015;
+  function immuneRead(g,raw){
+    const ids=M.ids(g),level=[],memory=[],ok=raw?.v===1&&typeof raw.c==="string"&&raw.c.length===ids.length*3&&/^[A-Za-z0-9_-]+$/.test(raw.c);
+    ids.forEach((i,j)=>{level[i]=ok?cmInt(A.indexOf(raw.c[j*3]),15):0;memory[i]=ok?[A.indexOf(raw.c[j*3+1]),A.indexOf(raw.c[j*3+2])]:[0,0];});
+    const a=ok&&Array.isArray(raw.t)&&raw.t.length===15?raw.t:[];
+    return {level,memory,t:a.length?[...a.slice(0,3).map(x=>cmInt(x,1000)),...a.slice(3,6).map(x=>r(finite(x,0,1000))),r(finite(a[6],0,IMMUNE_COST)),cmInt(a[7]),...a.slice(8,14).map(x=>cmInt(x,1000)),r(finite(a[14],0,1))]:Array(15).fill(0)};
+  }
+  function immunePack(g,s){return {v:1,c:M.ids(g).map(i=>A[cmInt(s.level[i],15)]+A[cmInt(s.memory[i]?.[0],63)]+A[cmInt(s.memory[i]?.[1],63)]).join(""),t:s.t.slice()};}
+  function immuneReset(s,i){if(s){s.level[i]=0;s.memory[i]=[0,0];}}
+  function immuneInspect(g,raw){
+    const s=immuneRead(g,raw),ids=M.ids(g),t=s.t;
+    return {repairSpecialists:ids.filter(i=>k(g[i])===5&&s.level[i]>=4).length,carrierSpecialists:ids.filter(i=>k(g[i])===3&&s.level[i]>=4).length,memoryCells:ids.filter(i=>s.memory[i].some(x=>x>0)).length,
+      candidateGroups:t[0],activeGroups:t[1],helpedCells:t[2],wasteProcessed:t[3],nutrientDelivered:t[4],processingStockUsed:t[5],cost:t[6],activeCycles:t[7],memoryResponses:t[8],relayCells:t[9],neuralResponses:t[10],endocrineResponses:t[11],stabilizedCells:t[12],activeRepairCells:t[13],alarm:t[14]};
+  }
+  function immuneProcess(g,net,stock,p,raw,damageRaw,isolation,hormones,neural,tick){
+    const s=immuneRead(g,raw),prior=s.t.slice(),ids=net.ids,n=Math.max(1,ids.length),activity=p.metabolicActivity??1;
+    const affinity=[],injury=[],damage=apoptosisRead(g,damageRaw).damage;
+    const budget=Math.floor(Math.max(0,Math.min(IMMUNE_COST,(p.energy-.23)*.008*(.35+.65*activity)))*10000)/10000;
+    const result={state:s,affinity,cost:0,clearance:0,flux:0};
+    s.t.fill(0);s.t[7]=prior[7];
+    if(isolation===3||isolation===5)return result;
+    const severity=(nut,waste)=>[clamp((waste-.20)/.45),clamp((.43-nut)/.43)];
+    for(const i of ids)injury[i]=severity(stock.nut[i],stock.waste[i]);
+    const demand=i=>Math.max(...injury[i])*(.7+.3*(damage[i]||0)/63);
+    const eligible=i=>[3,5].includes(k(g[i]));
+    for(const i of ids){
+      if(!eligible(i)){immuneReset(s,i);continue;}
+      const ns=net.adj[i],local=Math.max(demand(i),...ns.map(j=>demand(j)));
+      // Competence needs repeated real distress and viable neighboring tissue.
+      const ready=budget>=.0001&&n>=3&&stock.nut[i]>.35&&local>.05&&ns.some(j=>j!==i);
+      s.level[i]=ready?Math.min(15,s.level[i]+1):Math.max(0,s.level[i]-1);
+    }
+    const seen=new Set(),groupOf=[],groups=[];
+    for(const i of ids){
+      if(!eligible(i)||s.level[i]<4||seen.has(i))continue;
+      const cells=[i];seen.add(i);
+      for(let z=0;z<cells.length;z++)for(const j of net.adj[cells[z]])if(eligible(j)&&s.level[j]>=4&&!seen.has(j)){seen.add(j);cells.push(j);}
+      if(!cells.some(j=>k(g[j])===5)||!cells.some(j=>k(g[j])===3))continue;
+      const group=groups.length;groups.push(cells);for(const j of cells)groupOf[j]=group;
+    }
+    s.t[0]=groups.length;
+    if(budget<.0001)return result;
+    let work=0,cleared=0,delivered=0,stockUsed=0,alarm=0,memoryHits=0,neuralHits=0,endocrineHits=0,stabilized=0;
+    const helped=new Set(),usedRelays=new Set(),activeGroups=new Set(),activeRepairs=new Set();
+    const price=.028/n,base=.0001,repairers=ids.filter(i=>k(g[i])===5&&s.level[i]>=4&&stock.nut[i]>.56&&stock.waste[i]<.45);
+    // Rotate priority deterministically rather than always favor the same slot.
+    const offset=repairers.length?(tick||0)%repairers.length:0;
+    for(const i of [...repairers.slice(offset),...repairers.slice(0,offset)]){
+      const routes=new Map([[i,[]]]);for(const j of net.adj[i])routes.set(j,[]);
+      // Nearby competent transport cells carry local drainage; at most two
+      // actual carrier contacts per path. No global teleportation or all-pairs graph.
+      const relays=net.adj[i].filter(j=>k(g[j])===3&&s.level[j]>=4&&stock.nut[j]>.35&&stock.waste[j]<.45);
+      for(const j of relays){
+        for(const h of net.adj[j])if(!routes.has(h))routes.set(h,[j]);
+        for(const h of net.adj[j])if(k(g[h])===3&&s.level[h]>=4&&stock.nut[h]>.35&&stock.waste[h]<.45&&h!==i)
+          for(const v of net.adj[h])if(!routes.has(v))routes.set(v,[j,h]);
+      }
+      const rank=j=>{const m=s.memory[i];return Math.max(injury[j][0]*(1+.4*m[0]/63),injury[j][1]*(1+.4*m[1]/63));};
+      const targets=[...routes.keys()].filter(j=>!helped.has(j)&&demand(j)>.05).sort((a,b)=>rank(b)-rank(a)||a-b).slice(0,4);
+      for(const j of targets){
+        if(work+base>=budget-1e-9)break;
+        const [dirty,poor]=severity(stock.nut[j],stock.waste[j]);
+        if(Math.max(dirty,poor)<=.05)continue;
+        const preCritical=stock.nut[j]<.22||stock.waste[j]>.52;
+        const memory=s.memory[i],competence=s.level[i]/15,horm=hormones?.responses[j]?.[1]||0,nerve=neural?.directives[j]?.[1]||0;
+        const gain=(.55+.45*competence)*(.45+.55*activity)*(1+.20*horm+.16*nerve);
+        const capacity=Math.max(0,(budget-base-work)/price);
+        // Surplus stock can move to a deficient neighbor, not create energy.
+        // Waste is processed by repair tissue at a measured substrate cost.
+        const wanted=Math.min(.35*stock.waste[j],.085*dirty*gain*(1+.40*memory[0]/63));
+        const w=Math.min(wanted,Math.max(0,(stock.nut[i]-.56)/.18),capacity);
+        const substrate=.18*w;
+        const q=j===i?0:Math.min(.43-stock.nut[j],.10*poor*gain*(1+.40*memory[1]/63),Math.max(0,stock.nut[i]-.56-substrate),Math.max(0,capacity-w));
+        const moved=Math.max(0,q);
+        if(w+moved<.0001)continue;
+        stock.waste[j]-=w;stock.nut[i]-=substrate+moved;stock.nut[j]+=moved;
+        work+=(w+moved)*price;cleared+=w;delivered+=moved;stockUsed+=substrate;
+        helped.add(j);activeRepairs.add(i);alarm=Math.max(alarm,dirty,poor);
+        const paths=routes.get(j);for(const h of paths)usedRelays.add(h);
+        if(groupOf[i]!==undefined&&paths.length)activeGroups.add(groupOf[i]);
+        if((w>0&&memory[0]>0)||(moved>0&&memory[1]>0))memoryHits++;
+        if(nerve>0)neuralHits++;if(horm>0)endocrineHits++;
+        // Memory strengthens only after measured successful local relief.
+        // Old recognition cannot trigger an attack on healthy tissue.
+        if(w>.001)memory[0]=Math.min(63,memory[0]+Math.max(1,Math.round(w*40)));
+        if(moved>.001)memory[1]=Math.min(63,memory[1]+Math.max(1,Math.round(moved*40)));
+        if(preCritical&&stock.nut[j]>=.22&&stock.waste[j]<=.52)stabilized++;
+        affinity[i]=Math.max(affinity[i]||0,clamp((w+moved)*10));affinity[j]=Math.max(affinity[j]||0,clamp((w+moved)*10));
+      }
+    }
+    const cost=work>0?Math.min(budget,Math.ceil((base+work-1e-12)*10000)/10000):0;
+    s.t=[groups.length,activeGroups.size,helped.size,r(cleared),r(delivered),r(stockUsed),cost,Math.min(1e7,prior[7]+(helped.size?1:0)),memoryHits,usedRelays.size,neuralHits,endocrineHits,stabilized,activeRepairs.size,r(alarm)];
+    return {...result,cost,clearance:cleared,flux:delivered};
+  }
+  function immuneAlerts(g,net,o,raw,damageRaw){
+    const a=[];if(!raw)return a;
+    const s=immuneRead(g,raw),damage=apoptosisRead(g,damageRaw).damage;
+    for(const i of net.ids)if([3,5].includes(k(g[i]))&&s.level[i]>=4){
+      const local=[i,...net.adj[i]].map(j=>Math.max(clamp((o.waste[j]-.20)/.45),clamp((.43-o.nut[j])/.43))*(.65+.35*(damage[j]||0)/63));
+      a[i]=r(Math.max(...local)*(.6+.4*s.level[i]/15));
+    }
+    return a;
+  }
+  const immune=Object.freeze({read:immuneRead,pack:immunePack,inspect:immuneInspect,process:immuneProcess,reset:immuneReset,alerts:immuneAlerts});
   function flow(g,net,o,energy,p,cues,env,isolation,policy=null,social=null,alleles=null,circulationOptions=null,hormones=null,hepaticOptions=null,renalOptions=null){
     const activity=p.metabolicActivity??1,ids=net.ids,nut=o.nut.slice(),waste=o.waste.slice(),n=ids.length,effort=[],assistance=[],exchangeWork=[];let intake=0,flux=0,clearance=0,coordinatedFlux=0,coordinatedClearance=0,coordinatedUtility=0,endocrineClearance=0,maintenanceSaved=0;
     // Local carrier stock is a separate normalized delivery pool, not additional global energy.
@@ -1146,5 +1253,5 @@
     const transport=ids.filter(i=>k(g[i])===3),conduits=transport.reduce((a,i)=>a+net.adj[i].filter(j=>j>i&&k(g[j])===3).length,0);
     return {...integration(g,net,o,isolation).metrics,...(p?{architecture:tissueArchitecture(g,net,o,p)}:{}),supportStrain,skeletalLinks,contractileLinks,motorLinks,attachments,conduits,stiffness:r(stiffness),nutrients:r(ids.reduce((a,i)=>a+(o.nut[i]||0),0)/n),waste:r(ids.reduce((a,i)=>a+(o.waste[i]||0),0)/n),excitation:r(ids.reduce((a,i)=>a+(o.exc[i]||0),0)/n),x:o.h[0],y:o.h[1],z:height(o),distance:o.h[2],lastDistance:o.h[3],work:o.h[4],flux:o.h[5],clearance:o.h[6],intake:o.h[7],contraction:o.h[8],load:o.h[9]};
   }
-  root.AriOrganogenesis=Object.freeze({cellMind,collective,genetics,circulation,endocrine,hepatic,renal,apoptosis,cns,developmentalStress,developmentalAffinity,principalFiber,tissueArchitecture,effective,legacy,read,pack,integration,prepare,flow,inspect,habitat,move,steer,locomote,patches,patchPositions,obstacles,GAITS});
+  root.AriOrganogenesis=Object.freeze({cellMind,collective,genetics,circulation,endocrine,hepatic,renal,apoptosis,cns,immune,developmentalStress,developmentalAffinity,principalFiber,tissueArchitecture,effective,legacy,read,pack,integration,prepare,flow,inspect,habitat,move,steer,locomote,patches,patchPositions,obstacles,GAITS});
 })(globalThis);
