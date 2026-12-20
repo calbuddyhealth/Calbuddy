@@ -437,7 +437,7 @@
     }
     return {traits,adaptation:{...a,sum:round(a.sum)}};
   }
-  function step(s,{now=s.live.lastCycleAt+STEP_MS,dormant=false,thinking=false,signalAvailable=true,developmental=true,metabolic=true,circulation=true,endocrine=true,hepatic=true,renal=true,programmed=true,neural=true,immunity=true,sensory=true,integument=true,connective=true}={}){
+  function step(s,{now=s.live.lastCycleAt+STEP_MS,dormant=false,thinking=false,signalAvailable=true,developmental=true,metabolic=true,circulation=true,endocrine=true,hepatic=true,renal=true,programmed=true,neural=true,immunity=true,sensory=true,integument=true,connective=true,cerebellar=true}={}){
     const l=s.live,t=s.tick+1,env=l.remaining>0?l.challenge:"stable",environment=dormant?"stable":env;
     const plan=autonomousPlan(s,!dormant&&!thinking,neural);
     const cognitive=hydrateCx(l.cx),b=cognitive.b.slice();
@@ -455,7 +455,7 @@
     const comm=communication.step(s,t,{dormant,thinking:thinking||!signalAvailable});
     if(comm.cost){if(metPlan)p=settleEnergy(s,p,p.cost+comm.cost);else{p.energy=round(clamp(p.energy-comm.cost));p.cost=round(p.cost+comm.cost);}}
     const acceptedGoal=choice.embodied?.eligible&&((b[0]===2&&rest)||([1,3].includes(b[0])&&!rest))?b[0]:0;
-    const gait=selectGait(s,t),development=dormant?null:body.develop(s,{...p,neuralGoal:acceptedGoal,neuralExternal:!!acceptedGoal&&!plan.goal,receptorPlan:sensed.receptors},sensed.cues,environment,thinking,t,a,gait,true,true,true,true,developmental,circulation,endocrine,hepatic,renal,programmed,neural,immunity,sensory,integument,connective);
+    const gait=selectGait(s,t),development=dormant?null:body.develop(s,{...p,neuralGoal:acceptedGoal,neuralExternal:!!acceptedGoal&&!plan.goal,receptorPlan:sensed.receptors},sensed.cues,environment,thinking,t,a,gait,true,true,true,true,developmental,circulation,endocrine,hepatic,renal,programmed,neural,immunity,sensory,integument,connective,cerebellar);
     if(development){const netCost=development.cost-(development.savings||0);if(metPlan)p=settleEnergy(s,p,p.cost+netCost);else{p.energy=round(clamp(p.energy-netCost));p.cost=round(p.cost+netCost);}}
     const before=drive(s.energy,l.reserve,l.fatigue),after=drive(p.energy,p.reserve,p.fatigue);
     const memory=s.memory.slice(),visits=s.visits.slice(),pred=l.pred.map(x=>x.slice());
@@ -570,6 +570,10 @@
       const on=body.inspect(step(clean,{connective:true}).live.body),off=body.inspect(step(clean,{connective:false}).live.body),available=on.connective.links.some(v=>v>0);
       for(const [label,key] of [["Connective tissue · deformation","movement"],["Connective tissue · pressure","pressure"],["Connective tissue · displacement","lastDistance"],["Connective tissue · nutrient stock","nutrients"]])rows.push({label,available,enabled:on[key],suppressed:off[key]});
       on.connective.labels.forEach((label,h)=>rows.push({label:label+" · current local strain",available:on.connective.links[h]>0,enabled:on.connective.meanStrain[h],suppressed:off.connective.meanStrain[h]}));
+    }
+    if(clean.live.body.cerebellum){
+      const enabled=step(clean,{cerebellar:true}),disabled=step(clean,{cerebellar:false}),on=body.inspect(enabled.live.body),off=body.inspect(disabled.live.body),available=on.cerebellum.motorRecipients>0;
+      for(const [label,x,y] of [["Motor calibration · actual goal progress",enabled.live.nav.lastProgress,disabled.live.nav.lastProgress],["Motor calibration · displacement",on.lastDistance,off.lastDistance],["Motor calibration · blocked movement",Math.max(0,enabled.live.nav.attempt-on.lastDistance),Math.max(0,disabled.live.nav.attempt-off.lastDistance)],["Motor calibration · remaining energy",enabled.energy,disabled.energy]])rows.push({label,available,enabled:x,suppressed:y});
     }
     const roundOnly=body.inspect(body.develop(clean,{...p},cues,env,false,t,action,1,false).body,false);
     for(const [label,key] of [["Membrane · pressure","pressure"],["Membrane · resource delivery","delivery"],["Membrane · waste","waste"]])rows.push({label,available:true,enabled:baseline[key],suppressed:roundOnly[key]});

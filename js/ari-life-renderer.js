@@ -27,10 +27,10 @@
     ctx.restore();
   }
   // Membranes and junctions reflect the persisted physical contact network.
-  const surfaceCache=new WeakMap(),connectiveCache=new WeakMap();
+  const surfaceCache=new WeakMap(),connectiveCache=new WeakMap(),cerebellumCache=new WeakMap();
   function drawMorphology(ctx,w,h,s,phase,activity,pulse,signalTime=0,view=null){
     const m=root.AriMorphogenesis,b=s.live.body,{g,p,e,organ,net}=m.geometry(b),mechanics=root.AriMechanogenesis;
-    const O=root.AriOrganogenesis;if(b.skin&&!surfaceCache.has(b))surfaceCache.set(b,O.skin.gates(g,net,organ,O.skin.read(g,b.skin)));const shell=surfaceCache.get(b);if(b.connective&&!connectiveCache.has(b))connectiveCache.set(b,O.connective.links(g,p,net,organ,O.connective.read(g,b.connective)).links);const connective=connectiveCache.get(b);
+    const O=root.AriOrganogenesis;if(b.skin&&!surfaceCache.has(b))surfaceCache.set(b,O.skin.gates(g,net,organ,O.skin.read(g,b.skin)));const shell=surfaceCache.get(b);if(b.connective&&!connectiveCache.has(b))connectiveCache.set(b,O.connective.links(g,p,net,organ,O.connective.read(g,b.connective)).links);const connective=connectiveCache.get(b);if(b.cerebellum&&!cerebellumCache.has(b))cerebellumCache.set(b,O.cerebellum.read(g,b.cerebellum));const coordination=cerebellumCache.get(b);
     const occupied=net.ids, detailed=occupied.length<=250, segments=detailed?28:12, xs=occupied.map(i=>p[i][0]),ys=occupied.map(i=>p[i][1]);
     const x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);
     const habitat=Boolean(view?.habitat),projected=habitat?habitatProjection(w,h,view.x??organ.h[0],view.y??organ.h[1]):null;
@@ -77,6 +77,7 @@
       ctx.fillStyle=membrane;ctx.fill();ctx.lineWidth=Math.max(.7,scale*.035);ctx.strokeStyle=`hsla(${hue},94%,72%,.88)`;ctx.stroke();
       const coating=shell?.seal[i]||0;if(coating>.03){ctx.lineWidth=Math.max(.7,scale*(.05+.14*coating));ctx.strokeStyle=`rgba(231,196,113,${.25+.65*coating})`;ctx.stroke();}
       if(detailed){ctx.beginPath();ctx.arc(x-r*.12,y-r*.12,Math.max(1.1,r*.18),0,tau);ctx.fillStyle=`rgba(231,253,255,${inhibited?.20:.55+.32*q+.1*activity})`;ctx.fill();}
+      if(coordination?.level[i]>=4){ctx.lineWidth=Math.max(.6,scale*.07);ctx.strokeStyle=`rgba(95,216,255,${.18+.6*coordination.level[i]/15})`;ctx.stroke();}
       // Small stems have a nucleus; mature sensory cells flash with activity.
       if(detailed&&k===4&&!inhibited){ctx.beginPath();ctx.arc(x,y,r*.67,0,tau);ctx.lineWidth=Math.max(.5,r*.075);ctx.strokeStyle=`rgba(207,231,255,${.22+.36*activity})`;ctx.stroke();}
     }

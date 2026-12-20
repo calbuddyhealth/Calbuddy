@@ -41,7 +41,7 @@
     for(const q of points.reverse()){while(half.length>=2&&cross(half.at(-2),half.at(-1),q)<=0)half.pop();half.push(q);}
     return lower.concat(half.slice(0,-1));
   }
-  const surfaceCache=new WeakMap(),connectiveCache=new WeakMap();
+  const surfaceCache=new WeakMap(),connectiveCache=new WeakMap(),cerebellumCache=new WeakMap();
   function connectiveLinks(body,O,g,p,net,organ){if(!body.connective)return null;if(!connectiveCache.has(body))connectiveCache.set(body,O.connective.links(g,p,net,organ,O.connective.read(g,body.connective)).links);return connectiveCache.get(body);}
   function surface(body,O,g,net,organ){
     if(!body.skin)return null;
@@ -51,6 +51,7 @@
   function scene(s,w,h,c,{habitat=false,position=null}={}){
     const M=root.AriMechanogenesis,B=root.AriMorphogenesis,O=root.AriOrganogenesis,{g,p,net,organ}=B.geometry(s.live.body),ids=net.ids,m=Math.min(w,h);
     const shell=surface(s.live.body,O,g,net,organ),connective=connectiveLinks(s.live.body,O,g,p,net,organ);
+    if(s.live.body.cerebellum&&!cerebellumCache.has(s.live.body))cerebellumCache.set(s.live.body,O.cerebellum.read(g,s.live.body.cerebellum));const coordination=cerebellumCache.get(s.live.body);
     const center=[0,1,2].map(a=>(Math.min(...ids.map(i=>p[i][a]||0))+Math.max(...ids.map(i=>p[i][a]||0)))/2);
     const radius=Math.max(1,...ids.map(i=>Math.hypot(...[0,1,2].map(a=>(p[i][a]||0)-center[a]))))+1;
     const unit=m*.31/8,scale=Math.min(m*(habitat?.076:.18),m*(habitat?.39:.79)/(2*radius));
@@ -72,6 +73,7 @@
     for(const i of ids){
       const pos=[0,1,2].map(a=>origin[a]+((p[i][a]||0)-center[a])*scale),k=B.kind(g[i]),quality=B.signal(g[i]),inhibited=s.live.body.remaining&&s.live.body.isolation===k;
       let rgb=palette[k].slice();if(signal)rgb=rgb.map((v,j)=>v*.70+signalColors[signal][j]*.30);
+      const trained=coordination?.level[i]>=4?.40*coordination.level[i]/15:0;rgb=rgb.map((v,j)=>v*(1-trained)+[.30,.83,1][j]*trained);
       const coating=.55*(shell?.seal[i]||0);rgb=rgb.map((v,j)=>v*(1-coating)+[.93,.86,.58][j]*coating);
       const q=point(pos,2*M.radius(g[i])*scale,[...rgb,inhibited?.48:.94]),mesh=meshes.get(i);
       if(mesh)q.mesh={vertices:mesh.vertices.map(v=>project(v.map((x,k)=>pos[k]+x*scale))),colors:mesh.normals.map(v=>light(v,c,q.color)),faces:mesh.faces};
