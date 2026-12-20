@@ -65,8 +65,8 @@
     }
     return out;
   }
-  function cmPlan(g,net,o,raw,noise,energy,enabled=true){
-    const next=cmRead(g,raw),seen=cmObserve(net,o),actions=[],predictions=[],errors=[],trend=[],support=[],trials=[],counts=[0,0,0];let shared=0,observed=0,naiveError=0;
+  function cmPlan(g,net,o,raw,noise,energy,enabled=true,social=null){
+    const next=cmRead(g,raw),seen=cmObserve(net,o),actions=[],predictions=[],errors=[],trend=[],support=[],trials=[],individual=[],counts=[0,0,0];let shared=0,observed=0,naiveError=0;
     for(const i of net.ids){
       const m=next.memory[i],count=m[5]%16,previous=m[0]/63,oldTrend=cmValue(m[1],.5),actual=seen[i].stress;
       const error=count?Math.abs(actual-clamp(previous+oldTrend)):0;
@@ -81,7 +81,7 @@
       // Only local contacts transmit compressed forecast and learned action values.
       const warning=experienced.reduce((v,j)=>v+Math.max(0,predictions[j]-seen[j].stress),0)/Math.max(1,experienced.length);
       const peerQ=k=>experienced.reduce((v,j)=>v+cmValue(next.memory[j][2+k],CM_SCALE),0)/Math.max(1,experienced.length);
-      if(!enabled||energy<.20){actions[i]=-1;trials[i]=false;support[i]=0;continue;}
+      if(!enabled||energy<.20){actions[i]=-1;individual[i]=-1;trials[i]=false;support[i]=0;continue;}
       shared+=experienced.length;support[i]=warning;
       const spread=ns.reduce((v,j)=>v+Math.abs(a.deficit-seen[j].deficit),0)/Math.max(1,ns.length);
       // Shared prior scores describe possible actions, while each cell's own values
@@ -91,9 +91,18 @@
       const scores=priors.map((v,k)=>v+.78*cmValue(m[2+k],CM_SCALE)+.22*peerQ(k));
       let choice=scores.indexOf(Math.max(...scores));const explore=noise(i,238)<.10;
       if(explore)choice=Math.min(2,Math.floor(noise(i,239)*3));
+      individual[i]=choice;
+      if(!explore&&social?.enabled&&ns.length){
+        const remote=social.remote[i],trust=social.gain[i],surplus=clamp((o.nut[i]-.18)/.55);
+        const cooperativity=.55+.45*trust;
+        // An upstream cell can volunteer exchange despite not being locally stressed.
+        scores[1]+=.065*remote[0]*surplus*cooperativity;
+        scores[2]+=.055*remote[1]*clamp(a.waste/.15)*cooperativity;
+        choice=scores.indexOf(Math.max(...scores));
+      }
       actions[i]=choice;trials[i]=explore;counts[choice]++;
     }
-    return {next,seen,actions,predictions,errors,trend,support,trials,shared,observed,naiveError,counts,enabled:enabled&&energy>=.20};
+    return {next,seen,actions,individual,predictions,errors,trend,support,trials,shared,observed,naiveError,counts,enabled:enabled&&energy>=.20};
   }
   function cmLearn(g,net,plan,after,effort){
     if(!plan.enabled)return {state:plan.next,cost:0};
@@ -133,6 +142,63 @@
     return action<0?0:.035*clamp(cmValue(m[2+action],CM_SCALE)/CM_SCALE,-1,1);
   }
   const cellMind=Object.freeze({affinity:cmAffinity,valid:cmValid,read:cmRead,pack:cmPack,plan:cmPlan,learn:cmLearn,inherit:cmInherit,inspect:cmInspect});
+  // Distributed, persistent cellular signaling. Three chars per cell: resource
+  // request, waste request, and learned cooperation gain. No global broadcast or leader.
+  // One synchronous contact hop per active cycle; messages decay with distance/time.
+  const CS_ZERO=[0,0,32],CS_METRICS=10;
+  function csValid(g,raw){return raw?.v===1&&typeof raw.c==="string"&&raw.c.length===M.ids(g).length*3&&/^[A-Za-z0-9_-]+$/.test(raw.c)&&Array.isArray(raw.t)&&raw.t.length===CS_METRICS;}
+  function csRead(g,raw){
+    const ok=csValid(g,raw),memory=[];M.ids(g).forEach((i,j)=>memory[i]=ok?[...raw.c.slice(j*3,j*3+3)].map(x=>A.indexOf(x)):CS_ZERO.slice());
+    const t=ok?raw.t:[];
+    return {memory,t:[...Array.from({length:5},(_,i)=>cmInt(t[i])),r(finite(t[5],-1,1)),r(finite(t[6],0,.0003)),r(finite(t[7],0,1000)),r(finite(t[8],0,1000)),cmInt(t[9])]};
+  }
+  function csPack(g,m){return {v:1,c:M.ids(g).map(i=>(m.memory[i]||CS_ZERO).map(x=>A[cmInt(x,63)]).join("")).join(""),t:m.t.slice()};}
+  const csNeed=(o,i)=>[clamp((.55-(o.nut[i]||0))/.55),clamp(((o.waste[i]||0)-.12)/.88)];
+  function csSignal(g,net,o,raw,enabled){
+    const old=csRead(g,raw),next=csRead(g,raw),channels=[],remote=[],gain=[];let relayed=0,messages=0;
+    if(!enabled)return {next,channels,remote,gain,relayed,messages,enabled:false};
+    for(const i of net.ids){
+      const m=old.memory[i],local=csNeed(o,i),ns=net.adj[i],trust=cmValue(m[2],1);
+      gain[i]=trust;const conductance=.74+.10*trust;
+      // Only prior neighboring states: no instantaneous broadcasting from a new source.
+      const received=[0,1].map(k=>ns.reduce((v,j)=>Math.max(v,Math.floor(old.memory[j][k]*conductance)/63),0));
+      remote[i]=received;channels[i]=local.map((v,k)=>Math.max(v,received[k]));
+      next.memory[i]=[...channels[i].map(v=>Math.round(v*63)),m[2]];
+      if(received.some((v,k)=>v>local[k]+.025))relayed++;
+      messages+=ns.filter(j=>old.memory[j][0]>0||old.memory[j][1]>0).length;
+    }
+    return {next,channels,remote,gain,relayed,messages,enabled:true};
+  }
+  function csLearn(g,net,plan,social,after,flow){
+    if(!social.enabled)return {state:social.next,cost:0};
+    const t=social.next.t,n=Math.max(1,net.ids.length);let updates=0,cooperators=0,reward=0,changed=0;
+    const observed=cmObserve(net,after),improvement=i=>plan.seen[i].stress-observed[i].stress;
+    for(const i of net.ids){
+      if(plan.actions[i]!==plan.individual[i])changed++;
+      const a=plan.actions[i],ns=net.adj[i],m=social.next.memory[i];
+      if(!ns.length||!((a===1&&social.remote[i][0]>.08)||(a===2&&social.remote[i][1]>.08)))continue;
+      cooperators++;
+      // Learn from actual neighboring relief, own improvement and extra substrate expenditure.
+      // Correlational credit assignment, NOT proof this cell caused the improvement.
+      const peer=ns.reduce((v,j)=>v+improvement(j),0)/ns.length;
+      const result=clamp((.75*peer+.25*improvement(i)-.3*(flow.effort[i]||0))*14,-1,1),old=cmValue(m[2],1);
+      const q=cmSigned(old+.30*(result-old),1);updates+=q!==m[2]?1:0;m[2]=q;reward+=result;
+    }
+    const cost=r(Math.min(.0003,.00003+.00015*social.messages/Math.max(1,n*4)+.00009*cooperators/n));
+    social.next.t=[Math.min(1e7,t[0]+1),Math.min(1e7,t[1]+social.messages),Math.min(1e7,t[2]+social.relayed),Math.min(1e7,t[3]+cooperators),Math.min(1e7,t[4]+updates),r(reward/Math.max(1,cooperators)),cost,r(flow.coordinatedFlux||0),r(flow.coordinatedClearance||0),Math.min(1e7,t[9]+changed)];
+    return {state:social.next,cost};
+  }
+  function csInspect(g,net,raw){
+    const {memory,t}=csRead(g,raw),ids=net.ids,n=Math.max(1,ids.length);
+    let active=0,learned=0,links=0,resource=0,waste=0,trust=0;
+    for(const i of ids){const [a,b,c]=memory[i];if(a||b)active++;if(c!==32)learned++;resource+=a/63;waste+=b/63;trust+=cmValue(c,1);for(const j of net.adj[i])if(j>i&&(a||b||memory[j][0]||memory[j][1]))links++;}
+    return {cells:ids.length,signalingCells:active,learnedCooperationCells:learned,signalingContacts:links,meanResourceRequest:r(resource/n),meanWasteRequest:r(waste/n),meanCooperationGain:r(trust/n),cycles:t[0],messages:t[1],relayedCellCycles:t[2],cooperativeActions:t[3],cooperationUpdates:t[4],lastMeanReward:t[5],lastEnergyCost:t[6],lastCoordinatedFlux:t[7],lastCoordinatedClearance:t[8],changedDecisions:t[9],bytes:ids.length*3};
+  }
+  function csAffinity(social,i,role){
+    if(!social.enabled)return 0;const demand=social.remote[i]||[0,0],g=social.gain[i]||0;
+    return role===3?.022*demand[0]*(1+g):role===5?.022*demand[1]*(1+g):role===4?.012*Math.max(...demand)*(1+g):0;
+  }
+  const collective=Object.freeze({valid:csValid,read:csRead,pack:csPack,signal:csSignal,learn:csLearn,inspect:csInspect,affinity:csAffinity});
   function habitat(o,action){
     if(action===4||!directions[action])return {access:1,traction:1};
     const [x,y]=o.h,z=height(o),patch=targetFor(o,action),d=Math.hypot(x-patch[0],y-patch[1],z-patch[2]);
@@ -254,8 +320,8 @@
     const scale=work>.004?.004/work:1;if(scale<1)for(const i of ids)active[i]*=scale;
     return {stiff,exc,active,load,work:work>0?Math.max(.0001,r(Math.min(work,.004))):0,mineralCost:r(Math.min(.002,mineralCost)),contraction:r(contraction*scale/Math.max(1,ids.filter(i=>k(g[i])===7).length)),axis,gripPhase:Math.sin(t*pattern.frequency)>0?1:-1};
   }
-  function flow(g,net,o,energy,p,cues,env,isolation,policy=null){
-    const ids=net.ids,nut=o.nut.slice(),waste=o.waste.slice(),n=ids.length,effort=[];let intake=0,flux=0,clearance=0;
+  function flow(g,net,o,energy,p,cues,env,isolation,policy=null,social=null){
+    const ids=net.ids,nut=o.nut.slice(),waste=o.waste.slice(),n=ids.length,effort=[];let intake=0,flux=0,clearance=0,coordinatedFlux=0,coordinatedClearance=0;
     // Local carrier stock is a separate normalized delivery pool, not additional global energy.
     const weights=ids.map(i=>net.exposure[i]*(k(g[i])===2&&isolation!==2?2.4:1));
     const total=weights.reduce((a,x)=>a+x,0),incoming=(p.ambient+p.harvest)*n*.9;
@@ -267,7 +333,11 @@
     for(let pass=0;pass<2;pass++)for(const i of ids)for(const j of net.adj[i])if(j>i){
       const conduit=isolation!==3&&(k(g[i])===3||k(g[j])===3);
       const boosted=isolation!==3&&((policy?.[i]===1&&nut[i]>.10)||(policy?.[j]===1&&nut[j]>.10));
-      const rate=(conduit?.22:.035)+(boosted?.045:0);
+      const high=nut[i]>=nut[j]?i:j,low=high===i?j:i;
+      const demand=social?.enabled&&isolation!==3&&policy?.[high]===1?(social.channels[low]?.[0]||0):0;
+      const bonus=.045*demand;
+      const rate=(conduit?.22:.035)+(boosted?.045:0)+bonus;
+      coordinatedFlux+=Math.abs(nut[i]-nut[j])*bonus;
       const delta=(nut[i]-nut[j])*rate,wd=(waste[i]-waste[j])*(conduit?.35:.07);
       nut[i]-=delta;nut[j]+=delta;waste[i]-=wd;waste[j]+=wd;flux+=Math.abs(delta);
     }
@@ -278,10 +348,13 @@
       const used=Math.min(nut[i],upkeep+extra);
       nut[i]-=used;waste[i]=clamp(waste[i]+used*.42);
       const repair=k(g[i])===5&&isolation!==5,metab=k(g[i])===2&&isolation!==2;
-      const cleared=Math.min(waste[i],.003+net.exposure[i]*(.025+(repair?.09:0)+(metab?.045:0))+(clear?extra*2:0));
+      const baseClear=.003+net.exposure[i]*(.025+(repair?.09:0)+(metab?.045:0))+(clear?extra*2:0);
+      const coordinated=clear&&social?.enabled?extra*.7*(social.remote[i]?.[1]||0):0;
+      const cleared=Math.min(waste[i],baseClear+coordinated);
+      coordinatedClearance+=Math.max(0,cleared-Math.min(waste[i],baseClear));
       waste[i]-=cleared;clearance+=cleared;
     }
-    return {nut,waste,flux:r(flux),intake:r(intake),clearance:r(clearance),effort};
+    return {nut,waste,flux:r(flux),intake:r(intake),clearance:r(clearance),effort,coordinatedFlux:r(coordinatedFlux),coordinatedClearance:r(coordinatedClearance)};
   }
   function inspect(g,net,o,isolation,p){
     const ids=net.ids,n=Math.max(1,ids.length),support=ids.filter(i=>k(g[i])===6),muscle=ids.filter(i=>k(g[i])===7);
@@ -295,5 +368,5 @@
     const transport=ids.filter(i=>k(g[i])===3),conduits=transport.reduce((a,i)=>a+net.adj[i].filter(j=>j>i&&k(g[j])===3).length,0);
     return {...integration(g,net,o,isolation).metrics,supportStrain,skeletalLinks,contractileLinks,motorLinks,attachments,conduits,stiffness:r(stiffness),nutrients:r(ids.reduce((a,i)=>a+(o.nut[i]||0),0)/n),waste:r(ids.reduce((a,i)=>a+(o.waste[i]||0),0)/n),excitation:r(ids.reduce((a,i)=>a+(o.exc[i]||0),0)/n),x:o.h[0],y:o.h[1],z:height(o),distance:o.h[2],lastDistance:o.h[3],work:o.h[4],flux:o.h[5],clearance:o.h[6],intake:o.h[7],contraction:o.h[8],load:o.h[9]};
   }
-  root.AriOrganogenesis=Object.freeze({cellMind,effective,legacy,read,pack,integration,prepare,flow,inspect,habitat,move,steer,locomote,patches,patchPositions,obstacles,GAITS});
+  root.AriOrganogenesis=Object.freeze({cellMind,collective,effective,legacy,read,pack,integration,prepare,flow,inspect,habitat,move,steer,locomote,patches,patchPositions,obstacles,GAITS});
 })(globalThis);

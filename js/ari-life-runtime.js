@@ -333,6 +333,28 @@
     for(const [label,key] of [["Membrane · pressure","pressure"],["Membrane · resource delivery","delivery"],["Membrane · waste","waste"]])rows.push({label,available:true,enabled:baseline[key],suppressed:roundOnly[key]});
     const withoutLearning=body.inspect(body.develop(clean,{...p},cues,env,false,t,action,1,true,false).body);
     for(const [label,key] of [["Cell learning · nutrient reserves","nutrients"],["Cell learning · waste","waste"],["Cell learning · resource delivery","delivery"]])rows.push({label,available:true,enabled:baseline[key],suppressed:withoutLearning[key]});
+    const withoutSociety=body.inspect(body.develop(clean,{...p},cues,env,false,t,action,1,true,true,false).body);
+    for(const [label,key] of [["Collective · nutrient reserves","nutrients"],["Collective · waste","waste"],["Collective · carrier flux","flux"]])rows.push({label,available:baseline.n>1,enabled:baseline[key],suppressed:withoutSociety[key]});
+    // Repeated flow-only comparison: exact same contacts, starting memory and
+    // shifted resource budget. Independent policy learning stays enabled in both arms.
+    const O=root.AriOrganogenesis,C=O.cellMind,S=O.collective,v=body.geometry(clean.live.body);
+    const run=enabled=>{
+      let stock=v.organ,cm=clean.live.body.cellMind,cs=clean.live.body.collective,stress=0,cost=0,worst=0;
+      for(let k=0;k<12;k++){
+        const budget={...p,ambient:p.ambient*(k<6?.35:1),harvest:p.harvest*(k<6?.25:1)};
+        const social=S.signal(v.g,v.net,stock,cs,enabled&&p.energy>=.20),plan=C.plan(v.g,v.net,stock,cm,(i,j)=>root.AriLife.noise(s.seed,t+k+i,j),p.energy,true,social);
+        const next=O.flow(v.g,v.net,stock,p.energy,budget,cues,env,0,plan.actions,social);
+        const individual=C.learn(v.g,v.net,plan,next,next.effort),collective=S.learn(v.g,v.net,plan,social,next,next);
+        cm=C.pack(v.g,individual.state);cs=S.pack(v.g,collective.state);stock={...stock,...next};
+        const means=v.net.ids.map(i=>.75*(1-stock.nut[i])+.25*stock.waste[i]);
+        stress+=means.reduce((a,b)=>a+b,0)/means.length;worst+=Math.max(...means);cost+=individual.cost+collective.cost;
+      }
+      return [stress/12,worst/12,cost];
+    };
+    if(baseline.n>1){
+      const a=run(true),b=run(false);
+      ["Collective 12-cycle fixed-body · mean stress","Collective 12-cycle fixed-body · worst-cell stress","Collective 12-cycle fixed-body · learning energy"].forEach((label,i)=>rows.push({label,available:true,enabled:a[i],suppressed:b[i]}));
+    }
     return rows;
   }
   root.AriLifeRuntime=Object.freeze({conversationEvidence,recordConversation,cognitiveSummary,cognitiveDemand,setCapacity,organProbe,field,selectGait,region,receiveSign,revealSign,respond,communicationTrial,suspendCommunication,isolate,VERSION,STEP_MS,RESERVE_MAX,create,hydrate,step,catchUp,touch,thinkingSignal,challenge,drive,senses,physiology});
