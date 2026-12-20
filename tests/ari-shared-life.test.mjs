@@ -41,6 +41,13 @@ test('server authenticates two visitors, projects one founder, accepts community
   const repeat=await invoke('POST',{op:'interaction',kind:5},u1);assert.equal(repeat.code,429);assert.equal(row.consumed.slice(0,10).reduce((x,y)=>x+y,0),2);
   const control=await invoke('POST',{op:'owner',action:'capacity',limit:1000},owner);assert.equal(control.code,200);assert.equal(AriMorphogenesis.inspect(control.data.state.live.body).limit,1000);assert.match(control.headers['Cache-Control'],/no-store/);
   const next=await invoke('GET');assert.equal(AriMorphogenesis.inspect(next.data.state.live.body).limit,1000);
+  assert.equal(next.data.state.live.hab.enabled,true);
+  assert.equal((await invoke('POST',{op:'owner',action:'habitat',enabled:false},u1)).code,403);
+  const priorTick=row.state.tick;
+  const pause=await invoke('POST',{op:'owner',action:'habitat',enabled:false},owner);assert.equal(pause.code,200);assert.equal(pause.data.state.live.hab.enabled,false);assert.equal(row.state.tick,priorTick);
+  const resume=await invoke('POST',{op:'owner',action:'habitat',enabled:true},owner);assert.equal(resume.data.state.live.hab.enabled,true);assert.equal(row.state.tick,priorTick);
+  const boost=await invoke('POST',{op:'owner',action:'advance',speed:100},owner);assert.equal(boost.code,200);assert.ok(boost.data.completedCycles>=1);assert.equal(row.state.tick-priorTick,boost.data.completedCycles);assert.ok(boost.data.clock.computeMs>=0&&boost.data.clock.meanCycleMs>=0);assert.ok(boost.data.clock.budgetMs<=4500);
+
  }finally{globalThis.fetch=prior;for(const [k,v] of Object.entries(saved))v===undefined?delete process.env[k]:process.env[k]=v;}
 });
 test('two frontend viewers load the same projection, send only bounded event types and cannot mutate the global organism',async()=>{

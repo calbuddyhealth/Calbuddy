@@ -84,8 +84,20 @@
     }
     return best;
   }
-  function openDirections(neighbors,p,i,[cx,cy,cz]){
-    return !neighbors.some(j=>{const dx=p[j][0]-p[i][0],dy=p[j][1]-p[i][1],dz=z(p[j])-z(p[i]);return dx*cx+dy*cy+dz*cz>.75*Math.hypot(dx,dy,dz);});
+  // Compute the same occlusion tests once per contact vector, rather than
+  // repeating the distance calculation for each of the 18 directions.
+  function openMaskFor(neighbors,p,i){
+    const x=p[i][0],y=p[i][1],zi=z(p[i]),open=angles.map(()=>true);
+    let remaining=angles.length;
+    for(const j of neighbors){
+      const dx=p[j][0]-x,dy=p[j][1]-y,dz=z(p[j])-zi,threshold=.75*Math.hypot(dx,dy,dz);
+      for(let a=0;a<angles.length;a++)if(open[a]){
+        const [cx,cy,cz]=angles[a];
+        if(dx*cx+dy*cy+dz*cz>threshold){open[a]=false;remaining--;}
+      }
+      if(!remaining)break;
+    }
+    return open;
   }
   function graph(g,p,full=true,adaptive=true){
     const list=ids(g),adj=[],pressure=[],exposure=[],shapes=[],index=spatial(list,p);let contacts=0;
@@ -97,7 +109,7 @@
     const checks=index.checks;
     if(full){
       for(const i of list){
-        const openMask=angles.map(direction=>openDirections(adj[i],p,i,direction));
+        const openMask=openMaskFor(adj[i],p,i);
         const exposed=openMask.filter(Boolean).length/angles.length;shapes[i]=membrane(g,p,adj,i,exposed,openMask,adaptive);
         exposure[i]=shapes[i].surface;
       }
@@ -121,8 +133,8 @@
     for(let k=0;k<queue.length;k++)for(const j of net.adj[queue[k]])if(!found.has(j)){found.add(j);queue.push(j);}
     return found;
   }
-  function relax(g,p,e,noise,cues,energy,isolateRepair,org=null,adaptive=true){
-    const list=ids(g);p=p.map(a=>[a[0],a[1],z(a)]);const original=p.map(a=>a.slice()),initial=graph(g,p,true,adaptive);
+  function relax(g,p,e,noise,cues,energy,isolateRepair,org=null,adaptive=true,initialGraph=null){
+    const list=ids(g);p=p.map(a=>[a[0],a[1],z(a)]);const original=p.map(a=>a.slice()),initial=initialGraph||graph(g,p,true,adaptive);
     // Local matrix production/decay. Matrix increases adhesion and limits motion.
     const matrix=e.slice();
     for(const i of list){const near=initial.adj[i],repair=(kind(g[i])===5?1:0)+near.filter(j=>kind(g[j])===5).length*.32;

@@ -1082,7 +1082,7 @@
       const recipients=[...targets];
       if(!recipients.length){state.level[i]=Math.max(0,state.level[i]-1);continue;}
       const strain=recipients.reduce((v,j)=>v+clamp(Math.max(net.pressure[j],net.shapes[j]?.strain||0)),0)/recipients.length,
-        resistance=recipients.reduce((v,j)=>v+rhythmMedium(o,pos[j]),0)/recipients.length,
+        resistance=clamp(recipients.reduce((v,j)=>v+rhythmMedium(o,pos[j]),0)/recipients.length+.24*(p.habitat?.pressure||0)),
         need=clamp(.45*strain+.32*resistance+.13*(1-(o.h[3]||0)/.42)+.10*(1-(state.gain[i]||0)/63));
       local[i]={i,recipients,strain,resistance,need};
       if(state.level[i]===0&&need>.09){state.phase[i]=Math.floor(noise(i,811)*64)%64;state.rate[i]=12+Math.floor(noise(i,812)*26);state.gain[i]=32;state.value[i]=32;}
@@ -1688,7 +1688,7 @@
   }
   const connective=Object.freeze({read:connectiveRead,pack:connectivePack,reset:connectiveReset,plan:connectivePlan,finish:connectiveFinish,inspect:connectiveInspect,links:connectiveLinks,key:connectiveKey});
   function flow(g,net,o,energy,p,cues,env,isolation,policy=null,social=null,alleles=null,circulationOptions=null,hormones=null,hepaticOptions=null,renalOptions=null,surface=null){
-    const activity=p.metabolicActivity??1,ids=net.ids,nut=o.nut.slice(),waste=o.waste.slice(),n=ids.length,effort=[],assistance=[],exchangeWork=[];let intake=0,flux=0,clearance=0,coordinatedFlux=0,coordinatedClearance=0,coordinatedUtility=0,endocrineClearance=0,maintenanceSaved=0,skinRestrictedIntake=0,skinRestrictedClearance=0;
+    const activity=p.metabolicActivity??1,ids=net.ids,nut=o.nut.slice(),waste=o.waste.slice(),n=ids.length,effort=[],assistance=[],exchangeWork=[];let intake=0,flux=0,clearance=0,coordinatedFlux=0,coordinatedClearance=0,coordinatedUtility=0,endocrineClearance=0,maintenanceSaved=0,skinRestrictedIntake=0,skinRestrictedClearance=0,environmentalWear=0;
     // Local carrier stock is a separate normalized delivery pool, not additional global energy.
     const expression=[];for(const i of ids)expression[i]=geneExpression(alleles?.[i]);
     const weights=ids.map(i=>net.exposure[i]*(k(g[i])===2&&isolation!==2?2.4:1)*expression[i].capture);
@@ -1738,8 +1738,14 @@
       const cleared=ordinary+regulatedClear;endocrineClearance+=regulatedClear;
       const additional=Math.max(0,ordinary-Math.min(waste[i],baseClear));coordinatedClearance+=additional;coordinatedUtility+=additional;assistance[i]=(assistance[i]||0)+additional;
       waste[i]-=cleared;clearance+=cleared;
+      // Environmental strain converts existing local nutrient stock into waste.
+      // Exposed tissue bears the load; its actual learned surface protection reduces loss.
+      if(p.habitat?.pressure>0){
+        const wear=Math.min(nut[i],1-waste[i],.016*p.habitat.pressure*net.exposure[i]*(1-(surface?.protection[i]||0)));
+        nut[i]-=wear;waste[i]+=wear;environmentalWear+=wear;
+      }
     }
-    return {nut,waste,flux:r(flux),intake:r(intake),clearance:r(clearance),effort,assistance,hepatic:liver,renal:kidney,endocrineClearance:r(endocrineClearance),maintenanceSaved:r(maintenanceSaved),circulation:pumped?.stats,circulationAffinity:pumped?.affinity,coordinatedFlux:r(coordinatedFlux),coordinatedClearance:r(coordinatedClearance),coordinatedUtility:r(coordinatedUtility),skinRestrictedIntake:r(skinRestrictedIntake),skinRestrictedClearance:r(skinRestrictedClearance)};
+    return {nut,waste,environmentalWear:r(environmentalWear),flux:r(flux),intake:r(intake),clearance:r(clearance),effort,assistance,hepatic:liver,renal:kidney,endocrineClearance:r(endocrineClearance),maintenanceSaved:r(maintenanceSaved),circulation:pumped?.stats,circulationAffinity:pumped?.affinity,coordinatedFlux:r(coordinatedFlux),coordinatedClearance:r(coordinatedClearance),coordinatedUtility:r(coordinatedUtility),skinRestrictedIntake:r(skinRestrictedIntake),skinRestrictedClearance:r(skinRestrictedClearance)};
   }
   function inspect(g,net,o,isolation,p){
     const ids=net.ids,n=Math.max(1,ids.length),support=ids.filter(i=>k(g[i])===6),muscle=ids.filter(i=>k(g[i])===7);

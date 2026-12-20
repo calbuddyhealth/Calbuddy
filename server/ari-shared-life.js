@@ -9,14 +9,27 @@ import '../js/ari-semiogenesis.js';
 import '../js/ari-life-runtime.js';
 import { extractBearerToken, getOwnerConfiguration, verifyOwnerRequest } from './ari-owner-auth.js';
 const L=globalThis.AriLifeRuntime, K=10, ZERO=()=>Array(13).fill(0), finite=(v,min,max)=>Number.isInteger(v)&&v>=min&&v<=max;
-const ownerActions=new Set(['advance','challenge','capacity','isolate','respond','trial','sign','signTrial','reviewBegin','reviewFinish']);
-const maxBatch={1:1,10:5,100:16};
+const ownerActions=new Set(['advance','challenge','capacity','isolate','respond','trial','sign','signTrial','reviewBegin','reviewFinish','habitat']);
+// The boost modes are owner-selected bounded compute envelopes, not promised multipliers.
+const clockPlans={1:{cycles:1,budgetMs:650},10:{cycles:8,budgetMs:2000},100:{cycles:32,budgetMs:4500}};
+export function runClockBatch(state,{speed=1,owner=false,background=false,step=L.step,clock=()=>performance.now()}={}){
+  const plan=background?clockPlans[1]:owner?clockPlans[speed]||clockPlans[1]:{cycles:8,budgetMs:650};
+  const start=clock();let steps=0,mean=0,peak=0;
+  for(let i=0;i<plan.cycles;i++){
+    // Always permit one complete step. Boosts project the next step's
+    // measured cost and leave headroom for commit and the 30-second lease.
+    if(i>0&&(clock()-start>=plan.budgetMs||owner&&speed>1&&clock()-start+Math.max(mean,peak*.80)>plan.budgetMs))break;
+    const at=clock();state=step(state,{now:Math.max(state.updatedAt+1,Date.now()),signalAvailable:!background&&(!owner||speed===1)});
+    const duration=Math.max(0,clock()-at);steps++;mean+=(duration-mean)/steps;peak=Math.max(peak,duration);
+  }
+  return {state,steps,clock:{mode:speed,batchLimit:plan.cycles,budgetMs:plan.budgetMs,computeMs:Math.round(clock()-start),meanCycleMs:Math.round(mean),limited:steps<plan.cycles}};
+}
 // Public view is constructed from a new blank view, never spread the private state or its live/cognition/sign history.
 export function publicProjection(s){
   const v=L.create('global-view',s.updatedAt), l=s.live, comm=globalThis.AriCommunication.seed();
   if(l.comm.w?.[3]&&l.comm.w[0])comm.w=l.comm.w.slice();
   return {...v,seed:s.seed,tick:s.tick,updatedAt:s.updatedAt,energy:s.energy,stability:s.stability,growth:s.growth,lastAction:s.lastAction,direction:s.direction,
-    live:{...v.live,met:l.met||v.live.met,body:l.body,eco:l.eco,nav:l.nav,comm,cx:{...v.live.cx,q:[l.cx.q[0],0,0]},semi:globalThis.AriSemiogenesis.seed(),reserve:l.reserve,fatigue:l.fatigue,drive:l.drive,forecastError:l.forecastError,morphology:l.morphology,lastChoice:l.lastChoice,lastCycleAt:l.lastCycleAt,activeCycles:l.activeCycles,remaining:l.remaining,challenge:l.challenge}};
+    live:{...v.live,met:l.met||v.live.met,body:l.body,eco:l.eco,...(l.hab?{hab:l.hab}:{}),nav:l.nav,comm,cx:{...v.live.cx,q:[l.cx.q[0],0,0]},semi:globalThis.AriSemiogenesis.seed(),reserve:l.reserve,fatigue:l.fatigue,drive:l.drive,forecastError:l.forecastError,morphology:l.morphology,lastChoice:l.lastChoice,lastCycleAt:l.lastCycleAt,activeCycles:l.activeCycles,remaining:l.remaining,challenge:l.challenge}};
 }
 export function validOwnerCommand(body){
   if(!body||!ownerActions.has(body.action))return false;
@@ -24,6 +37,7 @@ export function validOwnerCommand(body){
     case 'advance':return [1,10,100].includes(body.speed);
     case 'challenge':return ['stable','shift','scarcity'].includes(body.kind);
     case 'capacity':return [100,250,500,1000].includes(body.limit);
+    case 'habitat':return typeof body.enabled==='boolean';
     case 'isolate':return body.kind===0||finite(body.kind,2,7);
     case 'respond':return finite(body.kind,1,4);
     case 'trial':return typeof body.on==='boolean';
@@ -53,6 +67,7 @@ export function applyCommunity(s,delta,revision,now){
 function applyOwner(s,b,now){
   switch(b.action){
     case 'challenge':return L.challenge(s,b.kind,now);
+    case 'habitat':return L.setHabitat(s,b.enabled);
     case 'capacity':return L.setCapacity(s,b.limit,now);
     case 'isolate':return L.isolate(s,b.kind,now);
     case 'respond':return L.respond(s,b.kind,now);
@@ -102,14 +117,15 @@ async function evolve(store,command=null){
     let state=L.hydrate(claim.state,store.cfg.ownerUserId,Date.now());if(state.tick!==claim.state.tick)throw Error('canonical invalid');
     const totals=claim.totals||ZERO(), consumed=claim.consumed||ZERO(), delta=totals.map((n,i)=>Math.max(0,Number(n)-Number(consumed[i])));
     const at=Date.now();state=applyCommunity(state,delta,claim.revision,at);
-    let steps=0;
+    if(!state.live.hab)state=L.setHabitat(state,true);
+    let steps=0,clock=null;
     if(owner&&command.action!=='advance')state=applyOwner(state,command,Math.max(state.updatedAt+1,Date.now()));
     else {
-      const speed=owner?command.speed:10,limit=owner?maxBatch[speed]:8,started=performance.now();
-      // Full update steps, bounded CPU per request. Owner boost suspends external response windows.
-      for(let i=0;i<limit&&(i===0||performance.now()-started<650);i++){
-        state=L.step(state,{now:Math.max(state.updatedAt+1,Date.now()),signalAvailable:!background&&(!owner||speed===1)});steps++;
-      }
+      const speed=owner?command.speed:10;
+      // Full update steps only; never parallelize or fabricate clock credits.
+      // Preserve active human communication and pending explicit goals.
+      const protectedWindow=owner&&!background&&speed>1&&(state.live.comm.trial||state.live.cx.s[16]||state.live.cx.b[0]);
+      const batch=runClockBatch(state,{speed:protectedWindow?1:speed,owner,background});state=batch.state;steps=batch.steps;clock={...batch.clock,protectedWindow:!!protectedWindow};
     }
     // Wall timestamp is real, not accumulated accelerated simulated age.
     const done=Date.now();state={...state,updatedAt:Math.min(state.updatedAt,done),live:{...state.live,lastCycleAt:Math.min(state.live.lastCycleAt,done)}};
@@ -117,7 +133,7 @@ async function evolve(store,command=null){
     const commit={p_token:token,p_revision:claim.revision,p_state:state,p_public:projected,p_consumed:totals};
     committed=await (background?store.rpc('ari_shared_background_commit',{...commit,p_slot:claim.slot}):store.rpc('ari_shared_commit',commit));
     if(!committed)throw Error('stale shared update');
-    return {state:owner?state:projected,revision:Number(claim.revision)+1,community:totals.slice(0,10).map(Number).reduce((a,b)=>a+b,0),completedCycles:steps};
+    return {state:owner?state:projected,revision:Number(claim.revision)+1,community:totals.slice(0,10).map(Number).reduce((a,b)=>a+b,0),completedCycles:steps,...(owner&&!background&&clock?{clock}:{} )};
   }finally{if(!committed){try{await store.rpc('ari_shared_release',{p_token:token});}catch{}if(background)try{await store.rpc('ari_shared_background_fail',{p_slot:claim.slot});}catch{}}}
 }
 const noCache=res=>res.setHeader('Cache-Control','private, no-store, max-age=0');

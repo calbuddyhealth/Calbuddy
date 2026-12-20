@@ -4,22 +4,22 @@
   const el=id=>document.getElementById(id),pct=x=>Number.isFinite(x)?Math.round(x*100)+"%":"—";
   let session=null,state=null,dispose=null,probeHistory=[],reviewArmed=false,reviewBusy=false,reviewController=null,backgroundBusy=false;
   const signUI=window.AriSemiUI?.mount(el("liveSemiExchange"),()=>session,{owner:true,available:()=>session?.clockStats().speed===1});
-  const interventions=["liveClockSpeed","liveCapacity","liveScarcity","liveShift","liveRestore","liveContact","liveExport","liveSync","liveIsolateMetabolism","liveIsolateTransport","liveIsolateSensing","liveIsolateRepair","liveIsolateSupport","liveIsolateMuscle","liveOrganProbe","liveRestoreFunction","liveCommContact","liveCommResources","liveCommRecovery","liveCommCue","liveCommTrial","liveCommStopTrial"];
-  function drawHabitat(f){
+  const interventions=["liveClockSpeed","liveHabitatToggle","liveCapacity","liveScarcity","liveShift","liveRestore","liveContact","liveExport","liveSync","liveIsolateMetabolism","liveIsolateTransport","liveIsolateSensing","liveIsolateRepair","liveIsolateSupport","liveIsolateMuscle","liveOrganProbe","liveRestoreFunction","liveCommContact","liveCommResources","liveCommRecovery","liveCommCue","liveCommTrial","liveCommStopTrial"];
+  function drawHabitat(f,habitat){
     const c=el("liveHabitat"),ctx=c.getContext("2d");if(!ctx)return;
     const W=c.width,H=c.height,S=(H-26)/16,x=v=>W/2+v*S,y=v=>H/2+v*S,O=window.AriOrganogenesis;
     ctx.clearRect(0,0,W,H);ctx.fillStyle="#0b1729";ctx.fillRect(0,0,W,H);
     ctx.strokeStyle="#315575";ctx.lineWidth=1;ctx.strokeRect(x(-8),y(-8),S*16,S*16);
     ctx.strokeStyle="#20364c";for(let i=-6;i<=6;i+=2){ctx.beginPath();ctx.moveTo(x(i),y(-8));ctx.lineTo(x(i),y(8));ctx.moveTo(x(-8),y(i));ctx.lineTo(x(8),y(i));ctx.stroke();}
-    O.patches.forEach(([a,b],i)=>{ctx.beginPath();ctx.arc(x(a),y(b),S*1.2,0,Math.PI*2);ctx.fillStyle="#1e8f69";ctx.fill();ctx.strokeStyle="#6fe1a9";ctx.stroke();ctx.fillStyle="#e4fff0";ctx.font="11px sans-serif";ctx.textAlign="center";ctx.fillText(String(i+1),x(a),y(b)+4);});
+    O.patches.forEach(([a,b],i)=>{ctx.beginPath();ctx.arc(x(a),y(b),S*1.2,0,Math.PI*2);const pressure=habitat?.patchPressure[i]||0;ctx.fillStyle=pressure>.45?"#865536":pressure>.15?"#276a73":"#1e8f69";ctx.fill();ctx.strokeStyle=pressure>.45?"#f9ba74":pressure>.15?"#80dbe1":"#6fe1a9";ctx.stroke();ctx.fillStyle="#e4fff0";ctx.font="11px sans-serif";ctx.textAlign="center";ctx.fillText(String(i+1),x(a),y(b)+4);});
     O.obstacles.forEach(([a,b,r])=>{ctx.beginPath();ctx.arc(x(a),y(b),S*r,0,Math.PI*2);ctx.fillStyle="#53637a";ctx.fill();});
     ctx.beginPath();ctx.arc(x(f.x),y(f.y),5,0,Math.PI*2);ctx.fillStyle="#6de9f6";ctx.fill();ctx.strokeStyle="#e1fbff";ctx.lineWidth=1.5;ctx.stroke();
   }
   function update(s,status){
     if(!s){el("liveStatus").textContent=status;return;}state=s;for(const id of interventions)el(id).disabled=false;const l=s.live,clock=session?.clockStats(),boost=clock?.speed>1;
     if(clock){
-      el("liveClockSpeed").value=String(clock.speed);el("liveClockRate").textContent=clock.elapsedMs?clock.cyclesPerSecond.toFixed(2):"—";el("liveClockActual").textContent=clock.elapsedMs?clock.achievedMultiplier.toFixed(1)+"×":"—";el("liveClockCycles").textContent=String(clock.cycles);
-      const message=boost?"Running at up to "+clock.target+"× · "+Math.ceil(Math.max(0,300000-clock.elapsedMs)/1000)+"s left. "+(clock.budgetLimitedPulses?"Server budget is limiting throughput.":"Using full cellular updates."):clock.reason?"Normal clock · Last boost: "+clock.reason+". Results saved in report.":"Normal clock · 0.25 cycles/sec.";
+      el("liveClockSpeed").value=String(clock.speed);el("liveClockRate").textContent=clock.elapsedMs?clock.cyclesPerSecond.toFixed(2):"—";el("liveClockActual").textContent=clock.elapsedMs?clock.achievedMultiplier.toFixed(1)+"×":"—";el("liveClockCycles").textContent=String(clock.cycles);el("liveClockAge").textContent=(clock.biologicalAgeSeconds/3600).toFixed(2)+" h";
+      const batch=clock.lastBatch,detail=batch?" · Last batch "+batch.meanCycleMs+" ms/cycle, "+(batch.computeMs/1000).toFixed(2)+"s compute.":"",message=boost?(clock.speed===100?"Maximum sustainable":"Economy boost")+" · "+Math.ceil(Math.max(0,300000-clock.elapsedMs)/1000)+"s left"+detail+" · "+(clock.computeMs/1000).toFixed(1)+"s measured compute this run.":clock.reason?"Normal clock · Last boost: "+clock.reason+detail+" · Results saved in report.":"Normal target · 1 full cycle every 4 seconds.";
       if(el("liveClockStatus").textContent!==message)el("liveClockStatus").textContent=message;
       el("liveReviewToggle").disabled=boost;el("liveCommTrial").disabled=boost;el("liveCommStopTrial").disabled=boost;el("liveCommContact").disabled=boost;
     }
@@ -28,7 +28,7 @@
     el("liveBackgroundToggle").textContent=bg?.enabled?"Pause offline development":"Enable offline development";
     el("liveBackgroundStatus").textContent=bg?(bg.enabled?"Enabled":"Paused")+" · "+Number(bg.total_cycles||0).toLocaleString()+" completed offline cycles"+(bg.last_success_at?" · Last: "+new Date(bg.last_success_at).toLocaleString():" · Awaiting first completed cycle")+(bg.last_result==="failed"?" · Last attempt failed":bg.last_result==="reserved"?" · Cycle in progress":""):"Offline clock status unavailable";
     el("liveBackgroundBudget").textContent=bg?"Reserved today: "+(bg.utc_day===new Date().toISOString().slice(0,10)?bg.day_attempts:0)+"/288 · This UTC month: "+(bg.utc_month?.slice(0,7)===new Date().toISOString().slice(0,7)?bg.month_attempts:0)+"/9000":"";
-    el("liveStatus").textContent=status+" · "+(l.remaining?l.challenge+" · "+l.remaining+" active cycles remaining":"Normal environment");
+    el("liveStatus").textContent=status+" · "+(l.remaining?l.challenge+" · "+l.remaining+" active cycles remaining":(l.hab?.enabled?"Adaptive habitat":"Normal environment"));
     for(const [id,value] of [["liveEnergy",s.energy],["liveReserve",l.reserve/window.AriLifeRuntime.RESERVE_MAX],["liveFatigue",l.fatigue],["liveDrive",l.drive],["livePrediction",l.forecastError],["liveMorphology",l.morphology]])el(id).textContent=pct(value);
     for(const [id,value] of [["liveTicks",s.tick],["liveActive",l.activeCycles],["liveUpdates",l.updates],["liveSignals",l.thinkingSignals],["liveThinking",l.thinkingCycles],["liveRest",l.restCycles],["liveExplore",l.forageCycles],["liveDormant",l.dormantCycles],["liveGenerations",l.adaptation.generation],["liveAccepted",l.adaptation.accepted],["liveRejected",l.adaptation.rejected]])el(id).textContent=String(value);
     el("liveAction").textContent=l.body.rhythm?.t?.[8]===2?"Spontaneous motor practice":s.lastAction==="explore"?"Foraging sector "+(s.direction+1):s.lastAction==="rest"?"Resting":"Contact";
@@ -73,6 +73,9 @@
     if(el("liveCollective")){const c=f.collective;el("liveCollective").textContent=c.signalingCells+"/"+f.n+" signaling · "+c.learnedRelayCells+" learned relays · "+c.learnedCooperationCells+" learned cooperation · Latest routes "+c.lastTransmittedMessages+"/"+c.lastCandidateMessages+" ("+pct(c.lastSuppressionRatio)+" suppressed) · Neural energy "+c.lastEnergyCost.toFixed(5)+" · "+c.predictiveWarnings+" predictive alerts · "+c.reflexActions+" reflexes · "+c.inhibitedChannels+" inhibited channels · "+c.prunedContactAttempts+" weak routes skipped · "+c.consolidationCycles+" reduced-activity learning cycles · "+c.efficientCycles+" efficiency cycles."; }
     if(el("liveArchitecture")&&f.architecture){const a=f.architecture;el("liveArchitecture").textContent=a.support.clusters+" support tissues · largest "+a.support.largest+" cells · "+a.mineralized+" mineralized cells · "+a.muscle.clusters+" contractile tissues · largest "+a.muscle.largest+" cells · fiber coherence "+pct(a.meanFiberCoherence)+" · resource-location dependence "+pct(a.spatialDependence)+" · resource access by patch "+a.resourceAccess.map(v=>Math.round(v*100)+"%").join(" / ")+". Derived from current contacts, not a preset body plan."; }
     if(el("liveGenetics")){const g=f.genetics;el("liveGenetics").textContent=g.genotypes.length+" / 16 genotypes · "+g.variantCells+"/"+f.n+" non-neutral cells · "+g.reproductions+" inherited divisions · "+g.mutations+" mutation events · "+g.replacements+" renewals · Diversity "+pct(g.diversity)+". "+g.loci.map(x=>x.label+" "+pct(x.frequency)).join(" · ")+".";}
+    const habitat=window.AriLifeRuntime.habitatStatus(s);
+    el("liveHabitatPressure").textContent=(habitat.enabled?habitat.season+" · Local pressure "+pct(habitat.currentPressure)+" · Patch pressure "+habitat.patchPressure.map(pct).join(" / "):"Adaptive pressure paused")+" · "+habitat.pressureCycles+" pressure cycles / "+habitat.recoveryCycles+" recovery cycles · Last additional maintenance "+habitat.lastCost.toFixed(4)+" · Local stock converted to waste "+habitat.lastWear.toFixed(3)+".";
+    el("liveHabitatToggle").textContent=habitat.enabled?"Pause adaptive habitat":"Enable adaptive habitat";el("liveHabitatToggle").disabled=boost;
     if(el("liveEcology")){const eco=window.AriLifeRuntime.ecology(s);el("liveEcology").textContent=eco.patches.map(p=>"Patch "+p.patch+": "+pct(p.available)+" available · "+pct(p.fertility)+" fertility · "+pct(p.regrowth)+" regrowth/cycle").join(" | ")+" · Seasonal period "+eco.period+" cycles.";}
     el("liveContacts").textContent=f.contacts;el("livePressure").textContent=pct(f.pressure);el("liveMatrix").textContent=pct(f.matrix);el("liveMovement").textContent=f.movement.toFixed(3)+" cell units";
     for(const [id,value] of [["liveSupportLinks",f.skeletalLinks],["liveStiffness",pct(f.stiffness)],["liveMuscleLinks",f.contractileLinks],["liveMotorLinks",f.motorLinks],["liveAttachments",f.attachments],["liveConduits",f.conduits],["liveDistance",f.distance.toFixed(3)],["liveContraction",pct(f.contraction)],["liveWork",f.work.toFixed(4)],["liveNutrients",pct(f.nutrients)],["liveFlux",f.flux.toFixed(3)],["liveWaste",pct(f.waste)],["liveClearance",f.clearance.toFixed(3)],["liveLoad",pct(f.load)],["liveExcitation",pct(f.excitation)]])el(id).textContent=value;
@@ -84,7 +87,7 @@
     el("liveNavDistance").textContent=nav.distance.toFixed(3);el("liveNavRegions").textContent=countBits(nav.seen)+" / 16";
     el("liveNavProgress").textContent=nav.progress.toFixed(3);el("liveNavAttempts").textContent=nav.n.reduce((a,b)=>a+b,0);
     el("liveNavGait").textContent=(rhythm.mode===2?"Spontaneous practice":nav.gait<0?"Resting":"Directed movement "+(nav.gait+1))+" · Learned progress estimates: "+nav.q.map((v,i)=>(i+1)+": "+v.toFixed(3)+" ("+nav.n[i]+" trials)").join(" · ");
-    drawHabitat(f);
+    drawHabitat(f,habitat);
     el("liveCapacity").value=String(f.limit);el("liveCapacityCount").textContent=f.n+" / "+f.limit;el("liveCandidateChecks").textContent=f.checks.toLocaleString();el("liveSnapshotBytes").textContent=(new TextEncoder().encode(JSON.stringify(s)).length/1024).toFixed(1)+" KB";el("liveCapacityStatus").textContent=f.n>=f.limit?"Growth ceiling reached; existing tissue will continue remodeling.":"Births depend on internal needs and resources.";
     el("liveCellTypes").textContent=f.counts.slice(1).map((n,i)=>m.names[i+1]+" "+n).join(" · ");
     el("liveNeeds").textContent="Unmet needs: "+b.needs.map((v,i)=>m.names[i+2]+" "+pct(v)).join(" · ");
@@ -166,10 +169,11 @@
     const current=session;try{const ok=await current.setBackgroundEnabled(!current.backgroundStatus().enabled);if(!ok&&session===current)el("liveBackgroundStatus").textContent="Control unavailable · try again.";}
     finally{backgroundBusy=false;el("liveBackgroundToggle").disabled=!session?.backgroundStatus();}
   });
+  el("liveHabitatToggle").addEventListener("click",async()=>{if(!session||!state)return;el("liveHabitatToggle").disabled=true;try{await session.setHabitatEnabled(!state.live.hab?.enabled);}finally{el("liveHabitatToggle").disabled=!session||session.clockStats().speed>1;}});
   el("liveClockSpeed").addEventListener("change",()=>{
     if(!session)return;const value=Number(el("liveClockSpeed").value);
     if(value>1&&(reviewArmed||reviewBusy)){el("liveClockSpeed").value=String(session.clockStats().speed);el("liveClockStatus").textContent="Disable or finish the funded review before boosting.";return;}
-    if(value>1&&!window.confirm("Accelerate the shared Ari for up to five minutes? This runs full cellular cycles on the shared server; development cannot be undone by selecting normal speed. Human communication pauses during the boost.")){el("liveClockSpeed").value=String(session.clockStats().speed);return;}
+    if(value>1&&!window.confirm("Accelerate the shared Ari for up to five minutes? This runs full cellular cycles on the shared server and can use additional Vercel compute during the boost. Development cannot be undone by selecting normal speed. Human communication pauses during the boost.")){el("liveClockSpeed").value=String(session.clockStats().speed);return;}
     if(!session.setClockSpeed(value)){el("liveClockSpeed").value=String(session.clockStats().speed);el("liveClockStatus").textContent="Boost unavailable until account sync and active communication trials or cognitive goals are complete.";}
   });
   el("liveCapacity").addEventListener("change",()=>session?.setCapacity(Number(el("liveCapacity").value)));
