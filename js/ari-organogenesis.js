@@ -730,7 +730,119 @@
   // Cell maintenance saving is a discount on the already-charged cellular
   // energy cost, not intake. Waste work charges actual local nutrient stock.
   const endocrine=Object.freeze({read:endocrineRead,pack:endocrinePack,inspect:endocrineInspect,plan:endocrinePlan});
-  function flow(g,net,o,energy,p,cues,env,isolation,policy=null,social=null,alleles=null,circulationOptions=null,hormones=null){
+  // Reversible liver-like tissue: acquired local competence + actual sequestered
+  // stock, encoded in two characters per occupied cell. Reserve quanta match
+  // the existing mobile nutrient stock encoding (1/63); no new resource source.
+  const HEP_UNIT=1/63,HEP_CAP=31,HEP_COST=.0018;
+  function hepaticRead(g,raw){
+    const ids=M.ids(g),level=[],units=[],ok=raw?.v===1&&typeof raw.c==="string"&&raw.c.length===ids.length*2&&/^[A-Za-z0-9_-]+$/.test(raw.c);
+    ids.forEach((i,j)=>{level[i]=ok?Math.min(15,A.indexOf(raw.c[j*2])):0;units[i]=ok?Math.min(HEP_CAP,A.indexOf(raw.c[j*2+1])):0;});
+    const a=ok&&Array.isArray(raw.t)&&raw.t.length===13?raw.t:[];
+    return {level,units,t:[cmInt(a[0],1000),cmInt(a[1],1000),...Array.from({length:4},(_,i)=>r(finite(a[2+i],0,1000))),r(finite(a[6],0,HEP_COST)),cmInt(a[7]),cmInt(a[8]),cmInt(a[9]),r(finite(a[10],0,1e7)),cmInt(a[11]),cmInt(a[12],1000)]};
+  }
+  function hepaticPack(g,h){return {v:1,c:M.ids(g).map(i=>A[cmInt(h.level[i],15)]+A[cmInt(h.units[i],HEP_CAP)]).join(""),t:h.t.slice()};}
+  function hepaticInspect(g,raw){
+    const h=hepaticRead(g,raw),t=h.t,ids=M.ids(g);
+    return {competentCells:ids.filter(i=>[2,5].includes(k(g[i]))&&h.level[i]>=4).length,storageCells:ids.filter(i=>h.units[i]>0).length,
+      reserveStock:r(ids.reduce((s,i)=>s+h.units[i]*HEP_UNIT,0)),candidateGroups:t[0],activeGroups:t[1],
+      stored:t[2],released:t[3],wasteProcessed:t[4],processingStockUsed:t[5],cost:t[6],activeCycles:t[7],lifetimeStored:r(t[8]*HEP_UNIT),lifetimeReleased:r(t[9]*HEP_UNIT),lifetimeWasteProcessed:t[10],reserveLost:r(t[11]*HEP_UNIT),recipientCells:t[12]};
+  }
+  function hepaticProcess(g,net,nut,waste,p,isolation,raw,hormones){
+    const h=hepaticRead(g,raw),ids=net.ids,n=Math.max(1,ids.length),activity=p.metabolicActivity??1;
+    const eligible=i=>[2,5].includes(k(g[i]))&&k(g[i])!==isolation;
+    const adjacentCarrier=i=>net.adj[i].some(j=>k(g[j])===3);
+    const prior=h.t.slice(),affinity=[],groups=[],seen=new Set();
+    const budget=Math.max(0,Math.min(HEP_COST,(p.energy-.12)*.012*(.45+.55*activity)));
+    // Coherent local excess stock, repeated shortage buffering or accumulated
+    // waste selects viable metabolic/repair cells to acquire competence.
+    for(const i of ids){
+      if(![2,5].includes(k(g[i]))){h.level[i]=0;continue;}
+      if(!eligible(i))continue;
+      const ns=net.adj[i],avg=ns.reduce((s,j)=>s+nut[j],0)/Math.max(1,ns.length),nearWaste=Math.max(waste[i],.75*ns.reduce((s,j)=>s+waste[j],0)/Math.max(1,ns.length));
+      const supply=nut[i],surplus=supply>.80&&avg>.72&&p.energy>.58,need=nearWaste>.16||h.units[i]>0||surplus;
+      // Both roles can become liver-like; continuation depends on actual stock
+      // and local demand, not age. Secretory responses can strengthen repair
+      // demand but cannot create stock or bypass a physical connection.
+      const regulated=(hormones?.responses[i]?.[1]||0)>.10&&nearWaste>.10;
+      h.level[i]=n>=4&&supply>.28&&budget>.00005&&(need||regulated)&&(adjacentCarrier(i)||ns.some(j=>eligible(j)))
+        ?Math.min(15,h.level[i]+1):Math.max(0,h.level[i]-1);
+    }
+    for(const i of ids){
+      if(!eligible(i)||h.level[i]<4||seen.has(i))continue;
+      const cells=[i];seen.add(i);
+      for(let z=0;z<cells.length;z++)for(const j of net.adj[cells[z]])if(!seen.has(j)&&eligible(j)&&h.level[j]>=4){seen.add(j);cells.push(j);}
+      if(cells.length<2)continue;
+      const carriers=[...new Set(cells.flatMap(i=>net.adj[i].filter(j=>k(g[j])===3)))];
+      if(carriers.length)groups.push({cells,carriers});
+    }
+    const recipients=new Set(),members=new Set(groups.flatMap(x=>x.cells));
+    let stored=0,released=0,processed=0,used=0,work=0,active=0;
+    const idle=.00005,unitPrice=.028/n;
+    // Every storage, release and waste-processing operation spends the same
+    // conserved bounded work allowance. Charge startup only if work occurs.
+    const available=()=>Math.max(0,(budget-idle-work)/unitPrice);
+    const remainingUnits=()=>Math.floor((available()+1e-10)/HEP_UNIT);
+    for(const group of groups){
+      if(isolation===3||budget<=idle)continue;
+      const before=stored+released+processed,reach=new Set(group.carriers);let frontier=group.carriers;
+      // Endpoints must be connected to this functional tissue through actual
+      // carriers (at most two additional carrier hops).
+      for(let hop=0;hop<2&&frontier.length;hop++){
+        const next=[];for(const i of frontier)for(const j of net.adj[i])if(k(g[j])===3&&!reach.has(j)){reach.add(j);next.push(j);}frontier=next;
+      }
+      const local=[...new Set([...group.cells,...reach,...[...reach].flatMap(i=>net.adj[i])])];
+      const depleted=local.filter(i=>nut[i]<.58).sort((a,b)=>nut[a]-nut[b]||a-b);
+      // Negative feedback from depleted tissue inhibits storage in that group.
+      // Stored stock is returned only to reachable depleted cells.
+      if(depleted.length){
+        let dest=0;
+        for(const i of group.cells){
+          let amount=Math.min(h.units[i],5,remainingUnits());
+          while(amount>0&&dest<depleted.length){
+            const j=depleted[dest],limit=Math.floor((.65-nut[j]+1e-10)/HEP_UNIT);
+            if(limit<=0){dest++;continue;}
+            const q=Math.min(amount,limit);h.units[i]-=q;nut[j]+=q*HEP_UNIT;amount-=q;released+=q*HEP_UNIT;work+=q*HEP_UNIT*unitPrice;recipients.add(j);affinity[i]=1;
+          }
+        }
+      }else if(p.energy>.60){
+        for(const i of group.cells)if(nut[i]>.85&&waste[i]<.24){
+          const q=Math.min(2,HEP_CAP-h.units[i],Math.floor((nut[i]-.83)/HEP_UNIT),remainingUnits());
+          if(q<=0)continue;
+          nut[i]-=q*HEP_UNIT;h.units[i]+=q;stored+=q*HEP_UNIT;work+=q*HEP_UNIT*unitPrice;affinity[i]=Math.max(affinity[i]||0,.35);
+        }
+      }
+      // Waste is processed at the competent cell or directly touching cells.
+      // Consumed nutrient stock creates ordinary byproduct waste on the worker;
+      // report the net removal after that byproduct. No free detox or intake.
+      for(const i of group.cells){
+        const ns=[i,...net.adj[i]].filter(j=>waste[j]>.14).sort((a,b)=>waste[b]-waste[a]||a-b),target=ns[0];
+        if(target===undefined||nut[i]<.40)continue;
+        const repair=hormones?.responses[i]?.[1]||0,limit=(.025+.025*repair)*(.45+.55*activity);
+        const amount=Math.min(limit,Math.max(0,waste[target]-.10),Math.max(0,nut[i]-.36)*3,available());
+        if(amount<=1e-7)continue;
+        const fuel=amount/3;
+        nut[i]-=fuel;waste[target]-=amount;
+        const byproduct=Math.min(1-waste[i],fuel*.42);waste[i]+=byproduct;
+        processed+=amount-byproduct;used+=fuel;work+=amount*unitPrice;affinity[i]=Math.max(affinity[i]||0,clamp(amount/.04));
+      }
+      if(stored+released+processed>before+1e-9)active++;
+    }
+    // A cell whose old secretory/processing role is lost still owns its stock;
+    // it can return it to its own depleted pool (never disappear or teleport).
+    for(const i of ids)if(!members.has(i)&&h.units[i]>0&&k(g[i])!==isolation&&nut[i]<.65){
+      const q=Math.min(5,h.units[i],Math.floor((.65-nut[i])/HEP_UNIT),remainingUnits());
+      if(q>0){nut[i]+=q*HEP_UNIT;h.units[i]-=q;released+=q*HEP_UNIT;work+=q*HEP_UNIT*unitPrice;recipients.add(i);}
+    }
+    const cost=r(work>0?Math.min(budget,idle+work):0);
+    h.t=[groups.length,active,r(stored),r(released),r(processed),r(used),cost,Math.min(1e7,prior[7]+(work>0?1:0)),Math.min(1e7,prior[8]+Math.round(stored/HEP_UNIT)),Math.min(1e7,prior[9]+Math.round(released/HEP_UNIT)),r(Math.min(1e7,prior[10]+processed)),prior[11],recipients.size];
+    return {state:h,affinity,cost,clearance:processed};
+  }
+  // Renewal/loss cannot silently replicate or reset a stock reserve. When the
+  // actual cell disappears, explicitly record any remaining sequestered stock
+  // as a loss. Acquired competence is not a heritable new organ or target shape.
+  function hepaticRetire(h,i){if(!h)return;h.t[11]=Math.min(1e7,h.t[11]+(h.units[i]||0));h.units[i]=0;h.level[i]=0;}
+  const hepatic=Object.freeze({read:hepaticRead,pack:hepaticPack,inspect:hepaticInspect,process:hepaticProcess,retire:hepaticRetire,UNIT:HEP_UNIT,CAP:HEP_CAP});
+  function flow(g,net,o,energy,p,cues,env,isolation,policy=null,social=null,alleles=null,circulationOptions=null,hormones=null,hepaticOptions=null){
     const activity=p.metabolicActivity??1,ids=net.ids,nut=o.nut.slice(),waste=o.waste.slice(),n=ids.length,effort=[],assistance=[],exchangeWork=[];let intake=0,flux=0,clearance=0,coordinatedFlux=0,coordinatedClearance=0,coordinatedUtility=0,endocrineClearance=0,maintenanceSaved=0;
     // Local carrier stock is a separate normalized delivery pool, not additional global energy.
     const expression=[];for(const i of ids)expression[i]=geneExpression(alleles?.[i]);
@@ -759,6 +871,8 @@
     }
     const pumped=circulationOptions?perfuse(g,net,o,energy,p,circulationOptions,isolation,nut,waste):null;
     if(pumped)flux+=pumped.stats.nutrientFlux;
+    const liver=hepaticOptions?hepaticProcess(g,net,nut,waste,p,isolation,hepaticOptions.prior,hormones):null;
+    if(liver)clearance+=liver.clearance;
     for(const i of ids){
       const choice=policy?.[i],exchange=choice===1&&isolation!==3&&net.adj[i].length>0,clear=choice===2&&isolation!==5&&waste[i]>.015;
       const response=hormones?.responses[i]||[0,0,0],conserve=response[0],repairDrive=response[1];
@@ -777,7 +891,7 @@
       const additional=Math.max(0,ordinary-Math.min(waste[i],baseClear));coordinatedClearance+=additional;coordinatedUtility+=additional;assistance[i]=(assistance[i]||0)+additional;
       waste[i]-=cleared;clearance+=cleared;
     }
-    return {nut,waste,flux:r(flux),intake:r(intake),clearance:r(clearance),effort,assistance,endocrineClearance:r(endocrineClearance),maintenanceSaved:r(maintenanceSaved),circulation:pumped?.stats,circulationAffinity:pumped?.affinity,coordinatedFlux:r(coordinatedFlux),coordinatedClearance:r(coordinatedClearance),coordinatedUtility:r(coordinatedUtility)};
+    return {nut,waste,flux:r(flux),intake:r(intake),clearance:r(clearance),effort,assistance,hepatic:liver,endocrineClearance:r(endocrineClearance),maintenanceSaved:r(maintenanceSaved),circulation:pumped?.stats,circulationAffinity:pumped?.affinity,coordinatedFlux:r(coordinatedFlux),coordinatedClearance:r(coordinatedClearance),coordinatedUtility:r(coordinatedUtility)};
   }
   function inspect(g,net,o,isolation,p){
     const ids=net.ids,n=Math.max(1,ids.length),support=ids.filter(i=>k(g[i])===6),muscle=ids.filter(i=>k(g[i])===7);
@@ -791,5 +905,5 @@
     const transport=ids.filter(i=>k(g[i])===3),conduits=transport.reduce((a,i)=>a+net.adj[i].filter(j=>j>i&&k(g[j])===3).length,0);
     return {...integration(g,net,o,isolation).metrics,...(p?{architecture:tissueArchitecture(g,net,o,p)}:{}),supportStrain,skeletalLinks,contractileLinks,motorLinks,attachments,conduits,stiffness:r(stiffness),nutrients:r(ids.reduce((a,i)=>a+(o.nut[i]||0),0)/n),waste:r(ids.reduce((a,i)=>a+(o.waste[i]||0),0)/n),excitation:r(ids.reduce((a,i)=>a+(o.exc[i]||0),0)/n),x:o.h[0],y:o.h[1],z:height(o),distance:o.h[2],lastDistance:o.h[3],work:o.h[4],flux:o.h[5],clearance:o.h[6],intake:o.h[7],contraction:o.h[8],load:o.h[9]};
   }
-  root.AriOrganogenesis=Object.freeze({cellMind,collective,genetics,circulation,endocrine,developmentalStress,developmentalAffinity,principalFiber,tissueArchitecture,effective,legacy,read,pack,integration,prepare,flow,inspect,habitat,move,steer,locomote,patches,patchPositions,obstacles,GAITS});
+  root.AriOrganogenesis=Object.freeze({cellMind,collective,genetics,circulation,endocrine,hepatic,developmentalStress,developmentalAffinity,principalFiber,tissueArchitecture,effective,legacy,read,pack,integration,prepare,flow,inspect,habitat,move,steer,locomote,patches,patchPositions,obstacles,GAITS});
 })(globalThis);
