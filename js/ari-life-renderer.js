@@ -27,10 +27,10 @@
     ctx.restore();
   }
   // Membranes and junctions reflect the persisted physical contact network.
-  const surfaceCache=new WeakMap();
+  const surfaceCache=new WeakMap(),connectiveCache=new WeakMap();
   function drawMorphology(ctx,w,h,s,phase,activity,pulse,signalTime=0,view=null){
     const m=root.AriMorphogenesis,b=s.live.body,{g,p,e,organ,net}=m.geometry(b),mechanics=root.AriMechanogenesis;
-    const O=root.AriOrganogenesis;if(b.skin&&!surfaceCache.has(b))surfaceCache.set(b,O.skin.gates(g,net,organ,O.skin.read(g,b.skin)));const shell=surfaceCache.get(b);
+    const O=root.AriOrganogenesis;if(b.skin&&!surfaceCache.has(b))surfaceCache.set(b,O.skin.gates(g,net,organ,O.skin.read(g,b.skin)));const shell=surfaceCache.get(b);if(b.connective&&!connectiveCache.has(b))connectiveCache.set(b,O.connective.links(g,p,net,organ,O.connective.read(g,b.connective)).links);const connective=connectiveCache.get(b);
     const occupied=net.ids, detailed=occupied.length<=250, segments=detailed?28:12, xs=occupied.map(i=>p[i][0]),ys=occupied.map(i=>p[i][1]);
     const x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);
     const habitat=Boolean(view?.habitat),projected=habitat?habitatProjection(w,h,view.x??organ.h[0],view.y??organ.h[1]):null;
@@ -82,7 +82,8 @@
     }
     // The visible tracts correspond only to actual neighboring specialist cells.
     for(const i of occupied)for(const j of net.adj[i])if(j>i){
-      const ki=m.kind(g[i]),kj=m.kind(g[j]),a=loc[i],b2=loc[j];
+      const ki=m.kind(g[i]),kj=m.kind(g[j]),a=loc[i],b2=loc[j],attachment=connective?.get(i*1024+j)?.values;
+      if(attachment){const strength=Math.max(...attachment),mode=attachment.indexOf(strength);ctx.beginPath();ctx.moveTo(...a);ctx.lineTo(...b2);ctx.lineWidth=scale*(.12+.18*strength);ctx.strokeStyle=`rgba(${["218,185,111","235,130,170","98,205,192"][mode]},${.45+.45*strength})`;ctx.stroke();continue;}
       if(ki===6&&kj===6){
         const stiffness=(organ.stiff[i]+organ.stiff[j])/2;
         ctx.beginPath();ctx.moveTo(...a);ctx.lineTo(...b2);ctx.lineWidth=scale*(.12+.24*stiffness);ctx.strokeStyle=`rgba(234,226,199,${.45+.48*stiffness})`;ctx.stroke();

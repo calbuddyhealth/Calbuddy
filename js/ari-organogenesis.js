@@ -1397,6 +1397,98 @@
     return plan;
   }
   const skin=Object.freeze({read:skinRead,pack:skinPack,inspect:skinInspect,plan:skinPlan,finish:skinFinish,gates:skinGates,reset:skinReset});
+  // Adaptive extracellular matrix, not programmed joints. Three compact six-bit
+  // counters per cell encode repeated local demand and paid matrix thickness.
+  const CONNECTIVE_LABELS=["Ligament-like","Tendon-like","Cartilage-like"], CONNECTIVE_UNIT=.004, CONNECTIVE_CAP=.06;
+  function connectiveRead(g,raw){
+    const ids=M.ids(g),level=[[],[],[]],density=[[],[],[]],valid=raw?.v===1&&typeof raw.c==="string"&&raw.c.length===3*ids.length&&/^[A-Za-z0-9_-]+$/.test(raw.c);
+    ids.forEach((i,j)=>{for(let h=0;h<3;h++){const v=valid?A.indexOf(raw.c[j*3+h]):0;level[h][i]=v>>3;density[h][i]=v&7;}});
+    const a=valid&&Array.isArray(raw.t)&&raw.t.length===13?raw.t:[];
+    return {level,density,t:[cmInt(a[0],1000),cmInt(a[1],3000),r(finite(a[2],0,CONNECTIVE_CAP)),r(finite(a[3],0,.0006)),cmInt(a[4]),cmInt(a[5]),cmInt(a[6],500000),...Array.from({length:6},(_,j)=>r(finite(a[7+j],0,2)))]};
+  }
+  function connectivePack(g,s){return {v:1,c:M.ids(g).map(i=>[0,1,2].map(h=>A[(cmInt(s.level[h][i],7)<<3)|cmInt(s.density[h][i],7)]).join("")).join(""),t:s.t.slice()};}
+  function connectiveReset(s,i){for(let h=0;h<3;h++)s.level[h][i]=s.density[h][i]=0;}
+  const connectiveKey=(i,j)=>Math.min(i,j)*1024+Math.max(i,j);
+  function connectiveContacts(g,p,net,o,prepared=null){
+    const edges=[],roles=g.map(k),motors=[];
+    for(const i of net.ids)if(roles[i]===7)motors[i]=prepared?.active?.[i]??o.exc[i]??0;
+    // A repair cell can bridge an actual support/muscle pair, but isolated
+    // cells and arbitrary coordinates cannot create virtual attachments.
+    const bridge=[],bridgeMotor=[];for(const i of net.ids)if(roles[i]===5){bridge[i]=net.adj[i].some(j=>roles[j]===6)&&net.adj[i].some(j=>roles[j]===7);if(bridge[i])bridgeMotor[i]=Math.max(0,...net.adj[i].map(j=>motors[j]||0));}
+    for(const i of net.ids)for(const j of net.adj[i])if(j>i){
+      const a=roles[i],b=roles[j],support=a===6||b===6,lig=a===6&&b===6||support&&(a===5||b===5),
+        tendon=support&&(a===7||b===7)||bridge[i]&&[6,7].includes(b)||bridge[j]&&[6,7].includes(a),
+        cartilage=support&&[5,6,7].includes(a)&&[5,6,7].includes(b);
+      if(!lig&&!tendon&&!cartilage)continue;
+      const d=M.dist(p[i],p[j]),rest=M.radius(g[i])+M.radius(g[j])-.025,tension=clamp((d-rest)/.27),compression=clamp((rest-d)/.22);
+      const motor=Math.max(motors[i]||0,motors[j]||0,bridgeMotor[i]||0,bridgeMotor[j]||0),
+        load=clamp(((prepared?.load?.[i]??net.pressure[i])+(prepared?.load?.[j]??net.pressure[j]))/2);
+      const eligible=[!!lig,!!tendon,!!cartilage],demand=[lig?clamp(tension*(.65+.35*load)):0,tendon?clamp(motor*(.55+.45*tension)):0,cartilage?clamp(compression*(.75+.25*load)):0];
+      edges.push({i,j,key:connectiveKey(i,j),eligible,demand,rest,tension,compression,tensionFraction:clamp((d-rest)/rest),compressionFraction:clamp((rest-d)/rest)});
+    }
+    return edges;
+  }
+  function connectiveLinks(g,p,net,o,s,prepared=null){
+    const edges=connectiveContacts(g,p,net,o,prepared),links=new Map();
+    for(const e of edges){const values=e.eligible.map((ok,h)=>ok?Math.min(s.density[h][e.i]||0,s.density[h][e.j]||0)/7:0);if(values.some(v=>v>0))links.set(e.key,{...e,values});}
+    return {edges,links};
+  }
+  function connectivePlan(g,p,net,o,prepared,phys,raw,material,isolation,t,enabled=true){
+    const state=connectiveRead(g,raw),prior=state.t.slice(),ids=net.ids;state.t.fill(0);state.t[4]=prior[4];state.t[5]=prior[5];
+    if(!enabled||isolation||ids.length<3)return {state,links:new Map(),measureLinks:new Map(),matter:0,cost:0,enabled:false};
+    const edges=connectiveContacts(g,p,net,o,prepared),demand=[[],[],[]],supported=[[],[],[]],work=[],deposited=new Set();
+    for(const e of edges)for(let h=0;h<3;h++)if(e.eligible[h])for(const i of [e.i,e.j]){supported[h][i]=true;demand[h][i]=Math.max(demand[h][i]||0,e.demand[h]);}
+    const viable=i=>phys.energy>.44&&o.nut[i]>.42;
+    for(let h=0;h<3;h++)for(const i of ids){
+      const need=demand[h][i]||0,old=state.level[h][i];
+      state.level[h][i]=viable(i)&&need>.09?Math.min(7,old+1):Math.max(0,old-1);
+      // Reinforcement remodels rather than accumulating endlessly. Stable
+      // connections retain matrix longer; absent contacts shed it faster.
+      if(state.density[h][i]&&state.level[h][i]===0&&(!supported[h][i]||t%6===i%6)){state.density[h][i]--;state.t[1]++;}
+    }
+    const requests=[[],[],[]];
+    for(const e of edges)for(let h=0;h<3;h++)if(e.eligible[h]&&e.demand[h]>.09&&[e.i,e.j].every(i=>viable(i)&&state.level[h][i]>=4)){
+      const target=Math.min(7,Math.ceil(1+6*e.demand[h]));requests[h].push({e,h,target,priority:e.demand[h]+.02*Math.min(state.level[h][e.i],state.level[h][e.j])});
+    }
+    let spent=0;const budget=Math.max(0,Math.min(CONNECTIVE_CAP,material,(phys.energy-.44)*.20)),cursor=[0,0,0];
+    // Round-robin among *eligible* needs prevents a large compression field
+    // monopolizing material. Each queue still orders by measured local demand;
+    // unused capacity goes to other requests, not predetermined body regions.
+    requests.forEach(q=>q.sort((a,b)=>b.priority-a.priority||a.e.key-b.e.key));
+    let progress=true;while(progress&&spent+CONNECTIVE_UNIT<=budget+1e-9){progress=false;
+      for(let offset=0;offset<3;offset++){const h=(t+offset)%3;
+        while(cursor[h]<requests[h].length){const {e,target}=requests[h][cursor[h]++];
+          const ends=[e.i,e.j].filter(i=>state.density[h][i]<target&&!deposited.has(h*1024+i));
+          if(!ends.length||spent+ends.length*CONNECTIVE_UNIT>budget+1e-9)continue;
+          for(const i of ends){state.density[h][i]++;deposited.add(h*1024+i);work[i]=(work[i]||0)+CONNECTIVE_UNIT*.6;spent+=CONNECTIVE_UNIT;}
+          progress=true;break;
+        }
+      }
+    }
+    const cost=spent?Math.min(.0006,Math.ceil((spent*.01-1e-12)*1e4)/1e4):0;
+    const measureLinks=connectiveLinks(g,p,net,o,state,prepared).links;
+    state.t[0]=deposited.size;state.t[2]=r(spent);state.t[3]=cost;state.t[5]=Math.min(1e7,prior[5]+deposited.size);
+    return {state,links:measureLinks,measureLinks,work,matter:r(spent),cost,enabled:true};
+  }
+  function connectiveFinish(g,p,net,flow,plan){
+    if(!plan.enabled)return;
+    for(const i of net.ids){const use=Math.min(flow.nut[i],plan.work[i]||0);flow.nut[i]-=use;}
+    const {state,measureLinks}=plan,a=[0,0,0],b=[0,0,0],count=[0,0,0];
+    for(const e of measureLinks.values()){
+      const d=M.dist(p[e.i],p[e.j]);if(!net.adj[e.i].includes(e.j))state.t[6]++;
+      for(let h=0;h<3;h++)if(e.values[h]>0){a[h]+=h===2?e.compressionFraction:e.tensionFraction;b[h]+=h===2?clamp((e.rest-d)/e.rest):clamp((d-e.rest)/e.rest);count[h]++;}
+    }
+    for(let h=0;h<3;h++){state.t[7+h]=r(a[h]/Math.max(1,count[h]));state.t[10+h]=r(b[h]/Math.max(1,count[h]));}
+    if(measureLinks.size||state.t[0])state.t[4]=Math.min(1e7,state.t[4]+1);
+  }
+  function connectiveInspect(g,p,net,o,raw){
+    const s=connectiveRead(g,raw),{edges,links}=connectiveLinks(g,p,net,o,s),cells=[0,0,0],competent=[0,0,0],candidate=[0,0,0],counts=[0,0,0],mean=[0,0,0],load=[0,0,0];
+    for(const e of edges)for(let h=0;h<3;h++)if(e.eligible[h])candidate[h]++;
+    for(let h=0;h<3;h++)for(const i of net.ids){if(s.density[h][i])cells[h]++;if(s.level[h][i]>=4)competent[h]++;}
+    for(const e of links.values())for(let h=0;h<3;h++)if(e.values[h]){counts[h]++;mean[h]+=e.values[h];load[h]+=h===2?e.compressionFraction:e.tensionFraction;}
+    return {labels:CONNECTIVE_LABELS.slice(),cells,competent,candidateLinks:candidate,links:counts,meanDensity:mean.map((v,h)=>r(v/Math.max(1,counts[h]))),meanStrain:load.map((v,h)=>r(v/Math.max(1,counts[h]))),deposited:s.t[0],shed:s.t[1],matterUsed:s.t[2],cost:s.t[3],activeCycles:s.t[4],lifetimeDeposits:s.t[5],lostLinks:s.t[6],beforeStrain:s.t.slice(7,10),afterStrain:s.t.slice(10,13)};
+  }
+  const connective=Object.freeze({read:connectiveRead,pack:connectivePack,reset:connectiveReset,plan:connectivePlan,finish:connectiveFinish,inspect:connectiveInspect,links:connectiveLinks,key:connectiveKey});
   function flow(g,net,o,energy,p,cues,env,isolation,policy=null,social=null,alleles=null,circulationOptions=null,hormones=null,hepaticOptions=null,renalOptions=null,surface=null){
     const activity=p.metabolicActivity??1,ids=net.ids,nut=o.nut.slice(),waste=o.waste.slice(),n=ids.length,effort=[],assistance=[],exchangeWork=[];let intake=0,flux=0,clearance=0,coordinatedFlux=0,coordinatedClearance=0,coordinatedUtility=0,endocrineClearance=0,maintenanceSaved=0,skinRestrictedIntake=0,skinRestrictedClearance=0;
     // Local carrier stock is a separate normalized delivery pool, not additional global energy.
@@ -1463,5 +1555,5 @@
     const transport=ids.filter(i=>k(g[i])===3),conduits=transport.reduce((a,i)=>a+net.adj[i].filter(j=>j>i&&k(g[j])===3).length,0);
     return {...integration(g,net,o,isolation).metrics,...(p?{architecture:tissueArchitecture(g,net,o,p)}:{}),supportStrain,skeletalLinks,contractileLinks,motorLinks,attachments,conduits,stiffness:r(stiffness),nutrients:r(ids.reduce((a,i)=>a+(o.nut[i]||0),0)/n),waste:r(ids.reduce((a,i)=>a+(o.waste[i]||0),0)/n),excitation:r(ids.reduce((a,i)=>a+(o.exc[i]||0),0)/n),x:o.h[0],y:o.h[1],z:height(o),distance:o.h[2],lastDistance:o.h[3],work:o.h[4],flux:o.h[5],clearance:o.h[6],intake:o.h[7],contraction:o.h[8],load:o.h[9]};
   }
-  root.AriOrganogenesis=Object.freeze({cellMind,collective,genetics,circulation,endocrine,hepatic,renal,apoptosis,cns,immune,receptors,skin,developmentalStress,developmentalAffinity,principalFiber,tissueArchitecture,effective,legacy,read,pack,integration,prepare,flow,inspect,habitat,move,steer,locomote,patches,patchPositions,obstacles,GAITS});
+  root.AriOrganogenesis=Object.freeze({cellMind,collective,genetics,circulation,endocrine,hepatic,renal,apoptosis,cns,immune,receptors,skin,connective,developmentalStress,developmentalAffinity,principalFiber,tissueArchitecture,effective,legacy,read,pack,integration,prepare,flow,inspect,habitat,move,steer,locomote,patches,patchPositions,obstacles,GAITS});
 })(globalThis);
