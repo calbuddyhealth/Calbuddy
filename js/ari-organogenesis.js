@@ -870,7 +870,7 @@
     const state=cnsRead(g,raw),prior=state.t.slice(),ids=net.ids,n=Math.max(1,ids.length),directives=[],domains=[],local=[],affinity=[],owner=[],seen=new Set();
     const activity=p.metabolicActivity??1,budget=Math.max(0,Math.min(CNS_COST,(p.energy-.20)*.009*(.45+.55*activity))),cog=p.cognitive||{},workload=clamp((cog.work||0)+.5*(cog.gap||0)+.4*(cog.integration||0));
     const goal=Number.isInteger(p.neuralGoal)&&p.neuralGoal>=1&&p.neuralGoal<=3?p.neuralGoal:0,eligible=i=>k(g[i])===4&&isolation!==4;
-    for(const i of ids){local[i]=[clamp((.70-o.nut[i])/.70),Math.max(clamp((o.waste[i]-.055)/.40),p.immuneAlerts?.[i]||0),action===4?0:clamp((net.pressure[i]||0)*.55+(k(g[i])===7?.28:0))];}
+    for(const i of ids){local[i]=[Math.max(clamp((.70-o.nut[i])/.70),p.receptorAlerts?.[i]?.[0]||0),Math.max(clamp((o.waste[i]-.055)/.40),p.immuneAlerts?.[i]||0,p.receptorAlerts?.[i]?.[1]||0),action===4?0:Math.max(clamp((net.pressure[i]||0)*.55+(k(g[i])===7?.28:0)),p.receptorAlerts?.[i]?.[2]||0)];}
     for(const i of ids){
       if(k(g[i])!==4){state.level[i]=0;state.gain[i]=32;continue;}
       if(!eligible(i))continue;
@@ -1188,6 +1188,125 @@
     return a;
   }
   const immune=Object.freeze({read:immuneRead,pack:immunePack,inspect:immuneInspect,process:immuneProcess,reset:immuneReset,alerts:immuneAlerts});
+  // Receptor specialization in the simulated habitat, not device sensors.
+  // Three characters per cell: modality, acquired competence, calibrated gain.
+  const SENSE_COST=.0012;
+  function receptorRead(g,raw){
+    const ids=M.ids(g),mode=[],level=[],gain=[],ok=raw?.v===1&&typeof raw.c==="string"&&raw.c.length===ids.length*3&&/^[A-Za-z0-9_-]+$/.test(raw.c);
+    ids.forEach((i,j)=>{mode[i]=ok?cmInt(A.indexOf(raw.c[j*3]),4):0;level[i]=ok?cmInt(A.indexOf(raw.c[j*3+1]),15):0;gain[i]=ok?A.indexOf(raw.c[j*3+2]):32;if(k(g[i])!==4){mode[i]=level[i]=0;gain[i]=32;}});
+    const a=ok&&Array.isArray(raw.t)&&raw.t.length===24?raw.t:[];
+    return {mode,level,gain,t:[...Array.from({length:4},(_,j)=>cmInt(a[j],1000)),...Array.from({length:10},(_,j)=>r(finite(a[j+4],0,1))),r(finite(a[14],0,SENSE_COST)),cmInt(a[15]),cmInt(a[16]),cmInt(a[17],1),r(finite(a[18],0,1)),r(finite(a[19],0,1)),cmInt(a[20]),cmInt(a[21],1000),cmInt(a[22],1000),cmInt(a[23])]};
+  }
+  function receptorPack(g,s){return {v:1,c:M.ids(g).map(i=>A[cmInt(s.mode[i],4)]+A[cmInt(s.level[i],15)]+A[Number.isFinite(s.gain[i])?cmInt(s.gain[i],63):32]).join(""),t:s.t.slice()};}
+  function receptorReset(s,i){if(s){s.mode[i]=s.level[i]=0;s.gain[i]=32;}}
+  function receptorInspect(g,raw){
+    const s=receptorRead(g,raw),ids=M.ids(g),t=s.t,competent=[0,0,0,0];
+    for(const i of ids)if(k(g[i])===4&&s.level[i]>=4&&s.mode[i])competent[s.mode[i]-1]++;
+    return {competent,routed:t.slice(0,4),resourceCues:t.slice(4,8),obstacleRisk:t.slice(8,12),internalDistress:t[12],bodyStrain:t[13],cost:t[14],activeCycles:t[15],changedChoices:t[16],lastChoiceChanged:!!t[17],lastCueError:t[18],lastBaselineError:t[19],measuredCycles:t[20],sampledCells:t[21],connectedCenters:t[22],calibrationUpdates:t[23],calibratedCells:ids.filter(i=>k(g[i])===4&&s.gain[i]!==32).length};
+  }
+  function receptorRoutes(g,net,o,brain,isolation){
+    const reached=new Set(),seen=new Set(),centers=[];
+    if(isolation===4||!brain)return {reached,centers};
+    const q=cnsRead(g,brain);if(!q.t[1])return {reached,centers};
+    const eligible=i=>k(g[i])===4&&o.nut[i]>.25;
+    for(const i of net.ids){
+      if(!eligible(i)||q.level[i]<4||seen.has(i))continue;
+      const cells=[i];seen.add(i);
+      for(let z=0;z<cells.length;z++)for(const j of net.adj[cells[z]])if(eligible(j)&&q.level[j]>=4&&!seen.has(j)){seen.add(j);cells.push(j);}
+      const roles=new Set(cells.flatMap(j=>net.adj[j]).filter(j=>k(g[j])!==4).map(j=>k(g[j])));
+      if(cells.length<2||roles.size<2)continue;
+      const connected=new Set(cells);let frontier=cells;
+      for(let h=0;h<3;h++){const next=[];for(const j of frontier)for(const v of net.adj[j])if(eligible(v)&&!connected.has(v)){connected.add(v);next.push(v);}frontier=next;}
+      for(const j of connected)reached.add(j);centers.push(connected);
+    }
+    return {reached,centers};
+  }
+  function receptorPlan(g,net,pos,o,p,raw,brain,isolation,richness,baseline,noise,tick,advance=true){
+    const state=receptorRead(g,raw),prior=state.t.slice(),ids=net.ids,n=Math.max(1,ids.length),alerts=[],affinity=[],samples=[],routed=[0,0,0,0],sums=[0,0,0,0],weights=[0,0,0,0],risk=[0,0,0,0],centersUsed=new Set();
+    const budget=Math.floor(Math.min(SENSE_COST,Math.max(0,(p.energy-.23)*.006))*10000)/10000;
+    const empty={state,cues:baseline.slice(),baseline:baseline.slice(),risk,alerts,affinity,samples,cost:0,distress:0,strain:0,routed,hasInfluence:false};
+    state.t=Array(24).fill(0);for(const j of [15,16,18,19,20,23])state.t[j]=prior[j];
+    if(isolation===4||budget<.0001||!ids.some(i=>k(g[i])===4))return empty;
+    const {reached,centers}=receptorRoutes(g,net,o,brain,isolation);
+    const center=[0,1,2].map(a=>ids.reduce((v,i)=>v+(pos[i]?.[a]||0),0)/n),
+      extent=Math.max(1,...ids.map(i=>Math.hypot(...center.map((v,a)=>(pos[i]?.[a]||0)-v))));
+    const origin=[o.h[0],o.h[1],height(o)],damage=p.damage||[];
+    let sampled=0,distress=0,strain=0;
+    // Receptors sample a bounded world-space envelope around the organism's
+    // moving center. Cell geometry and substrate coordinates use different scales.
+    for(const i of ids){
+      if(k(g[i])!==4){receptorReset(state,i);continue;}
+      const ns=net.adj[i],ex=clamp(net.exposure[i]),nut=clamp(o.nut[i]),offset=center.map((v,a)=>((pos[i]?.[a]||0)-v)/extent),
+        at=origin.map((v,a)=>clamp(v+.8*offset[a],-8,8));
+      const localPressure=clamp(Math.max(net.pressure[i]||0,net.shapes[i]?.strain||0)),muscle=ns.filter(j=>k(g[j])===7),mot=muscle.length?Math.max(...muscle.map(j=>o.exc[j]||0),localPressure):0;
+      const localStock=Math.max(clamp((.66-nut)/.66),...ns.map(j=>.75*clamp((.66-o.nut[j])/.66)));
+      const localWaste=Math.max(clamp((o.waste[i]-.10)/.45),...ns.map(j=>.75*clamp((o.waste[j]-.10)/.45)),(damage[i]||0)/63*.7);
+      const obstaclesHere=obstacles.map(([x,y,radius])=>{const delta=[x-at[0],y-at[1],-at[2]],distance=Math.hypot(...delta);return {delta,distance,hazard:clamp((radius+1.8-distance)/1.8)};});
+      const hazard=Math.max(0,...obstaclesHere.map(q=>q.hazard));
+      const localField=patchPositions.map((q,a)=>{const delta=q.map((v,z)=>v-at[z]),dist=Math.max(.001,Math.hypot(...delta)),dir=delta.map(v=>v/dist),alignment=Math.max(0,offset.reduce((v,x,z)=>v+x*dir[z],0)),attenuation=clamp(1-.055*dist,.20,1);return {a,dir,attenuation,weight:(.18+.82*alignment)*(.35+.65*ex),intensity:richness[a]*attenuation};});
+      const gradient=Math.max(...localField.map(q=>q.intensity))-Math.min(...localField.map(q=>q.intensity));
+      const demand=[(.12+.40*gradient+.32*(1-p.energy)+.35*(p.error||0))*ex,
+        (.10+.55*localPressure+.85*hazard)*(.4+.6*ex),
+        muscle.length?(.13+.48*mot+.28*clamp((o.h[3]||0)*3)+.25*localPressure)*Math.min(1,.52+.24*muscle.length):0,
+        (.08+.65*Math.max(localStock,localWaste)+.25*Math.min(1,(damage[i]||0)/42))*(1-.55*ex)];
+      const best=demand.indexOf(Math.max(...demand))+1,old=state.mode[i],oldDemand=old?demand[old-1]:0;
+      if(advance){
+        if(nut<.28||demand[best-1]<.09){state.level[i]=Math.max(0,state.level[i]-1);if(!state.level[i])receptorReset(state,i);}
+        else if(!old){state.mode[i]=best;state.level[i]=1;}
+        else if(best!==old&&demand[best-1]>oldDemand+.10){state.level[i]=Math.max(0,state.level[i]-2);if(!state.level[i]){receptorReset(state,i);state.mode[i]=best;state.level[i]=1;}}
+        else if(oldDemand>.09)state.level[i]=Math.min(15,state.level[i]+1);
+      }
+      const mode=state.mode[i],level=state.level[i];if(!mode||level<4||nut<.28)continue;
+      if((mode===1||mode===2)&&ex<.10)continue;
+      if(mode===3&&!muscle.length)continue;
+      // Charge actual sampling, even before a central pathway is established.
+      const price=.0010/n;
+      if(.0001+(sampled+1)*price>budget+1e-9)continue;
+      sampled++;if(!reached.has(i))continue;
+      routed[mode-1]++;const strength=(.45+.55*level/15)*(.50+.50*state.gain[i]/63);
+      if(mode===1){
+        const selected=localField.slice().sort((a,b)=>b.weight-a.weight||a.a-b.a).slice(0,2),observations={};
+        for(const q of selected){
+          // No direct access to external services; intensity is sampled in the
+          // synthetic patch field and converted using known distance attenuation.
+          const reading=clamp(q.intensity+(noise(i,601+q.a)-.5)*(.18-.11*state.gain[i]/63));
+          const estimate=clamp(reading/q.attenuation),weight=q.weight*strength*q.attenuation;
+          sums[q.a]+=estimate*weight;weights[q.a]+=weight;observations[q.a]=estimate;
+        }
+        samples.push({i,observations});
+        alerts[i]=[localStock*.6,0,0];
+      }else if(mode===2){
+        for(const q of localField)for(const obstacle of obstaclesHere){
+          const dot=q.dir.reduce((v,x,z)=>v+x*obstacle.delta[z]/Math.max(.001,obstacle.distance),0);
+          risk[q.a]=Math.max(risk[q.a],clamp(dot)*obstacle.hazard*strength);
+        }
+        alerts[i]=[0,localPressure*.45,localPressure*strength];
+      }else if(mode===3){const value=clamp((.7*localPressure+.3*mot)*strength);strain=Math.max(strain,value);alerts[i]=[0,value*.45,value];}
+      else {const value=Math.max(localStock,localWaste)*strength;distress=Math.max(distress,value);alerts[i]=[localStock*strength,localWaste*strength,0];}
+      affinity[i]=demand[mode-1]*strength;
+    }
+    for(let j=0;j<centers.length;j++)if([...centers[j]].some(i=>alerts[i]))centersUsed.add(j);
+    const cues=baseline.map((v,j)=>weights[j]?clamp(v+(sums[j]/weights[j]-v)*Math.min(.45,.25*weights[j])):v);
+    const cost=sampled?Math.min(budget,Math.ceil((.0001+sampled*.0010/n-1e-12)*10000)/10000):0;
+    state.t=[...routed,...cues.map(r),...risk.map(r),r(distress),r(strain),cost,Math.min(1e7,prior[15]+(sampled?1:0)),prior[16],0,prior[18],prior[19],prior[20],sampled,centersUsed.size,prior[23]];
+    return {...empty,state,cues,risk,alerts,affinity,samples,cost,distress,strain,routed,hasInfluence:routed.some(x=>x>0)};
+  }
+  function receptorLearn(plan,action,actual,changed){
+    if(!plan)return;
+    const t=plan.state.t;
+    t[17]=changed?1:0;t[16]=Math.min(1e7,t[16]+t[17]);
+    if(action===4||!plan.samples.some(q=>q.observations[action]!==undefined))return;
+    t[18]=r(Math.abs(plan.cues[action]-actual));t[19]=r(Math.abs(plan.baseline[action]-actual));t[20]=Math.min(1e7,t[20]+1);
+    for(const {i,observations} of plan.samples){
+      if(observations[action]===undefined)continue;
+      const error=Math.abs(observations[action]-actual),baseError=Math.abs(plan.baseline[action]-actual),old=plan.state.gain[i];
+      // Reinforcement is limited to the resource actually encountered after
+      // action selection. Do not train on unvisited sectors or phantom rewards.
+      const change=error<=baseError&&error<.18?1:error>.18||error>baseError+.06?-1:0;
+      plan.state.gain[i]=cmInt(old+change,63);if(change&&plan.state.gain[i]!==old)t[23]=Math.min(1e7,t[23]+1);
+    }
+  }
+  const receptors=Object.freeze({read:receptorRead,pack:receptorPack,inspect:receptorInspect,plan:receptorPlan,learn:receptorLearn,reset:receptorReset,routes:receptorRoutes});
   function flow(g,net,o,energy,p,cues,env,isolation,policy=null,social=null,alleles=null,circulationOptions=null,hormones=null,hepaticOptions=null,renalOptions=null){
     const activity=p.metabolicActivity??1,ids=net.ids,nut=o.nut.slice(),waste=o.waste.slice(),n=ids.length,effort=[],assistance=[],exchangeWork=[];let intake=0,flux=0,clearance=0,coordinatedFlux=0,coordinatedClearance=0,coordinatedUtility=0,endocrineClearance=0,maintenanceSaved=0;
     // Local carrier stock is a separate normalized delivery pool, not additional global energy.
@@ -1253,5 +1372,5 @@
     const transport=ids.filter(i=>k(g[i])===3),conduits=transport.reduce((a,i)=>a+net.adj[i].filter(j=>j>i&&k(g[j])===3).length,0);
     return {...integration(g,net,o,isolation).metrics,...(p?{architecture:tissueArchitecture(g,net,o,p)}:{}),supportStrain,skeletalLinks,contractileLinks,motorLinks,attachments,conduits,stiffness:r(stiffness),nutrients:r(ids.reduce((a,i)=>a+(o.nut[i]||0),0)/n),waste:r(ids.reduce((a,i)=>a+(o.waste[i]||0),0)/n),excitation:r(ids.reduce((a,i)=>a+(o.exc[i]||0),0)/n),x:o.h[0],y:o.h[1],z:height(o),distance:o.h[2],lastDistance:o.h[3],work:o.h[4],flux:o.h[5],clearance:o.h[6],intake:o.h[7],contraction:o.h[8],load:o.h[9]};
   }
-  root.AriOrganogenesis=Object.freeze({cellMind,collective,genetics,circulation,endocrine,hepatic,renal,apoptosis,cns,immune,developmentalStress,developmentalAffinity,principalFiber,tissueArchitecture,effective,legacy,read,pack,integration,prepare,flow,inspect,habitat,move,steer,locomote,patches,patchPositions,obstacles,GAITS});
+  root.AriOrganogenesis=Object.freeze({cellMind,collective,genetics,circulation,endocrine,hepatic,renal,apoptosis,cns,immune,receptors,developmentalStress,developmentalAffinity,principalFiber,tissueArchitecture,effective,legacy,read,pack,integration,prepare,flow,inspect,habitat,move,steer,locomote,patches,patchPositions,obstacles,GAITS});
 })(globalThis);
