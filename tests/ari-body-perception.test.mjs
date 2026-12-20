@@ -57,8 +57,8 @@ test("actual browser bridge serializes live account snapshot on relevant chat re
  await assert.rejects(bridge.ask("What is protein?",{turnId:"test-2"}),e=>e===sentinel);
  assert.equal(payload.context.bodyPerception,undefined);assert.equal(calls,1);
 });
-test("homepage scope requires matching account and confirmed organism; script/runtime versions refreshed",()=>{
- const home=read("js/ari-life-home.js"),session=read("js/ari-life-session.js"),html=read("home.html"),runtime=read("ari/runtime/ari-runtime-controller.js");
- assert.match(home,/session.id!==accountId/);assert.match(session,/getPerceptionState:\(\)=>!stopped&&!provisional\?state:null/);assert.match(home,/priorBodyObservation=null/);
+test("homepage scope requires matching account and confirmed shared organism; script/runtime versions refreshed",()=>{
+ const home=read("js/ari-life-home.js"),session=read("js/ari-shared-life-session.js"),html=read("home.html"),runtime=read("ari/runtime/ari-runtime-controller.js");
+ assert.match(home,/session.id!==accountId/);assert.match(session,/getPerceptionState:\(\)=>!stopped\?state:null/);assert.match(home,/priorBodyObservation=null/);
  assert.ok(html.indexOf("ari-body-perception.js")<html.indexOf("ari-life-home.js"));assert.match(runtime,/ari-vnext-bridge.js\?v=1\.15\.4/);
 });

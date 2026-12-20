@@ -61,11 +61,11 @@ test("malformed runtime fields are bounded, migration stays compatible with curr
   assert.equal(s.live.fatigue,0);assert.equal(s.live.challenge,"stable");assert.equal(s.live.remaining,0);
   assert.match(read("supabase/migrations/20261219103236_ari_life_organisms.sql"),/state ->> 'version' = '1'/);
 });
-test("Home and verified owner lab use actual shared account session and same row, not a second specimen",()=>{
+test("Home and verified owner lab use the same global session, not a second specimen",()=>{
   const home=read("home.html"),lab=read("ari-artificial-life-lab.html"),gate=read("js/ari-life-lab.js");
-  for(const html of [home,lab]){assert.match(html,/js\/ari-life-runtime\.js/);assert.match(html,/js\/ari-life-session\.js/);}
-  assert.match(read("js/ari-life-home.js"),/AriLifeSession\.open\(id/);
-  assert.match(read("js/ari-live-lab.js"),/AriLifeSession\.open\(id/);
+  for(const html of [home,lab]){assert.match(html,/js\/ari-life-runtime\.js/);assert.match(html,/js\/ari-shared-life-session\.js/);}
+  assert.match(read("js/ari-life-home.js"),/AriSharedLifeSession\.open\(id/);
+  assert.match(read("js/ari-live-lab.js"),/AriSharedLifeSession\.open\(id/);
   assert.match(lab,/id="lifeLabWorkspace" hidden/);
   assert.ok(gate.indexOf("if(!result.ownerOnly)")<gate.indexOf("AriLiveLab?.unlock(sessionId)"));
   assert.match(gate,/AriLiveLab\?\.lock\(\)/);

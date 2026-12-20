@@ -1,3 +1,4 @@
+import { handleSharedLife } from "../server/ari-shared-life.js";
 import { handleAutonomousReview } from "../server/ari-autonomous-review.js";
 import { handleLifeLab } from "../server/ari-life-lab.js";
 import {
@@ -24,6 +25,7 @@ import {
 import { ADVANCED_CONVERSATION_CONTRACT_VERSION } from "./_lib/ari-vnext/conversation-contract.js";
 
 export default async function handler(req, res) {
+  if (req.query?.shared_life === "1") return handleSharedLife(req, res);
   setOwnerSecurityHeaders(res);
   res.setHeader("Content-Type", "application/json; charset=utf-8");
 

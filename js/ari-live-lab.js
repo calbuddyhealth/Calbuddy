@@ -1,4 +1,4 @@
-// Owner-verified view of the SAME account organism, not a detached specimen.
+// Owner-verified full view of the one shared organism, not a detached specimen.
 (function(){
   "use strict";
   const el=id=>document.getElementById(id),pct=x=>Number.isFinite(x)?Math.round(x*100)+"%":"—";
@@ -16,10 +16,10 @@
     ctx.beginPath();ctx.arc(x(f.x),y(f.y),5,0,Math.PI*2);ctx.fillStyle="#6de9f6";ctx.fill();ctx.strokeStyle="#e1fbff";ctx.lineWidth=1.5;ctx.stroke();
   }
   function update(s,status){
-    state=s;const l=s.live,clock=session?.clockStats(),boost=clock?.speed>1;
+    if(!s){el("liveStatus").textContent=status;return;}state=s;for(const id of interventions)el(id).disabled=false;const l=s.live,clock=session?.clockStats(),boost=clock?.speed>1;
     if(clock){
       el("liveClockSpeed").value=String(clock.speed);el("liveClockRate").textContent=clock.elapsedMs?clock.cyclesPerSecond.toFixed(2):"—";el("liveClockActual").textContent=clock.elapsedMs?clock.achievedMultiplier.toFixed(1)+"×":"—";el("liveClockCycles").textContent=String(clock.cycles);
-      const message=boost?"Running at up to "+clock.target+"× · "+Math.ceil(Math.max(0,300000-clock.elapsedMs)/1000)+"s left. "+(clock.budgetLimitedPulses?"Device budget is limiting throughput.":"Using full cellular updates."):clock.reason?"Normal clock · Last boost: "+clock.reason+". Results saved in report.":"Normal clock · 0.25 cycles/sec.";
+      const message=boost?"Running at up to "+clock.target+"× · "+Math.ceil(Math.max(0,300000-clock.elapsedMs)/1000)+"s left. "+(clock.budgetLimitedPulses?"Server budget is limiting throughput.":"Using full cellular updates."):clock.reason?"Normal clock · Last boost: "+clock.reason+". Results saved in report.":"Normal clock · 0.25 cycles/sec.";
       if(el("liveClockStatus").textContent!==message)el("liveClockStatus").textContent=message;
       el("liveReviewToggle").disabled=boost;el("liveCommTrial").disabled=boost;el("liveCommStopTrial").disabled=boost;el("liveCommContact").disabled=boost;
     }
@@ -98,7 +98,7 @@
     try{
       const auth=await window.calbuddySupabase?.auth?.getSession?.(),token=auth?.data?.session?.access_token;
       if(!token||owner!==session||!reviewArmed||document.hidden)return;
-      request=owner.beginAutonomousReview();if(!request)return;
+      request=await owner.beginAutonomousReview();if(!request)return;
       const controller=new AbortController();reviewController=controller;
       el("liveReviewStatus").textContent="Ari requested higher-level review. Awaiting a bounded goal…";
       const response=await fetch("/api/ari-owner-intelligence-controls?autonomous_review=1",{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify(request),signal:controller.signal,cache:"no-store"});
@@ -106,7 +106,7 @@
       if(response.ok&&data.success&&data.tick===request.tick&&Number.isInteger(data.goal)&&data.goal>=0&&data.goal<=3&&reviewArmed&&session===owner&&!document.hidden)goal=data.goal;
       if(session===owner)el("liveReviewStatus").textContent=response.ok&&data.success?(goal?"Model proposed a goal; physiological gate will evaluate it.":"Model abstained or the review expired."):(response.status===429?"Daily review budget exhausted.":"Review unavailable; no automatic retry.");
     }catch{if(session===owner)el("liveReviewStatus").textContent="Review stopped or unavailable; no automatic retry.";}
-    finally{if(request&&session===owner)owner.finishAutonomousReview(request.tick,goal);reviewController=null;reviewBusy=false;if(request)reviewToggle(false);}
+    finally{if(request&&session===owner)await owner.finishAutonomousReview(request.tick,goal);reviewController=null;reviewBusy=false;if(request)reviewToggle(false);}
   }
   el("liveReviewToggle")?.addEventListener("click",()=>{
     if(reviewArmed){reviewToggle(false,"Funded review disabled.");return;}
@@ -122,17 +122,17 @@
   }
   function unlock(id){
     if(!id||session?.id===id)return;lock();
-    if(!window.AriLifeSession){el("liveStatus").textContent="Runtime unavailable. Refresh the page.";return;}
+    if(!window.AriSharedLifeSession){el("liveStatus").textContent="Runtime unavailable. Refresh the page.";return;}
     try{const results=JSON.parse(localStorage.getItem("arixp.owner.life.probes.v1:"+id)||"[]");probeHistory=Array.isArray(results)?results.filter(x=>Number.isFinite(x?.tick)&&Array.isArray(x?.rows)).slice(0,20):[];}catch{probeHistory=[];}
-    session=window.AriLifeSession.open(id,update,{allowAcceleration:true});
+    session=window.AriSharedLifeSession.open(id,update,{owner:true});
     dispose=window.AriLife3D?window.AriLife3D.mount(el("liveCanvas"),()=>state,{resetButton:el("liveOrbitReset")}):window.AriLifeRenderer.mount(el("liveCanvas"),()=>state,()=>state?.live.lastChoice===4?"idle":"thinking");
-    for(const id of interventions)el(id).disabled=false;el("liveReviewToggle").disabled=false;update(session.getState(),session.getStatus());
+    update(session.getState(),session.getStatus());
   }
-  ["liveIsolateMetabolism","liveIsolateTransport","liveIsolateSensing","liveIsolateRepair","liveIsolateSupport","liveIsolateMuscle"].forEach((id,i)=>el(id).addEventListener("click",()=>{if(session&&window.confirm("Temporarily suppress this function in your own Ari for 12 active cycles? Its cells remain intact."))session.isolate(i+2);}));
+  ["liveIsolateMetabolism","liveIsolateTransport","liveIsolateSensing","liveIsolateRepair","liveIsolateSupport","liveIsolateMuscle"].forEach((id,i)=>el(id).addEventListener("click",()=>{if(session&&window.confirm("Temporarily suppress this function in your shared Ari for 12 active cycles? Its cells remain intact."))session.isolate(i+2);}));
   el("liveClockSpeed").addEventListener("change",()=>{
     if(!session)return;const value=Number(el("liveClockSpeed").value);
     if(value>1&&(reviewArmed||reviewBusy)){el("liveClockSpeed").value=String(session.clockStats().speed);el("liveClockStatus").textContent="Disable or finish the funded review before boosting.";return;}
-    if(value>1&&!window.confirm("Accelerate your actual Ari for up to five minutes? This runs full cellular cycles locally; development cannot be undone by selecting normal speed. Human communication pauses during the boost.")){el("liveClockSpeed").value=String(session.clockStats().speed);return;}
+    if(value>1&&!window.confirm("Accelerate the shared Ari for up to five minutes? This runs full cellular cycles on the shared server; development cannot be undone by selecting normal speed. Human communication pauses during the boost.")){el("liveClockSpeed").value=String(session.clockStats().speed);return;}
     if(!session.setClockSpeed(value)){el("liveClockSpeed").value=String(session.clockStats().speed);el("liveClockStatus").textContent="Boost unavailable until account sync and active communication trials or cognitive goals are complete.";}
   });
   el("liveCapacity").addEventListener("change",()=>session?.setCapacity(Number(el("liveCapacity").value)));
@@ -146,13 +146,13 @@
   ["liveCommContact","liveCommResources","liveCommRecovery","liveCommCue"].forEach((id,i)=>el(id).addEventListener("click",()=>session?.respond(i+1)));
   el("liveCommTrial").addEventListener("click",()=>session?.communicationTrial(true));
   el("liveCommStopTrial").addEventListener("click",()=>session?.communicationTrial(false));
-  el("liveScarcity").addEventListener("click",()=>{if(session&&window.confirm("Apply scarcity to your own living Ari for 12 active cycles (duration depends on clock speed)? The normal environment returns automatically."))session.challenge("scarcity");});
-  el("liveShift").addEventListener("click",()=>{if(session&&window.confirm("Change your own Ari's resource locations for 12 active cycles?"))session.challenge("shift");});
+  el("liveScarcity").addEventListener("click",()=>{if(session&&window.confirm("Apply scarcity to your shared living Ari for 12 active cycles (duration depends on clock speed)? The normal environment returns automatically."))session.challenge("scarcity");});
+  el("liveShift").addEventListener("click",()=>{if(session&&window.confirm("Change your shared Ari's resource locations for 12 active cycles?"))session.challenge("shift");});
   el("liveRestore").addEventListener("click",()=>session?.challenge("stable"));
   el("liveContact").addEventListener("click",()=>{session?.touch();el("liveCanvas").dispatchEvent(new Event("ari-life-pulse"));});
   el("liveSync").addEventListener("click",()=>session?.sync());
   el("liveExport").addEventListener("click",()=>{
-    if(!session||!state)return;const payload={exportedAt:Date.now(),runtimeVersion:window.AriLifeRuntime.VERSION,origin:"live-account-organism",state};
+    if(!session||!state)return;const payload={exportedAt:Date.now(),runtimeVersion:window.AriLifeRuntime.VERSION,origin:"live-shared-organism",state};
     const url=URL.createObjectURL(new Blob([JSON.stringify(payload,null,2)],{type:"application/json"}));const a=document.createElement("a");a.href=url;a.download="ari-live-organism.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
   });
   function report(){return session&&state?window.AriLabReport.liveReport(session.getState(),session.getStatus(),probeHistory,session.clockReport()):null;}

@@ -84,12 +84,12 @@ test("long-life upper-bound snapshot fits expanded database JSONB size cap",()=>
   const c=l.comm;c.q.fill(-.1234);c.n.fill(1e7);c.stats=c.stats.map(()=>[1e7,1e7,1e7]);c.control=c.control.map(()=>[1e7,1e7,1e7]);c.trace=Array.from({length:5},()=>[1e7,4,2,1,4,-.1234,-.1234,1]);c.aborted=1e7;c.aid=1e7;c.w=[4,2,3,1,1,1e7];
   assert.ok(jsonbSize(s)<32768,"size "+jsonbSize(s));
 });
-test("public interaction and owner diagnostics use the same persistent account model without paid calls",()=>{
+test("public interaction and owner diagnostics use the same persistent global model without paid calls",()=>{
   const home=read("home.html"),lab=read("ari-artificial-life-lab.html");
   for(const html of [home,lab])assert.ok(html.indexOf("ari-communication.js")<html.indexOf("ari-life-runtime.js"));
   assert.match(home,/id="ariInteractPanel"/);assert.match(home,/data-ari-life-response="4"/);assert.doesNotMatch(home,/id="liveCommTrial"/);
   assert.match(lab,/id="liveCommTrial"/);assert.match(lab,/id="lifeLabWorkspace" hidden/);
-  assert.match(read("js/ari-life-home.js"),/AriLifeSession\.open\(id/);assert.match(read("js/ari-live-lab.js"),/AriLifeSession\.open\(id/);
+  assert.match(read("js/ari-life-home.js"),/AriSharedLifeSession\.open\(id/);assert.match(read("js/ari-live-lab.js"),/AriSharedLifeSession\.open\(id/);
   assert.doesNotMatch(read("js/ari-communication.js"),/fetch\(|\/api\/|OPENAI_API_KEY/);
 });
 

@@ -42,5 +42,5 @@ test('a foreground gap stops rather than replaying missed accelerated life; owne
 test('unconfirmed specimen and active human communication trial cannot accelerate; speed selector is lab-only',()=>{
   const e=environment(),s=e.ctx.AriLifeSession.open('new',()=>{},{allowAcceleration:true});assert.equal(s.setClockSpeed(100),false);s.close();
   const a=e.ctx.AriLifeSession.open('owner',()=>{},{allowAcceleration:true});a.communicationTrial(true);assert.equal(a.setClockSpeed(10),false);a.close();
-  assert.match(read('ari-artificial-life-lab.html'),/id="liveClockSpeed" disabled/);assert.doesNotMatch(read('home.html'),/liveClockSpeed/);assert.match(read('js/ari-live-lab.js'),/allowAcceleration:true/);
+  assert.match(read('ari-artificial-life-lab.html'),/id="liveClockSpeed" disabled/);assert.doesNotMatch(read('home.html'),/liveClockSpeed/);assert.match(read('js/ari-live-lab.js'),/AriSharedLifeSession\.open\(id,update,\{owner:true\}\)/);
 });
