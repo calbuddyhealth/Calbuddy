@@ -24,8 +24,8 @@
   }
   function update(next){
     state=next;if(!next){const caption=el("ariLifeCaption");if(caption)caption.textContent="ARI · CONNECTING";return;}const c=next.live.comm,sequence=canSignal()?comm.sequence(c):[],code=sequence[0]||0,pattern=sequence.join(" → "),glyph=sequence.length?root.AriSemiogenesis.display(root.AriSemiogenesis.token("g:"+sequence.join(""))):"",caption=el("ariLifeCaption"),hero=el("ariHero"),toggle=el("ariInteractToggle"),status=el("ariSignalStatus");
-    if(hero)hero.setAttribute("aria-label","Interact with Ari. "+(code?"Signal pattern "+pattern+".":next.lastAction==="rest"?"Resting.":"Exploring."));
-    if(caption)caption.textContent=code?"ARI · SIGNAL "+glyph:next.lastAction==="rest"?"ARI · RESTING":"ARI · EXPLORING";
+    if(hero)hero.setAttribute("aria-label","Interact with Ari. "+(code?"Signal pattern "+pattern+".":next.live.body.rhythm?.t?.[8]===2?"Spontaneous motor practice.":next.lastAction==="rest"?"Resting.":"Exploring."));
+    if(caption)caption.textContent=code?"ARI · SIGNAL "+glyph:next.live.body.rhythm?.t?.[8]===2?"ARI · MOTOR PRACTICE":next.lastAction==="rest"?"ARI · RESTING":"ARI · EXPLORING";
     if(toggle){toggle.textContent=code?"Ari signal "+glyph+" · Interact":"Interact with Ari";toggle.dataset.signaling=String(!!code);}
     if(status){const message=code?"Signal "+glyph+" ("+pattern+") · "+sequence.map(x=>comm.PATTERNS[x]).join(" then "):"Ari is quiet.";if(status.textContent!==message)status.textContent=message;}
     document.querySelectorAll("[data-ari-life-response]").forEach(b=>{b.disabled=Number(b.dataset.ariLifeResponse)>=2&&c.aid===next.tick+1;});

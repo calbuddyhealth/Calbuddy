@@ -339,6 +339,10 @@
   // There is no waypoint translation: without a contracting body there is no locomotion.
   function locomote(g,p,net,o,prepared,motion,action,isolation){
     const paths=integration(g,net,o,isolation),axis=prepared.axis,dist=Math.hypot(...axis),n=Math.max(1,net.ids.length);
+    if(prepared.spontaneous&&prepared.work>0&&paths.integrated.some(i=>prepared.active[i]>.0001)){
+      const medium=rhythmMedium(o),v=motion.drift.map(x=>x*2.5*(1-medium)),mag=Math.hypot(...v),scale=mag>.08?.08/mag:1,d=v.map(x=>x*scale),movement=move(o,...d);
+      return {movement,attempted:r(Math.hypot(...d)),progress:0,thrust:0,motorCost:r(prepared.work+.003*movement[3]),spontaneous:true,deformation:r(motion.movement)};
+    }
     if(action===4||!prepared.work||dist<.001)return {movement:move(o,0,0),attempted:0,progress:0,thrust:0,motorCost:prepared.work};
     let tension=0;
     for(const i of net.ids)if(k(g[i])===7&&prepared.active[i]>0){
@@ -456,8 +460,8 @@
     return {support,muscle,mineralized,meanFiberCoherence:r(coherence),resourceAccess:access.map(r),spatialDependence:r(habitat(o,0,net.ids.length).dependence||0)};
   }
   // Local sensory/contractile excitation and load-dependent mineral deposition.
-  function prepare(g,p,net,o,energy,action,t,cues,isolation,gait=1,policy=null,alleles=null,developmental=true,neural=null,motorCalibration=null){
-    const pattern=GAITS[gait]||GAITS[1],stiff=o.stiff.slice(),exc=o.exc.slice(),active=[],load=[],axis=steer(o,action);
+  function prepare(g,p,net,o,energy,action,t,cues,isolation,gait=1,policy=null,alleles=null,developmental=true,neural=null,motorCalibration=null,rhythmPlan=null){
+    const pattern=GAITS[gait]||GAITS[1],stiff=o.stiff.slice(),exc=o.exc.slice(),active=[],load=[],axis=rhythmPlan?.spontaneous?rhythmPlan.axis:steer(o,action),practice=!!rhythmPlan?.spontaneous,moving=action!==4||practice;
     const ids=net.ids,paths=integration(g,net,o,isolation),stress=developmental?developmentalStress(g,p,net,o,action):null,deposits=[];let mineralCost=0,work=0,contraction=0;
     for(const i of ids){
       const role=k(g[i]),ns=net.adj[i],s=signal(g[i]),q=o.nut[i]||0,conserving=policy?.[i]===0;
@@ -474,16 +478,17 @@
       }else stiff[i]=0;
       const linked=ns.filter(j=>k(g[j])===4||k(g[j])===7),relay=isolation===4?0:linked.reduce((a,j)=>a+(o.exc[j]||0),0)/Math.max(1,linked.length);
       const angle=t*pattern.frequency-(p[i][0]*axis[0]+p[i][1]*axis[1]+(p[i][2]||0)*(axis[2]||0))*pattern.wavelength,
-        calibration=role===7?motorCalibration?.[i]:null,baseWave=.5+.5*Math.sin(angle),wave=calibration?.phase? .5+.5*Math.sin(angle+calibration.phase):baseWave;
-      const local=role===4&&isolation!==4&&action!==4?wave*(.35+.65*cues[action])*(.4+.6*net.exposure[i]):0;
-      const motorSignal=action!==4&&isolation!==4&&paths.motor.has(i)?(neural?.directives[i]?.[2]||0)*.10:0;
+        calibration=role===7?motorCalibration?.[i]:null,baseWave=.5+.5*Math.sin(angle),directedWave=calibration?.phase? .5+.5*Math.sin(angle+calibration.phase):baseWave,
+        pulse=role===7?rhythmPlan?.motors[i]:rhythmPlan?.neural[i],rhythmic=Number.isFinite(pulse),basis=role===7?rhythmPlan?.basis[i]:null,offset=calibration?.phase||0,adjusted=basis&&offset?clamp(basis[0]+basis[1]*Math.cos(offset)+basis[2]*Math.sin(offset)):pulse,wave=practice?(rhythmic?adjusted:0):rhythmic?.45*directedWave+.55*adjusted:directedWave;
+      const local=role===4&&isolation!==4&&moving?wave*(practice?.50:(.35+.65*cues[action]))*(.4+.6*net.exposure[i]):0;
+      const motorSignal=moving&&isolation!==4&&paths.motor.has(i)?(neural?.directives[i]?.[2]||0)*.10:0;
       exc[i]=role===4||role===7?clamp(.20*(o.exc[i]||0)+.52*relay+local+motorSignal)*(conserving?.90:1):0;
-      if(role===7&&action!==4&&isolation!==7&&energy>.34){
+      if(role===7&&moving&&isolation!==7&&energy>.34&&(!practice||rhythmic)){
         // Intrinsic twitch remains possible; coordinated movement requires sensory relay,
         // nutrient delivery and a load-bearing attachment path.
         const motorDrive=paths.motor.has(i)&&isolation!==4?exc[i]:0;
         const anchor=paths.anchored.has(i)?(developmental?.65+.35*(paths.anchorStrength[i]||0):1):.36,carrier=paths.supplied(i)?1:.60;
-        active[i]=clamp((motorDrive*.88*(1+.40*(wave-baseWave))+wave*.12)*(calibration?.gain??1)*s*(.15+.85*q)*anchor*carrier*(developmental?expression.motorGain:1));
+        active[i]=clamp((practice?wave*(.24+.48*motorDrive):(motorDrive*.88*(1+.40*(wave-baseWave))+wave*.12))*(calibration?.gain??1)*s*(.15+.85*q)*anchor*carrier*(developmental?expression.motorGain:1));
         work+=active[i]*.00035*(developmental?expression.motorCost:1);contraction+=active[i];
       }else active[i]=0;
     }
@@ -493,8 +498,8 @@
       if(mineralCost+d.cost<=.002)mineralCost+=d.cost;else stiff[d.i]=d.prev;
     }
     // Hard energy ceiling prevents contraction from draining an organism in one cycle.
-    const scale=work>.004?.004/work:1;if(scale<1)for(const i of ids)active[i]*=scale;
-    return {stiff,exc,active,load,stress,fiber:stress?.fiber,drag:stress?.drag,work:work>0?Math.max(.0001,r(Math.min(work,.004))):0,mineralCost:r(Math.min(.002,mineralCost)),contraction:r(contraction*scale/Math.max(1,ids.filter(i=>k(g[i])===7).length)),axis,gripPhase:Math.sin(t*pattern.frequency)>0?1:-1};
+    const ceiling=practice?.0012:.004,scale=work>ceiling?ceiling/work:1;if(scale<1)for(const i of ids)active[i]*=scale;
+    return {stiff,exc,active,load,stress,fiber:stress?.fiber,drag:stress?.drag,work:work>0?Math.max(.0001,r(Math.min(work,ceiling))):0,mineralCost:r(Math.min(.002,mineralCost)),contraction:r(contraction*scale/Math.max(1,ids.filter(i=>k(g[i])===7).length)),axis,gripPhase:practice?rhythmPlan.gripPhase:Math.sin(t*pattern.frequency)>0?1:-1,spontaneous:practice,environmentDrag:rhythmPlan?.active?rhythmPlan.drag:null};
   }
   // Revision 13: four inheritable regulatory loci, packed into 4 bits per
   // occupied cell (no per-cell objects in persistence). A mutation flips one
@@ -870,8 +875,8 @@
   function cnsPlan(g,net,o,p,action,raw,isolation){
     const state=cnsRead(g,raw),prior=state.t.slice(),ids=net.ids,n=Math.max(1,ids.length),directives=[],domains=[],local=[],affinity=[],owner=[],seen=new Set();
     const activity=p.metabolicActivity??1,budget=Math.max(0,Math.min(CNS_COST,(p.energy-.20)*.009*(.45+.55*activity))),cog=p.cognitive||{},workload=clamp((cog.work||0)+.5*(cog.gap||0)+.4*(cog.integration||0));
-    const goal=Number.isInteger(p.neuralGoal)&&p.neuralGoal>=1&&p.neuralGoal<=3?p.neuralGoal:0,eligible=i=>k(g[i])===4&&isolation!==4;
-    for(const i of ids){local[i]=[Math.max(clamp((.70-o.nut[i])/.70),p.receptorAlerts?.[i]?.[0]||0),Math.max(clamp((o.waste[i]-.055)/.40),p.immuneAlerts?.[i]||0,p.receptorAlerts?.[i]?.[1]||0),action===4?0:Math.max(clamp((net.pressure[i]||0)*.55+(k(g[i])===7?.28:0)),p.receptorAlerts?.[i]?.[2]||0)];}
+    const practicing=!!p.motorPractice?.spontaneous,moving=action!==4||practicing,goal=Number.isInteger(p.neuralGoal)&&p.neuralGoal>=1&&p.neuralGoal<=3?p.neuralGoal:0,eligible=i=>k(g[i])===4&&isolation!==4;
+    for(const i of ids){local[i]=[Math.max(clamp((.70-o.nut[i])/.70),p.receptorAlerts?.[i]?.[0]||0),Math.max(clamp((o.waste[i]-.055)/.40),p.immuneAlerts?.[i]||0,p.receptorAlerts?.[i]?.[1]||0),!moving?0:Math.max(clamp((net.pressure[i]||0)*.55+(k(g[i])===7?.28:0)),p.receptorAlerts?.[i]?.[2]||0,p.motorPractice?.motors[i]||0,p.motorPractice?.neural[i]||0)];}
     for(const i of ids){
       if(k(g[i])!==4){state.level[i]=0;state.gain[i]=32;continue;}
       if(!eligible(i))continue;
@@ -910,7 +915,7 @@
         // A model suggestion can amplify a matching measured request, not
         // fabricate a need, bypass local physiology or directly command motion.
         if(goal&&needs[goal-1]>.10){v[goal-1]=clamp(v[goal-1]*1.24);domain.goal=goal;}
-        if(action===4)v[2]=0;
+        if(!moving)v[2]=0;
         if(Math.max(...v)<.06)continue;
         const score=Math.max(...v);
         if(!directives[j]||score>Math.max(...directives[j])){directives[j]=v;owner[j]=d;}
@@ -964,10 +969,10 @@
   }
   // Motor signals must originate in an already connected CNS route and end
   // at integrated, supplied muscle cells, never at virtual body coordinates.
-  function cerebellarPlan(g,net,o,p,action,raw,brain,nav,isolation,noise,t,enabled=true){
+  function cerebellarPlan(g,net,o,p,action,raw,brain,nav,isolation,noise,t,enabled=true,practice=null){
     const state=cerebellarRead(g,raw),prior=state.t.slice(),corrections=[],controllers=[],seen=new Set();
     state.t.fill(0);for(const h of [6,7,8,9,10,11,17])state.t[h]=prior[h];
-    const out={state,corrections,controllers,cost:0,enabled,affinity:[]};
+    const moving=action!==4||!!practice?.spontaneous,out={state,corrections,controllers,cost:0,enabled,affinity:[]};
     if(!enabled||isolation||!brain||p.energy<=.43)return out;
     const ids=net.ids,n=Math.max(1,ids.length),integrated=new Set(integration(g,net,o,isolation).integrated);
     const budget=Math.floor(Math.min(CEREBELLAR_COST,Math.max(0,(p.energy-.43)*.004))*1e4)/1e4;
@@ -982,13 +987,13 @@
       const motors=[...targets].filter(j=>(brain.directives[j]?.[2]||0)>.035&&o.nut[j]>.32);
       if(!motors.length||!(brain.directives[i]?.[2]>.035)){
         // Rest is not a failed motor trial and does not erase learned tissue.
-        if(action!==4)state.level[i]=Math.max(0,state.level[i]-1);
+        if(moving)state.level[i]=Math.max(0,state.level[i]-1);
         continue;
       }
       const strain=motors.reduce((v,j)=>v+clamp(Math.max(net.pressure[j],net.shapes[j]?.strain||0)),0)/motors.length;
       const need=clamp(.42*strain+.33*failed+.15*motorDeficit+.10*(brain.local[i]?.[2]||0));
       local[i]={motors,strain,need};
-      if(action!==4)state.level[i]=need>.09&&near.some(j=>eligible(j))?Math.min(15,state.level[i]+1):Math.max(0,state.level[i]-1);
+      if(moving)state.level[i]=need>.09&&near.some(j=>eligible(j))?Math.min(15,state.level[i]+1):Math.max(0,state.level[i]-1);
     }
     const proposals=[];let candidates=0,largest=0;
     for(const i of ids){
@@ -1000,7 +1005,7 @@
       for(const j of group)proposals.push({i:j,center,...local[j]});
     }
     state.t[0]=candidates;state.t[2]=largest;
-    if(action===4||!proposals.length)return out;
+    if(!moving||!proposals.length)return out;
     let paid=.00005;const accum=[],centers=new Set(),recipientSet=new Set(),price=.00065/n;
     for(const d of proposals.sort((a,b)=>b.need-a.need||a.i-b.i)){
       if(paid+price>budget+1e-10)continue;
@@ -1019,8 +1024,8 @@
     return out;
   }
   function cerebellarLearn(plan,g,net,prepared,locomotion,after){
-    if(!plan.controllers.length||locomotion.attempted<=.001)return;
-    const {state}=plan,t=state.t,failed=clamp(locomotion.attempted-Math.max(0,locomotion.progress),0,.42);
+    if(!plan.controllers.length||locomotion.attempted<=.001&&!(locomotion.spontaneous&&locomotion.deformation>.001))return;
+    const {state}=plan,t=state.t,failed=clamp(locomotion.attempted-Math.max(0,locomotion.spontaneous?locomotion.movement[3]:locomotion.progress),0,.42);
     let errors=0,rewards=0,updates=0;
     for(const d of plan.controllers){
       const actual=d.motors.filter(j=>prepared.active[j]>.0001&&net.adj[j]);
@@ -1029,7 +1034,7 @@
         deficit=actual.reduce((v,j)=>v+clamp((.50-after.nut[j])/.50),0)/actual.length;
       // Prediction target is actual goal progress minus wasted motion, motor
       // work, local compression and nutrient deficit. Never reward a rendered animation.
-      const value=clamp(.76*locomotion.progress/.42-.34*failed/.42-.12*locomotion.motorCost/.006-.12*stress+.22*(d.strain-stress)-.08*deficit,-1,1),
+      const value=clamp((locomotion.spontaneous?.14*clamp(locomotion.deformation/.12):.76*locomotion.progress/.42)-.34*failed/.42-.12*locomotion.motorCost/.006-.12*stress+.22*(d.strain-stress)-.08*deficit,-1,1),
         prediction=d.prediction,error=value-prediction,count=state.samples[d.i][d.choice],rate=Math.max(.14,1/(count+1));
       const code=cmInt(Math.round(32+31*clamp(prediction+rate*error,-1,1)),63);
       state.q[d.i][d.choice]=code;state.samples[d.i][d.choice]=Math.min(63,count+1);
@@ -1039,6 +1044,103 @@
     t[7]=Math.min(1e7,t[7]+1);t[8]=r(errors/updates);t[9]=r(rewards/updates);t[10]=r(locomotion.progress);t[11]=r(failed);t[17]=Math.min(1e7,t[17]+updates);
   }
   const cerebellum=Object.freeze({read:cerebellarRead,pack:cerebellarPack,reset:cerebellarReset,inspect:cerebellarInspect,plan:cerebellarPlan,learn:cerebellarLearn});
+  // Endogenous, contact-coupled sensory oscillators. The stored phase advances
+  // from local state, not an animation clock or a resource waypoint.
+  const RHYTHM_COST=.0006, TAU=Math.PI*2;
+  function rhythmRead(g,raw){
+    const ids=M.ids(g).filter(i=>k(g[i])===4),level=[],phase=[],rate=[],gain=[],value=[],ok=raw?.v===1&&typeof raw.c==="string"&&raw.c.length===5*ids.length&&/^[A-Za-z0-9_-]*$/.test(raw.c);
+    ids.forEach((i,j)=>{const a=h=>A.indexOf(raw.c[5*j+h]);level[i]=ok?cmInt(a(0),15):0;phase[i]=ok?a(1):0;rate[i]=ok?cmInt(a(2),60):24;gain[i]=ok?a(3):32;value[i]=ok?a(4):32;});
+    const a=ok&&Array.isArray(raw.t)&&raw.t.length===18?raw.t:[];
+    return {level,phase,rate,gain,value,t:[cmInt(a[0],1000),cmInt(a[1],1000),cmInt(a[2],1000),cmInt(a[3]),cmInt(a[4]),cmInt(a[5]),cmInt(a[6]),r(finite(a[7],0,RHYTHM_COST)),cmInt(a[8],2),r(finite(a[9],0,2)),r(finite(a[10],0,.10)),r(finite(a[11],-1,1)),r(finite(a[12],0,1)),cmInt(a[13],8),r(finite(a[14],0,.10)),r(finite(a[15],0,1)),cmInt(a[16]),r(finite(a[17],0,1))]};
+  }
+  function rhythmReset(s,i){s.level[i]=s.phase[i]=0;s.rate[i]=24;s.gain[i]=s.value[i]=32;}
+  function rhythmPack(g,s){return {v:1,c:M.ids(g).filter(i=>k(g[i])===4).map(i=>[cmInt(s.level[i],15),cmInt(s.phase[i],63),cmInt(s.rate[i]??24,60),cmInt(s.gain[i]??32,63),cmInt(s.value[i]??32,63)].map(v=>A[v]).join("")).join(""),t:s.t.slice()};}
+  function rhythmInspect(g,raw){
+    const s=rhythmRead(g,raw),ids=M.ids(g).filter(i=>k(g[i])===4&&s.level[i]>=3),t=s.t;
+    const rates=ids.map(i=>s.rate[i]),mean=rates.reduce((a,v)=>a+v,0)/Math.max(1,rates.length);
+    return {competentCells:ids.length,activeOscillators:t[0],motorRecipients:t[1],rhythmGroups:t[2],pulseCycles:t[3],spontaneousCycles:t[4],measuredCycles:t[5],learningUpdates:t[6],cost:t[7],mode:t[8],lastDeformation:t[9],lastDisplacement:t[10],reward:t[11],explorationDrive:t[12],cooldown:t[13],lastBlocked:t[14],meanPulse:t[15],rateUpdates:t[16],coherence:t[17],meanRate:r(mean),distinctRates:new Set(rates).size};
+  }
+  // Smooth position-dependent medium resistance; walls and real obstacles add
+  // drag. The synthetic habitat has no input from the user's physical device.
+  function rhythmMedium(o,local=[0,0,0]){
+    const x=clamp(o.h[0]+.065*local[0],-8,8),y=clamp(o.h[1]+.065*local[1],-8,8),z=clamp(height(o)+.065*(local[2]||0),-8,8);
+    const obstacle=Math.max(0,...obstacles.map(([a,b,c])=>clamp(1-(Math.hypot(x-a,y-b,z)-c)/1.7))),wall=clamp((Math.max(Math.abs(x),Math.abs(y),Math.abs(z))-6.7)/1.3);
+    return clamp(.12+.24*(.5+.5*Math.sin(.47*x-.38*y+.29*z))+.28*obstacle+.18*wall,0,.8);
+  }
+  function rhythmPlan(g,pos,net,o,p,env,thinking,action,raw,isolation,noise,t,enabled=true){
+    const state=rhythmRead(g,raw),prior=state.t.slice(),neural=[],motors=[],basis=[],drag=[],controllers=[],axis=[0,0,0],out={state,neural,motors,basis,drag,controllers,axis,active:false,spontaneous:false,cost:0,gripPhase:0};
+    state.t.fill(0);for(const j of [3,4,5,6,9,10,11,12,13,14,16])state.t[j]=prior[j];
+    if(!enabled||isolation)return out;
+    state.t[13]=Math.max(0,prior[13]-1);
+    const ids=net.ids,n=Math.max(1,ids.length),paths=integration(g,net,o,isolation),integrated=new Set(paths.integrated),budget=Math.floor(Math.min(RHYTHM_COST,Math.max(0,(p.energy-.44)*.003))*1e4)/1e4;
+    const safeRest=!thinking&&env!=="scarcity"&&p.neuralGoal!==2&&p.energy>.59&&p.reserve>.075&&p.fatigue<.34,ready=action!==4?p.energy>.45&&p.fatigue<.82:safeRest;
+    if(!integrated.size||!ready||budget<.0001){state.t[12]=r(Math.max(0,prior[12]-.045));return out;}
+    const local=[],eligible=i=>k(g[i])===4&&o.nut[i]>.36;
+    for(const i of ids)if(eligible(i)){
+      const ns=net.adj[i],targets=new Set(ns.filter(j=>integrated.has(j)&&o.nut[j]>.36));
+      for(const j of ns)if(eligible(j))for(const m of net.adj[j])if(integrated.has(m)&&o.nut[m]>.36)targets.add(m);
+      const recipients=[...targets];
+      if(!recipients.length){state.level[i]=Math.max(0,state.level[i]-1);continue;}
+      const strain=recipients.reduce((v,j)=>v+clamp(Math.max(net.pressure[j],net.shapes[j]?.strain||0)),0)/recipients.length,
+        resistance=recipients.reduce((v,j)=>v+rhythmMedium(o,pos[j]),0)/recipients.length,
+        need=clamp(.45*strain+.32*resistance+.13*(1-(o.h[3]||0)/.42)+.10*(1-(state.gain[i]||0)/63));
+      local[i]={i,recipients,strain,resistance,need};
+      if(state.level[i]===0&&need>.09){state.phase[i]=Math.floor(noise(i,811)*64)%64;state.rate[i]=12+Math.floor(noise(i,812)*26);state.gain[i]=32;state.value[i]=32;}
+      state.level[i]=need>.09?Math.min(15,state.level[i]+1):Math.max(0,state.level[i]-1);
+    }
+    const eligibleControllers=ids.filter(i=>local[i]&&state.level[i]>=3),meanNeed=eligibleControllers.reduce((s,i)=>s+local[i].need,0)/Math.max(1,eligibleControllers.length);
+    state.t[12]=r(clamp(prior[12]+.035+.17*meanNeed-.09*p.fatigue));
+    const spontaneous=action===4&&safeRest&&state.t[13]===0&&state.t[12]>.36&&eligibleControllers.length>0;
+    if(action===4&&!spontaneous||!eligibleControllers.length)return out;
+    const seen=new Set();let groups=0;for(const i of eligibleControllers)if(!seen.has(i)){const group=[i];seen.add(i);for(let at=0;at<group.length;at++)for(const j of net.adj[group[at]])if(local[j]&&state.level[j]>=3&&!seen.has(j)){group.push(j);seen.add(j);}groups++;}
+    const oldPhase=state.phase.slice(),sum=[],counts=[],price=.0005/n;let paid=.00005,phaseX=0,phaseY=0,mean=0,slope=0;
+    for(const i of eligibleControllers.sort((a,b)=>local[b].need-local[a].need||a-b)){
+      if(paid+price>budget+1e-10)continue;
+      const d=local[i],old=(oldPhase[i]||0)*TAU/64,peers=net.adj[i].filter(j=>local[j]&&state.level[j]>=3),
+        coupling=peers.reduce((v,j)=>v+Math.sin((oldPhase[j]||0)*TAU/64-old),0)/Math.max(1,peers.length),
+        perturb=noise(i,813)<.22?(noise(i,814)>.5?2:-2):0,candidate=Math.max(4,Math.min(60,state.rate[i]+perturb)),
+        velocity=clamp(.058+candidate*.004+.035*coupling-.025*d.resistance+.013*d.need,.035,.38),
+        next=(old/TAU+velocity)%1,phase=next*TAU,strength=(.32+.56*state.gain[i]/63)*(.55+.45*d.need),drive=clamp((.5+.5*Math.sin(phase))*strength);
+      state.phase[i]=Math.round(next*64)%64;neural[i]=drive;
+      for(const j of d.recipients){sum[j]=(sum[j]||0)+drive;counts[j]=(counts[j]||0)+1;const b=basis[j]||(basis[j]=[0,0,0]);b[0]+=.5*strength;b[1]+=.5*strength*Math.sin(phase);b[2]+=.5*strength*Math.cos(phase);}
+      controllers.push({...d,candidate,drive,oldValue:motorQ(state.value[i])});phaseX+=Math.cos(phase);phaseY+=Math.sin(phase);slope+=Math.cos(phase);mean+=drive;paid+=price;
+    }
+    const recipients=ids.filter(i=>counts[i]);
+    for(const i of recipients){motors[i]=sum[i]/counts[i];basis[i]=basis[i].map(v=>v/counts[i]);
+      const anchors=net.adj[i].filter(j=>k(g[j])===6);
+      if(anchors.length){const vector=[0,1,2].map(a=>(pos[i][a]||0)-anchors.reduce((v,j)=>v+(pos[j][a]||0),0)/anchors.length),norm=Math.hypot(...vector);if(norm>.001)for(let a=0;a<3;a++)axis[a]+=vector[a]/norm*motors[i];}
+    }
+    const norm=Math.hypot(...axis);if(norm>.001)for(let a=0;a<3;a++)axis[a]/=norm;
+    if(!recipients.length)return out;
+    for(const i of ids)drag[i]=rhythmMedium(o,pos[i]);
+    out.active=true;out.spontaneous=spontaneous;out.gripPhase=clamp(slope/Math.max(1,controllers.length),-1,1);out.cost=Math.min(budget,Math.ceil((paid-1e-12)*1e4)/1e4);
+    state.t[0]=controllers.length;state.t[1]=recipients.length;state.t[2]=groups;state.t[3]=Math.min(1e7,prior[3]+1);state.t[7]=out.cost;state.t[8]=spontaneous?2:1;
+    state.t[15]=r(mean/Math.max(1,controllers.length));state.t[17]=r(clamp(Math.hypot(phaseX,phaseY)/Math.max(1,controllers.length)));
+    if(spontaneous){state.t[12]=r(Math.max(0,state.t[12]-.43));state.t[13]=2;}
+    return out;
+  }
+  function rhythmLearn(plan,g,net,prepared,motion,locomotion,flow){
+    if(!plan.active)return;
+    const t=plan.state.t,failed=clamp(locomotion.attempted-locomotion.movement[3],0,.10);
+    let updates=0,changes=0,reward=0;
+    for(const d of plan.controllers){
+      const actual=d.recipients.filter(i=>prepared.active[i]>.0001&&net.adj[i]);if(!actual.length)continue;
+      // Pressure relief and safe, measured physical motion reward a sampled
+      // rhythm. No simulated developmental movement receives resource credit.
+      const pressure=actual.reduce((v,i)=>v+clamp(Math.max(net.pressure[i],net.shapes[i]?.strain||0)),0)/actual.length,
+        shortage=actual.reduce((v,i)=>v+clamp((.48-flow.nut[i])/.48),0)/actual.length,
+        value=clamp(.45*(d.strain-pressure)+.13*clamp(motion.movement/.12)-.16*pressure-.13*shortage-.10*clamp(locomotion.motorCost/.006)-.18*failed/.10,-1,1);
+      if(d.candidate!==plan.state.rate[d.i]&&value>=d.oldValue-.015){plan.state.rate[d.i]=d.candidate;changes++;}
+      plan.state.value[d.i]=cmInt(Math.round(32+31*clamp(.82*d.oldValue+.18*value,-1,1)),63);
+      const before=plan.state.gain[d.i],adjust=value>d.oldValue+.025?1:value<d.oldValue-.025?-1:0;
+      plan.state.gain[d.i]=Math.max(12,Math.min(58,before+adjust));updates++;reward+=value;
+    }
+    if(!updates){t[8]=0;return;}
+    t[5]=Math.min(1e7,t[5]+1);t[6]=Math.min(1e7,t[6]+updates);t[16]=Math.min(1e7,t[16]+changes);t[11]=r(reward/updates);
+    if(plan.spontaneous){if(motion.movement>.001||locomotion.movement[3]>.0005)t[4]=Math.min(1e7,t[4]+1);t[9]=r(motion.movement);t[10]=r(locomotion.movement[3]);t[14]=r(failed);}
+  }
+  const rhythm=Object.freeze({read:rhythmRead,pack:rhythmPack,reset:rhythmReset,inspect:rhythmInspect,plan:rhythmPlan,learn:rhythmLearn,medium:rhythmMedium});
+
 
   // Renal-like filter competence is acquired from repeated local waste demand,
   // not a prescribed organ shape. One compact character per occupied cell.
@@ -1482,7 +1584,7 @@
     for(const i of net.ids){
       const substrate=Math.min(flow.nut[i],plan.work[i]||0);flow.nut[i]-=substrate;used+=substrate;
       const ex=net.exposure[i]||0,pressure=Math.max(net.pressure[i]||0,net.shapes[i]?.strain||0),load=clamp(Math.max(loads?.[i]||0,pressure));
-      const motion=action===4?0:clamp((locomotion?.attempted||0)*3),stress=clamp(.68*load+.32*motion);
+      const motion=action===4&&!locomotion?.spontaneous?0:clamp((locomotion?.attempted||0)*3),stress=clamp(.68*load+.32*motion);
       const wear=Math.min(flow.nut[i],Math.max(0,1-flow.waste[i]),.014*ex*clamp((stress-.16)/.84));
       const shield=gates?.protection[i]||0,actual=wear*(1-shield);
       flow.nut[i]-=actual;flow.waste[i]+=actual;loss+=actual;prevented+=wear-actual;
@@ -1651,5 +1753,5 @@
     const transport=ids.filter(i=>k(g[i])===3),conduits=transport.reduce((a,i)=>a+net.adj[i].filter(j=>j>i&&k(g[j])===3).length,0);
     return {...integration(g,net,o,isolation).metrics,...(p?{architecture:tissueArchitecture(g,net,o,p)}:{}),supportStrain,skeletalLinks,contractileLinks,motorLinks,attachments,conduits,stiffness:r(stiffness),nutrients:r(ids.reduce((a,i)=>a+(o.nut[i]||0),0)/n),waste:r(ids.reduce((a,i)=>a+(o.waste[i]||0),0)/n),excitation:r(ids.reduce((a,i)=>a+(o.exc[i]||0),0)/n),x:o.h[0],y:o.h[1],z:height(o),distance:o.h[2],lastDistance:o.h[3],work:o.h[4],flux:o.h[5],clearance:o.h[6],intake:o.h[7],contraction:o.h[8],load:o.h[9]};
   }
-  root.AriOrganogenesis=Object.freeze({cellMind,collective,genetics,circulation,endocrine,hepatic,renal,apoptosis,cns,cerebellum,immune,receptors,skin,connective,developmentalStress,developmentalAffinity,principalFiber,tissueArchitecture,effective,legacy,read,pack,integration,prepare,flow,inspect,habitat,move,steer,locomote,patches,patchPositions,obstacles,GAITS});
+  root.AriOrganogenesis=Object.freeze({cellMind,collective,genetics,circulation,endocrine,hepatic,renal,apoptosis,cns,cerebellum,rhythm,immune,receptors,skin,connective,developmentalStress,developmentalAffinity,principalFiber,tissueArchitecture,effective,legacy,read,pack,integration,prepare,flow,inspect,habitat,move,steer,locomote,patches,patchPositions,obstacles,GAITS});
 })(globalThis);
