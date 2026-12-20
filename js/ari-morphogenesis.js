@@ -2,7 +2,7 @@
 // Each cell records its type and a quantized local delivery signal (not an energy balance).
 (function(root){
   "use strict";
-  const M=root.AriMechanogenesis,O=root.AriOrganogenesis, CM=O.cellMind, CS=O.collective, G=O.genetics, E=O.endocrine, H=O.hepatic, W=21, C=220, MAX=1000, LIMITS=[100,250,500,1000], A="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+  const M=root.AriMechanogenesis,O=root.AriOrganogenesis, CM=O.cellMind, CS=O.collective, G=O.genetics, E=O.endocrine, H=O.hepatic, R=O.renal, AP=O.apoptosis, W=21, C=220, MAX=1000, LIMITS=[100,250,500,1000], A="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
   const names=["Empty","Stem","Metabolic","Transport","Sensory","Repair","Support","Contractile"];
   const clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x)), r=x=>Math.round(x*10000)/10000;
   const num=(x,max)=>Number.isFinite(x)?clamp(x,0,max):0, int=(x,max)=>Math.floor(num(x,max));
@@ -15,13 +15,13 @@
     if(b?.v!==1||typeof b.grid!=="string"||![W*W,MAX].includes(b.grid.length))return seed();
     const g=decode(b).map(x=>x>=8&&x<64?x:0);g[C]=cell(1,g[C]?signal(g[C]):.7);
     // Migrate existing coordinates without changing cell IDs or specialization.
-    const liver=H.read(g,b.hep),hormone=E.read(g,b.endo),raw=M.read(g,b.mech),organ=O.read(g,b.org),mind=CM.read(g,b.cellMind),society=CS.read(g,b.collective),genes=G.read(g,b.genetics),net=M.graph(g,raw.p);
+    const renal=R.read(g,b.renal),death=AP.read(g,b.apo),liver=H.read(g,b.hep),hormone=E.read(g,b.endo),raw=M.read(g,b.mech),organ=O.read(g,b.org),mind=CM.read(g,b.cellMind),society=CS.read(g,b.collective),genes=G.read(g,b.genetics),net=M.graph(g,raw.p);
     const visited=new Set([C]),queue=[C];
     for(let k=0;k<queue.length;k++)for(const j of net.adj[queue[k]])if(!visited.has(j)&&queue.length<MAX){visited.add(j);queue.push(j);}
     for(let i=0;i<g.length;i++)if(!visited.has(i)){if(g[i]&&b.hep)H.retire(liver,i);g[i]=0;}
     const isolation=[2,3,4,5,6,7].includes(b.isolation)?b.isolation:0, remaining=isolation?int(b.remaining,12):0;
     return {v:1,scale:1,limit:LIMITS.includes(b.limit)?b.limit:MAX,grid:encode(g),mech:M.pack(g,raw.p,raw.e,raw.movement),org:O.pack(g,organ),cellMind:CM.pack(g,mind),collective:CS.pack(g,society),genetics:G.pack(g,genes),material:num(b.material,12),births:int(b.births,1e7),losses:int(b.losses,1e7),specialized:int(b.specialized,1e7),
-      ...(b.circ?{circ:O.circulation.pack(O.circulation.read(b.circ))}:{}),...(b.endo?{endo:E.pack(g,hormone)}:{}),...(b.hep?{hep:H.pack(g,liver)}:{}),needs:Array.from({length:6},(_,i)=>num(b.needs?.[i],1)),lastMatter:num(b.lastMatter,2),lastGrowth:int(b.lastGrowth,1),lastEnergy:num(b.lastEnergy,.015),isolation:remaining?isolation:0,remaining};
+      ...(b.circ?{circ:O.circulation.pack(O.circulation.read(b.circ))}:{}),...(b.endo?{endo:E.pack(g,hormone)}:{}),...(b.hep?{hep:H.pack(g,liver)}:{}),...(b.renal?{renal:R.pack(g,renal)}:{}),...(b.apo?{apo:AP.pack(g,death)}:{}),needs:Array.from({length:6},(_,i)=>num(b.needs?.[i],1)),lastMatter:num(b.lastMatter,2),lastGrowth:int(b.lastGrowth,1),lastEnergy:num(b.lastEnergy,.015),isolation:remaining?isolation:0,remaining};
   }
   // Capabilities arise solely from cell type, placement and delivery; loss changes actual runtime.
   const cache=new WeakMap(),geometries=new WeakMap(),roundCache=new WeakMap(),roundGeometries=new WeakMap();
@@ -48,10 +48,10 @@
     const depths=net.ids.map(i=>p[i][2]||0),depthSpan=r(Math.max(...depths)-Math.min(...depths));
     const shapes=net.ids.map(i=>net.shapes[i]);
     const membrane={deformedCells:shapes.filter(x=>x.compliance>0).length,meanStrain:r(shapes.reduce((a,x)=>a+x.strain,0)/n),meanAspect:r(shapes.reduce((a,x)=>a+x.aspect,0)/n),meanPackingGain:r(shapes.reduce((a,x)=>a+x.gain,0)/n),meanExchange:r(shapes.reduce((a,x)=>a+x.surface,0)/n)};
-    const metrics={n,dimension:3,membrane,circulation:O.circulation.read(b.circ),endocrine:E.inspect(g,b.endo),hepatic:H.inspect(g,b.hep),cellMind:CM.inspect(g,b.cellMind),collective:CS.inspect(g,net,b.collective),genetics:G.inspect(g,net,organ,b.genetics),depthSpan,depthLayers:new Set(depths).size,limit:b.limit||MAX,checks:net.checks,counts,delivery:r(total/n),poor:r(poor/n),tissues,largest,contacts:net.contacts,pressure:r(net.ids.reduce((a,i)=>a+net.pressure[i],0)/n),matrix:r(net.ids.reduce((a,i)=>a+e[i],0)/n),movement,...O.inspect(g,net,organ,b.remaining?b.isolation:0,p),metabolism:f[2],transport:f[3],sensing:f[4],repair:f[5]};memo.set(b,metrics);return metrics;
+    const metrics={n,dimension:3,membrane,circulation:O.circulation.read(b.circ),endocrine:E.inspect(g,b.endo),hepatic:H.inspect(g,b.hep),renal:R.inspect(g,b.renal),apoptosis:AP.inspect(g,b.apo),cellMind:CM.inspect(g,b.cellMind),collective:CS.inspect(g,net,b.collective),genetics:G.inspect(g,net,organ,b.genetics),depthSpan,depthLayers:new Set(depths).size,limit:b.limit||MAX,checks:net.checks,counts,delivery:r(total/n),poor:r(poor/n),tissues,largest,contacts:net.contacts,pressure:r(net.ids.reduce((a,i)=>a+net.pressure[i],0)/n),matrix:r(net.ids.reduce((a,i)=>a+e[i],0)/n),movement,...O.inspect(g,net,organ,b.remaining?b.isolation:0,p),metabolism:f[2],transport:f[3],sensing:f[4],repair:f[5]};memo.set(b,metrics);return metrics;
   }
   const capabilities=inspect;
-  function develop(s,p,cues,env,thinking,t,action=4,gait=1,adaptive=true,learning=true,cooperation=true,genetic=true,developmental=true,circulation=true,endocrine=true,hepatic=true){
+  function develop(s,p,cues,env,thinking,t,action=4,gait=1,adaptive=true,learning=true,cooperation=true,genetic=true,developmental=true,circulation=true,endocrine=true,hepatic=true,renal=true,programmed=true){
     const b=s.live.body,g=decode(b),stats=inspect(b,adaptive),noise=(i,j)=>root.AriLife.noise(s.seed,t+i,j);
     // Matter enters only through resource acquisition. It is distinct from energy.
     const matter=r(clamp(p.ambient*23+p.harvest*12,0,2));
@@ -70,8 +70,9 @@
     const motion=M.relax(g,raw.p,raw.e,noise,cues,workEnergy,isolation===5,{...prepared,isolateSupport:isolation===6},adaptive),pos=motion.p,matrix=motion.e,net=M.graph(g,pos,true,adaptive);
     const locomotion=O.locomote(g,raw.p,initialNet,organ,prepared,motion,action,isolation),movement=locomotion.movement;
     const hormone=endocrine?E.plan(g,net,organ,p,b.limit||MAX,material,b.endo,isolation):null;
-    const flow=O.flow(g,net,organ,p.energy,p,cues,env,isolation,plan.actions,social,genetic?genes.alleles:null,circulation?{tick:t,prior:b.circ}:null,hormone,hepatic?{prior:b.hep}:null),learned=CM.learn(g,initialNet,plan,flow,flow.effort),collective=CS.learn(g,initialNet,plan,social,flow,flow);
-    spent+=learned.cost+collective.cost+(flow.circulation?.cost||0)+(hormone?.cost||0)+(flow.hepatic?.cost||0);
+    const flow=O.flow(g,net,organ,p.energy,p,cues,env,isolation,plan.actions,social,genetic?genes.alleles:null,circulation?{tick:t,prior:b.circ}:null,hormone,hepatic?{prior:b.hep}:null,renal?{prior:b.renal}:null),learned=CM.learn(g,initialNet,plan,flow,flow.effort),collective=CS.learn(g,initialNet,plan,social,flow,flow);
+    spent+=learned.cost+collective.cost+(flow.circulation?.cost||0)+(hormone?.cost||0)+(flow.hepatic?.cost||0)+(flow.renal?.cost||0);
+    const kidney=flow.renal?.state||(b.renal?R.read(g,b.renal):null);
     const liver=flow.hepatic?.state||(b.hep?H.read(g,b.hep):null);
     if(hormone){hormone.state.t[11]=flow.maintenanceSaved;hormone.state.t[12]=flow.endocrineClearance;}
     const circ=flow.circulation;
@@ -109,7 +110,8 @@
       // Shared local differentiation rule: need, neighborhood affinity, demand and inherited variability.
       const regulatory=hormone?.responses[i]||[0,0,0];
       const liverAffinity=hepatic&&[2,5,3].includes(k)?(.060*(flow.hepatic?.affinity[i]||0)+.035*ns.reduce((v,j)=>Math.max(v,flow.hepatic?.affinity[j]||0),0)):0;
-      return liverAffinity+needs[k-2]*.85*(1+.16*regulatory[2])+(k===5?.14*regulatory[1]:0)+suitability+junction+pumpAffinity+Math.min(.16,same*.085)+(learning?CM.affinity(learned.state,i,k):0)+CS.affinity(social,i,k)+(genetic?G.affinity(genes.alleles[i]||0,k,flow,net,i):0)+(developmental?O.developmentalAffinity(g,net,flow,mechanical,i,k,locomotion,action):0)-.85*stats.counts[k]/Math.max(1,n)+.06*noise(i,k+80);
+      const renalAffinity=renal&&[3,5].includes(k)?(.055*(flow.renal?.affinity[i]||0)+.035*ns.reduce((v,j)=>Math.max(v,flow.renal?.affinity[j]||0),0)):0;
+      return renalAffinity+liverAffinity+needs[k-2]*.85*(1+.16*regulatory[2])+(k===5?.14*regulatory[1]:0)+suitability+junction+pumpAffinity+Math.min(.16,same*.085)+(learning?CM.affinity(learned.state,i,k):0)+CS.affinity(social,i,k)+(genetic?G.affinity(genes.alleles[i]||0,k,flow,net,i):0)+(developmental?O.developmentalAffinity(g,net,flow,mechanical,i,k,locomotion,action):0)-.85*stats.counts[k]/Math.max(1,n)+.06*noise(i,k+80);
     };
     // Re-specialization is driven by the need signal, not a developmental clock.
     let change=null;
@@ -118,11 +120,15 @@
       const gain=scores[best-2]-(old===1?.35:scores[old-2]+.16+(old===6?.12*(prepared.stiff[i]||0):old===7&&developmental?.10*(prepared.active[i]||0):0));
       if(best!==old&&gain>.10-.05*(hormone?.responses[i]?.[2]||0)+(hepatic?.08*(liver?.units[i]||0)/H.CAP:0)&&(!change||gain>change.gain))change={i,best,gain};
     }
-    if(change&&p.energy>.47&&(activity>=.5||change.best===2||change.best===3)){next[change.i]=cell(change.best,signal(next[change.i]));if(change.best===6)local.stiff[change.i]=0;if(change.best!==6)local.stiff[change.i]=0;if(hormone&&![2,4,5].includes(change.best))hormone.state.m[change.i]=0;if(liver&&![2,5].includes(change.best))liver.level[change.i]=0;specialized++;spent+=.001;}
-    // Low energy can regress a poorly supplied tip, never the entire body or the founding cell.
-    if(p.energy+p.reserve<.44&&n>1){
-      const tips=g.map((x,i)=>i).filter(i=>g[i]&&i!==C&&degrees(i)===1).sort((i,j)=>signal(next[i])-signal(next[j]));
-      if(tips.length){if(liver)H.retire(liver,tips[0]);next[tips[0]]=0;losses++;n--;material=Math.min(12,material+.4);}
+    if(change&&p.energy>.47&&(activity>=.5||change.best===2||change.best===3)){next[change.i]=cell(change.best,signal(next[change.i]));if(change.best===6)local.stiff[change.i]=0;if(change.best!==6)local.stiff[change.i]=0;if(hormone&&![2,4,5].includes(change.best))hormone.state.m[change.i]=0;if(liver&&![2,5].includes(change.best))liver.level[change.i]=0;if(kidney&&![3,5].includes(change.best))kidney.level[change.i]=0;specialized++;spent+=.001;}
+    // Local damage accumulates after resource and waste regulation. Unresolved,
+    // severe injury may trigger one connectivity-checked programmed death.
+    // The old whole-body energy-tip deletion is replaced by this local gate.
+    const deathPlan=AP.plan(next,net,local,p,b.apo,isolation,C,t,programmed),death=deathPlan.state;
+    const removed=AP.execute(deathPlan,local,material);
+    if(removed){
+      const i=removed.i;if(liver)H.retire(liver,i);if(kidney)kidney.level[i]=0;
+      if(hormone)hormone.state.m[i]=0;next[i]=0;losses++;n--;material+=removed.matter;spent+=removed.cost;
     }
     // Limited, matter-paid renewal at the actual capacity, never a forced
     // population reset or an excuse to delete cells when the owner lowers a cap.
@@ -138,7 +144,7 @@
       if(replacement){const {i,parent}=replacement;
         // Same physical slot stays occupied; the daughter uses the actual local
         // stock and waste rather than magically resetting stressed physiology.
-        next[i]=cell(1,signal(next[i]));local.stiff[i]=0;local.exc[i]=0;if(hormone)hormone.state.m[i]=0;if(liver)H.retire(liver,i);
+        next[i]=cell(1,signal(next[i]));local.stiff[i]=0;local.exc[i]=0;if(hormone)hormone.state.m[i]=0;if(liver)H.retire(liver,i);if(kidney)kidney.level[i]=0;death.damage[i]=0;
         if(learning)CM.inherit(learned.state,i,parent);else delete learned.state.memory[i];
         delete collective.state.memory[i];G.inherit(genes,i,parent,noise,true);
         material-=1;births++;losses++;spent+=.005;
@@ -163,11 +169,11 @@
           if(!best||value>best.value)best={candidate,q,value,parent:i};
         }
       }
-      if(best&&free>=0){if(hormone)hormone.state.m[free]=0;if(liver){liver.level[free]=0;liver.units[free]=0;}next[free]=cell(1,best.q*.81);pos[free]=best.candidate;matrix[free]=0;local.nut[free]=best.q*.5;local.waste[free]=0;local.exc[free]=0;local.stiff[free]=0;if(learning)CM.inherit(learned.state,free,best.parent);else delete learned.state.memory[free];delete collective.state.memory[free];if(genetic)G.inherit(genes,free,best.parent,noise);else genes.alleles[free]=genes.alleles[best.parent]||0;material-=1;births++;grew=1;spent+=.005;}
+      if(best&&free>=0){if(hormone)hormone.state.m[free]=0;if(liver){liver.level[free]=0;liver.units[free]=0;}if(kidney)kidney.level[free]=0;death.damage[free]=0;next[free]=cell(1,best.q*.81);pos[free]=best.candidate;matrix[free]=0;local.nut[free]=best.q*.5;local.waste[free]=0;local.exc[free]=0;local.stiff[free]=0;if(learning)CM.inherit(learned.state,free,best.parent);else delete learned.state.memory[free];delete collective.state.memory[free];if(genetic)G.inherit(genes,free,best.parent,noise);else genes.alleles[free]=genes.alleles[best.parent]||0;material-=1;births++;grew=1;spent+=.005;}
 
     }
     const remaining=Math.max(0,b.remaining-1);
-    return {locomotion,savings:flow.maintenanceSaved,body:{...b,...(liver&&(b.hep||liver.level.some(x=>x>0)||liver.units.some(x=>x>0))?{hep:H.pack(next,liver)}:{}),...(hormone&&(b.endo||hormone.state.m.some(x=>x>0))?{endo:E.pack(next,hormone.state)}:{}),...(circ&&(circ.candidateGroups||circ.pulseCycles||b.circ)?{circ:O.circulation.pack(circ)}:{}),grid:encode(next),mech:M.pack(next,pos,matrix,motion.movement),org:O.pack(next,local),cellMind:CM.pack(next,learned.state),collective:CS.pack(next,collective.state),genetics:G.pack(next,genes),material:r(material),births,losses,specialized,needs:needs.map(r),lastMatter:matter,lastGrowth:grew,lastEnergy:r(spent),isolation:remaining?b.isolation:0,remaining},cost:r(spent)};
+    return {locomotion,savings:flow.maintenanceSaved,body:{...b,...(kidney&&(b.renal||kidney.level.some(x=>x>0))?{renal:R.pack(next,kidney)}:{}),...(death&&(b.apo||death.damage.some(x=>x>0)||death.t[1])?{apo:AP.pack(next,death)}:{}),...(liver&&(b.hep||liver.level.some(x=>x>0)||liver.units.some(x=>x>0))?{hep:H.pack(next,liver)}:{}),...(hormone&&(b.endo||hormone.state.m.some(x=>x>0))?{endo:E.pack(next,hormone.state)}:{}),...(circ&&(circ.candidateGroups||circ.pulseCycles||b.circ)?{circ:O.circulation.pack(circ)}:{}),grid:encode(next),mech:M.pack(next,pos,matrix,motion.movement),org:O.pack(next,local),cellMind:CM.pack(next,learned.state),collective:CS.pack(next,collective.state),genetics:G.pack(next,genes),material:r(material),births,losses,specialized,needs:needs.map(r),lastMatter:matter,lastGrowth:grew,lastEnergy:r(spent),isolation:remaining?b.isolation:0,remaining},cost:r(spent)};
   }
   function setLimit(b,limit){return LIMITS.includes(limit)?{...b,limit}:b;}
   function isolate(b,k){return [2,3,4,5,6,7].includes(k)?{...b,isolation:k,remaining:12}:{...b,isolation:0,remaining:0};}

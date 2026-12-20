@@ -842,7 +842,144 @@
   // as a loss. Acquired competence is not a heritable new organ or target shape.
   function hepaticRetire(h,i){if(!h)return;h.t[11]=Math.min(1e7,h.t[11]+(h.units[i]||0));h.units[i]=0;h.level[i]=0;}
   const hepatic=Object.freeze({read:hepaticRead,pack:hepaticPack,inspect:hepaticInspect,process:hepaticProcess,retire:hepaticRetire,UNIT:HEP_UNIT,CAP:HEP_CAP});
-  function flow(g,net,o,energy,p,cues,env,isolation,policy=null,social=null,alleles=null,circulationOptions=null,hormones=null,hepaticOptions=null){
+  // Renal-like filter competence is acquired from repeated local waste demand,
+  // not a prescribed organ shape. One compact character per occupied cell.
+  const RENAL_COST=.0015;
+  function renalRead(g,raw){
+    const ids=M.ids(g),level=[],ok=raw?.v===1&&typeof raw.c==="string"&&raw.c.length===ids.length&&/^[A-Za-z0-9_-]+$/.test(raw.c);
+    ids.forEach((i,j)=>level[i]=ok?Math.min(15,A.indexOf(raw.c[j])):0);
+    const a=ok&&Array.isArray(raw.t)&&raw.t.length===13?raw.t:[];
+    return {level,t:[cmInt(a[0],1000),cmInt(a[1],1000),cmInt(a[2],1000),...Array.from({length:4},(_,i)=>r(finite(a[3+i],0,1000))),r(finite(a[7],0,RENAL_COST)),cmInt(a[8]),r(finite(a[9],0,1e7)),r(finite(a[10],0,1e7)),cmInt(a[11],1000),r(finite(a[12],0,1e7))]};
+  }
+  function renalPack(g,s){return {v:1,c:M.ids(g).map(i=>A[cmInt(s.level[i],15)]).join(""),t:s.t.slice()};}
+  function renalInspect(g,raw){
+    const s=renalRead(g,raw),t=s.t;
+    return {competentCells:M.ids(g).filter(i=>[3,5].includes(k(g[i]))&&s.level[i]>=4).length,candidateGroups:t[0],activeGroups:t[1],outletCells:t[2],filteredStock:t[3],reabsorbedStock:t[4],nutrientLost:t[5],wasteExcreted:t[6],cost:t[7],activeCycles:t[8],lifetimeWasteExcreted:t[9],lifetimeNutrientLost:t[10],filteredCells:t[11],lifetimeReabsorbed:t[12]};
+  }
+  function renalProcess(g,net,nut,waste,p,isolation,raw,hormones){
+    const s=renalRead(g,raw),prior=s.t.slice(),ids=net.ids,n=Math.max(1,ids.length),activity=p.metabolicActivity??1;
+    const eligible=i=>[3,5].includes(k(g[i]))&&k(g[i])!==isolation;
+    const budget=Math.max(0,Math.min(RENAL_COST,(p.energy-.16)*.010*(.45+.55*activity))),idle=.00005,price=.022/n;
+    for(const i of ids){
+      if(![3,5].includes(k(g[i]))){s.level[i]=0;continue;}
+      if(!eligible(i))continue;
+      const ns=net.adj[i],local=Math.max(waste[i],.8*ns.reduce((a,j)=>a+waste[j],0)/Math.max(1,ns.length),.6*Math.max(0,...ns.map(j=>waste[j])));
+      const demand=local>.12||(local>.075&&(hormones?.responses[i]?.[1]||0)>.1);
+      s.level[i]=n>=4&&demand&&nut[i]>.20&&budget>idle&&ns.some(j=>eligible(j))?Math.min(15,s.level[i]+1):Math.max(0,s.level[i]-1);
+    }
+    const groups=[],seen=new Set(),outlets=new Set(),affinity=[];
+    for(const i of ids){
+      if(!eligible(i)||s.level[i]<4||seen.has(i))continue;
+      const cells=[i];seen.add(i);
+      for(let z=0;z<cells.length;z++)for(const j of net.adj[cells[z]])if(!seen.has(j)&&eligible(j)&&s.level[j]>=4){seen.add(j);cells.push(j);}
+      // Both carrier and repair-like function, with a real exposed outlet. A
+      // sealed interior tissue cannot excrete to an arbitrary distant sink.
+      const out=cells.filter(i=>k(g[i])===5&&net.exposure[i]>.10);
+      if(cells.length>=2&&cells.some(i=>k(g[i])===3)&&out.length){groups.push({cells,out});out.forEach(i=>outlets.add(i));}
+    }
+    let filtered=0,reabsorbed=0,lost=0,excreted=0,work=0,active=0;const recipients=new Set();
+    for(const group of groups){
+      if(isolation===3||isolation===5||budget<=idle)continue;
+      const reached=new Set(group.cells),carriers=group.cells.filter(i=>k(g[i])===3);let frontier=carriers;
+      for(let hop=0;hop<2&&frontier.length;hop++){
+        const next=[];for(const i of frontier)for(const j of net.adj[i])if(k(g[j])===3&&!reached.has(j)){reached.add(j);next.push(j);}frontier=next;
+      }
+      const local=[...new Set([...reached,...[...reached].flatMap(i=>net.adj[i])])].filter(i=>waste[i]>.115&&!recipients.has(i)).sort((a,b)=>waste[b]-waste[a]||a-b);
+      const competence=group.cells.reduce((v,i)=>v+s.level[i]/15,0)/group.cells.length;
+      const access=clamp(group.out.reduce((v,i)=>v+net.exposure[i],0)/Math.max(1,group.out.length)*2,.10,1);
+      const signal=group.cells.reduce((v,i)=>v+(hormones?.responses[i]?.[1]||0),0)/group.cells.length;
+      // Finite mixed filtrate: sample existing solute/waste, return a selective
+      // portion of the sampled nutrient to its actual origin, excrete remaining
+      // waste and unrecovered solute only through the group's exposed outlet.
+      const efficiency=clamp(.90+.085*competence,.90,.985);
+      let through=Math.min(local.length*.18,group.cells.length*(.16+.10*competence)*access),groupBenefit=0;
+      for(const i of local){
+        const left=Math.min(through,Math.max(0,(budget-idle-work)/price));if(left<1e-6)break;
+        const volume=nut[i]+waste[i];if(volume<=1e-8)continue;
+        const fraction=Math.min(.22,clamp((waste[i]-.115)*(.22+.22*competence+.12*signal))*(.45+.55*activity)*access,left/volume);
+        if(fraction<=1e-6)continue;
+        const sample=nut[i]*fraction,dirty=waste[i]*fraction,returned=sample*efficiency;
+        nut[i]-=sample;nut[i]+=returned;waste[i]-=dirty;
+        filtered+=sample;reabsorbed+=returned;lost+=sample-returned;excreted+=dirty;work+=(sample+dirty)*price;through-=sample+dirty;
+        recipients.add(i);
+        groupBenefit=Math.max(groupBenefit,clamp(dirty*5));
+      }
+      if(groupBenefit>0){active++;for(const j of group.cells)affinity[j]=Math.max(affinity[j]||0,groupBenefit);}
+    }
+    const cost=r(work>0?Math.min(budget,idle+work):0);
+    s.t=[groups.length,active,outlets.size,r(filtered),r(reabsorbed),r(lost),r(excreted),cost,Math.min(1e7,prior[8]+(work>0?1:0)),r(Math.min(1e7,prior[9]+excreted)),r(Math.min(1e7,prior[10]+lost)),recipients.size,r(Math.min(1e7,prior[12]+reabsorbed))];
+    return {state:s,affinity,cost,clearance:excreted};
+  }
+  const renal=Object.freeze({read:renalRead,pack:renalPack,inspect:renalInspect,process:renalProcess});
+
+  // Apoptosis analogue: local damage evidence persists in one character per
+  // cell. Recovering cells reduce that evidence; neither chronological age nor
+  // low whole-body energy alone is a trigger. A safe execution needs local
+  // viable cleanup neighbors, available energy, and graph connectivity.
+  const APO_COST=.0006,APO_TRIGGER=42;
+  function apoptosisRead(g,raw){
+    const ids=M.ids(g),damage=[],ok=raw?.v===1&&typeof raw.c==="string"&&raw.c.length===ids.length&&/^[A-Za-z0-9_-]+$/.test(raw.c);
+    ids.forEach((i,j)=>damage[i]=ok?A.indexOf(raw.c[j]):0);
+    const a=ok&&Array.isArray(raw.t)&&raw.t.length===10?raw.t:[];
+    return {damage,t:[cmInt(a[0],3),cmInt(a[1]),cmInt(a[2]),cmInt(a[3],1000),cmInt(a[4],1000),r(finite(a[5],0,1)),r(finite(a[6],0,1)),r(finite(a[7],0,1)),r(finite(a[8],0,APO_COST)),cmInt(a[9],1e7)]};
+  }
+  function apoptosisPack(g,s){return {v:1,c:M.ids(g).map(i=>A[cmInt(s.damage[i],63)]).join(""),t:s.t.slice()};}
+  function apoptosisInspect(g,raw){
+    const s=apoptosisRead(g,raw),ids=M.ids(g),t=s.t;
+    return {stressedCells:ids.filter(i=>s.damage[i]>=16).length,highDamageCells:ids.filter(i=>s.damage[i]>=APO_TRIGGER).length,
+      meanDamage:r(ids.reduce((v,i)=>v+s.damage[i]/63,0)/Math.max(1,ids.length)),cooldown:t[0],programmedDeaths:t[1],recoveries:t[2],candidates:t[3],blockedCandidates:t[4],nutrientRecycled:t[5],nutrientLost:t[6],matterRecycled:t[7],cost:t[8],lastDeathTick:t[9]};
+  }
+  function connectedAfter(net,id,founder){
+    if(id===founder)return false;
+    const seen=new Set([founder]),todo=[founder];
+    for(let q=0;q<todo.length;q++)for(const j of net.adj[todo[q]]||[])if(j!==id&&!seen.has(j)){seen.add(j);todo.push(j);}
+    return seen.size===net.ids.length-1;
+  }
+  function apoptosisPlan(g,net,stock,p,raw,isolation,founder,tick,enabled=true){
+    const s=apoptosisRead(g,raw),a=s.t,ids=net.ids;
+    if(!enabled)return {state:s,candidate:null};
+    a[0]=Math.max(0,a[0]-1);a[3]=a[4]=a[5]=a[6]=a[7]=a[8]=0;
+    if(isolation)return {state:s,candidate:null}; // owner ablation is not a cause of new programmed death
+    const severe=[],previous=s.damage.slice();
+    for(const i of ids){
+      const nut=stock.nut[i]||0,waste=stock.waste[i]||0,critical=nut<.22||waste>.52;
+      const strain=net.pressure[i]||0,stress=clamp(.76*Math.max(0,(.28-nut)/.28)+.85*Math.max(0,(waste-.45)/.55)+.12*strain);
+      const old=previous[i]||0;
+      s.damage[i]=critical?Math.min(63,old+Math.ceil(2+9*stress)):Math.max(0,old-(nut>.50&&waste<.22?8:4));
+      if(old>=APO_TRIGGER&&s.damage[i]<APO_TRIGGER&&!critical)a[2]=Math.min(1e7,a[2]+1);
+      if(i!==founder&&critical&&s.damage[i]>=APO_TRIGGER)severe.push([i,stress]);
+    }
+    a[3]=severe.length;
+    if(ids.length<=4||a[0]>0||p.energy<.19||!severe.length){a[4]=severe.length;return {state:s,candidate:null};}
+    // Check the highest-persistence injuries first. At most one per cycle,
+    // never an articulation point; viable direct repair tissue must be able
+    // to take all actual waste (otherwise defer rather than delete waste).
+    severe.sort((a,b)=>s.damage[b[0]]-s.damage[a[0]]||b[1]-a[1]||a[0]-b[0]);
+    for(const [i] of severe.slice(0,12)){
+      const neighbors=net.adj[i].filter(j=>(stock.nut[j]||0)>.36&&s.damage[j]<APO_TRIGGER);
+      const repair=neighbors.filter(j=>k(g[j])===5);
+      const capacity=repair.reduce((v,j)=>v+Math.max(0,.50-stock.waste[j]),0);
+      if(!repair.length||capacity+1e-9<stock.waste[i]||!connectedAfter(net,i,founder)){a[4]++;continue;}
+      return {state:s,candidate:{i,neighbors,repair,tick}};
+    }
+    a[4]=severe.length;return {state:s,candidate:null};
+  }
+  function apoptosisExecute(plan,stock,material){
+    const c=plan.candidate;if(!c)return null;
+    const {i,neighbors,repair,tick}=c,s=plan.state,a=s.t;
+    // Conservative removal: transfer all waste into viable contacting repair
+    // cells; nutrient recycling is bounded by measured stock and local capacity.
+    // Any unrecycled nutrient is explicitly lost, never credited to energy.
+    let waste=stock.waste[i],mobile=stock.nut[i],recovery=mobile*.70,recycled=0;
+    for(const j of repair){const q=Math.min(waste,Math.max(0,.50-stock.waste[j]));stock.waste[j]+=q;waste-=q;}
+    for(const j of neighbors.slice().sort((a,b)=>stock.nut[a]-stock.nut[b])){const q=Math.min(recovery,Math.max(0,1-stock.nut[j]));stock.nut[j]+=q;recovery-=q;recycled+=q;}
+    const matter=Math.min(.35,Math.max(0,12-material));
+    stock.nut[i]=0;stock.waste[i]=0;s.damage[i]=0;
+    a[0]=3;a[1]=Math.min(1e7,a[1]+1);a[5]=r(recycled);a[6]=r(mobile-recycled);a[7]=r(matter);a[8]=APO_COST;a[9]=cmInt(tick,1e7);
+    return {i,matter,cost:APO_COST};
+  }
+  const apoptosis=Object.freeze({read:apoptosisRead,pack:apoptosisPack,inspect:apoptosisInspect,plan:apoptosisPlan,execute:apoptosisExecute,connectedAfter});
+  function flow(g,net,o,energy,p,cues,env,isolation,policy=null,social=null,alleles=null,circulationOptions=null,hormones=null,hepaticOptions=null,renalOptions=null){
     const activity=p.metabolicActivity??1,ids=net.ids,nut=o.nut.slice(),waste=o.waste.slice(),n=ids.length,effort=[],assistance=[],exchangeWork=[];let intake=0,flux=0,clearance=0,coordinatedFlux=0,coordinatedClearance=0,coordinatedUtility=0,endocrineClearance=0,maintenanceSaved=0;
     // Local carrier stock is a separate normalized delivery pool, not additional global energy.
     const expression=[];for(const i of ids)expression[i]=geneExpression(alleles?.[i]);
@@ -873,6 +1010,8 @@
     if(pumped)flux+=pumped.stats.nutrientFlux;
     const liver=hepaticOptions?hepaticProcess(g,net,nut,waste,p,isolation,hepaticOptions.prior,hormones):null;
     if(liver)clearance+=liver.clearance;
+    const kidney=renalOptions?renalProcess(g,net,nut,waste,p,isolation,renalOptions.prior,hormones):null;
+    if(kidney)clearance+=kidney.clearance;
     for(const i of ids){
       const choice=policy?.[i],exchange=choice===1&&isolation!==3&&net.adj[i].length>0,clear=choice===2&&isolation!==5&&waste[i]>.015;
       const response=hormones?.responses[i]||[0,0,0],conserve=response[0],repairDrive=response[1];
@@ -891,7 +1030,7 @@
       const additional=Math.max(0,ordinary-Math.min(waste[i],baseClear));coordinatedClearance+=additional;coordinatedUtility+=additional;assistance[i]=(assistance[i]||0)+additional;
       waste[i]-=cleared;clearance+=cleared;
     }
-    return {nut,waste,flux:r(flux),intake:r(intake),clearance:r(clearance),effort,assistance,hepatic:liver,endocrineClearance:r(endocrineClearance),maintenanceSaved:r(maintenanceSaved),circulation:pumped?.stats,circulationAffinity:pumped?.affinity,coordinatedFlux:r(coordinatedFlux),coordinatedClearance:r(coordinatedClearance),coordinatedUtility:r(coordinatedUtility)};
+    return {nut,waste,flux:r(flux),intake:r(intake),clearance:r(clearance),effort,assistance,hepatic:liver,renal:kidney,endocrineClearance:r(endocrineClearance),maintenanceSaved:r(maintenanceSaved),circulation:pumped?.stats,circulationAffinity:pumped?.affinity,coordinatedFlux:r(coordinatedFlux),coordinatedClearance:r(coordinatedClearance),coordinatedUtility:r(coordinatedUtility)};
   }
   function inspect(g,net,o,isolation,p){
     const ids=net.ids,n=Math.max(1,ids.length),support=ids.filter(i=>k(g[i])===6),muscle=ids.filter(i=>k(g[i])===7);
@@ -905,5 +1044,5 @@
     const transport=ids.filter(i=>k(g[i])===3),conduits=transport.reduce((a,i)=>a+net.adj[i].filter(j=>j>i&&k(g[j])===3).length,0);
     return {...integration(g,net,o,isolation).metrics,...(p?{architecture:tissueArchitecture(g,net,o,p)}:{}),supportStrain,skeletalLinks,contractileLinks,motorLinks,attachments,conduits,stiffness:r(stiffness),nutrients:r(ids.reduce((a,i)=>a+(o.nut[i]||0),0)/n),waste:r(ids.reduce((a,i)=>a+(o.waste[i]||0),0)/n),excitation:r(ids.reduce((a,i)=>a+(o.exc[i]||0),0)/n),x:o.h[0],y:o.h[1],z:height(o),distance:o.h[2],lastDistance:o.h[3],work:o.h[4],flux:o.h[5],clearance:o.h[6],intake:o.h[7],contraction:o.h[8],load:o.h[9]};
   }
-  root.AriOrganogenesis=Object.freeze({cellMind,collective,genetics,circulation,endocrine,hepatic,developmentalStress,developmentalAffinity,principalFiber,tissueArchitecture,effective,legacy,read,pack,integration,prepare,flow,inspect,habitat,move,steer,locomote,patches,patchPositions,obstacles,GAITS});
+  root.AriOrganogenesis=Object.freeze({cellMind,collective,genetics,circulation,endocrine,hepatic,renal,apoptosis,developmentalStress,developmentalAffinity,principalFiber,tissueArchitecture,effective,legacy,read,pack,integration,prepare,flow,inspect,habitat,move,steer,locomote,patches,patchPositions,obstacles,GAITS});
 })(globalThis);
