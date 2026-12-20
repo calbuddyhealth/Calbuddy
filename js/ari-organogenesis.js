@@ -531,7 +531,100 @@
     return {loci:GENE_LABELS.map((label,i)=>({label,cells:loci[i],frequency:r(loci[i]/Math.max(1,n))})),genotypes:hist.flatMap((cells,id)=>cells?[{id,cells,meanNutrients:r(sums[id][0]/cells),meanWaste:r(sums[id][1]/cells),meanLocalFitness:r(sums[id][2]/cells)}]:[]),diversity:r(1-hist.reduce((v,c)=>v+(c/Math.max(1,n))**2,0)),variantCells:n-hist[0],reproductions:state.t[0],mutations:state.t[1],replacements:state.t[2],cycles:state.t[3],mutationProbability:GENE_MUTATION,bytes:Math.ceil(n*4/6)};
   }
   const genetics=Object.freeze({valid:geneValid,read:geneRead,pack:genePack,inherit:geneInherit,expression:geneExpression,fitness:geneFitness,affinity:geneAffinity,inspect:geneInspect});
-  function flow(g,net,o,energy,p,cues,env,isolation,policy=null,social=null,alleles=null){
+  // Emergent pulsed perfusion: muscle contact groups can power adjacent
+  // carrier networks. No heart identity, target location, fluid creation or prescribed anatomy.
+  // Last-cycle telemetry only plus bounded learned pacing and lifetime pulse count.
+  function circulationRead(raw){
+    const x=Array.isArray(raw)&&raw.length===12?raw:null;
+    return {candidateGroups:cmInt(x?.[0],1000),activeGroups:cmInt(x?.[1],1000),pumpCells:cmInt(x?.[2],1000),perfusedCarriers:cmInt(x?.[3],1000),
+      nutrientFlux:r(finite(x?.[4],0,1000)),wasteFlux:r(finite(x?.[5],0,1000)),underfedDelivery:r(finite(x?.[6],0,1000)),repairDelivery:r(finite(x?.[7],0,1000)),
+      cost:r(finite(x?.[8],0,.002)),pulseCycles:cmInt(x?.[9]),pacing:r(finite(x?.[10],0,1,.5)),reward:r(finite(x?.[11],-1,1))};
+  }
+  const circulationPack=c=>[c.candidateGroups,c.activeGroups,c.pumpCells,c.perfusedCarriers,c.nutrientFlux,c.wasteFlux,c.underfedDelivery,c.repairDelivery,c.cost,c.pulseCycles,c.pacing,c.reward];
+  function circulationGroups(g,net){
+    const seen=new Set(),groups=[];
+    for(const i of net.ids)if(k(g[i])===7&&!seen.has(i)){
+      const cells=[i];seen.add(i);
+      for(let at=0;at<cells.length;at++)for(const j of net.adj[cells[at]])if(k(g[j])===7&&!seen.has(j)){seen.add(j);cells.push(j);}
+      if(cells.length<3)continue;
+      const carriers=[...new Set(cells.flatMap(j=>net.adj[j].filter(h=>k(g[h])===3)))];
+      if(carriers.length>=2)groups.push({cells,carriers,seed:Math.min(...cells)});
+    }
+    return groups;
+  }
+  function perfuse(g,net,o,energy,p,options,isolation,nut,waste){
+    const prior=circulationRead(options?.prior),empty={...circulationRead(null),pulseCycles:prior.pulseCycles,pacing:prior.pacing};
+    const affinity=[],groups=circulationGroups(g,net),n=Math.max(1,net.ids.length),on=options&&isolation!==3&&isolation!==7&&energy>.24;
+    empty.candidateGroups=groups.length;
+    if(!on||!groups.length)return {stats:empty,affinity};
+    const activity=p.metabolicActivity??1,budget=Math.min(.002,(energy-.24)*.015*activity);
+    if(budget<.00015)return {stats:empty,affinity};
+    const pressure=[],source=[],members=[],t=options.tick;
+    let activated=0,activeCells=0;
+    for(const group of groups){
+      // Demand propagates only within the bounded carrier neighborhood.
+      const reached=new Set(group.carriers);let frontier=group.carriers;
+      for(let hop=0;hop<4&&frontier.length;hop++){const next=[];for(const i of frontier)for(const j of net.adj[i])if(k(g[j])===3&&!reached.has(j)){reached.add(j);next.push(j);}frontier=next;}
+      const local=[...new Set([...reached].flatMap(i=>[i,...net.adj[i]]))],stock=group.cells.reduce((a,i)=>a+(nut[i]||0),0)/group.cells.length;
+      const needs=local.map(i=>Math.max(0,.60-nut[i])+.5*Math.max(0,waste[i]-.12));
+      const peak=Math.max(0,...needs),deficit=needs.reduce((a,x)=>a+x,0)/Math.max(1,local.length);
+      // Healthy carrier neighborhoods do not spend energy on needless circulation.
+      if(peak<.025)continue;
+      const gradient=local.reduce((a,i)=>a+net.adj[i].reduce((v,j)=>v+Math.abs(nut[i]-nut[j]),0)/Math.max(1,net.adj[i].length),0)/Math.max(1,local.length);
+      // A coherent local oscillator arises from the connected tissue group.
+      // Need controls amplitude; the group's phase depends on its actual membership.
+      const pulse=Math.max(0,Math.sin(t*Math.PI/3+group.seed*.61803398875));
+      const sensed=group.cells.some(i=>net.adj[i].some(j=>k(g[j])===4)),anchor=group.cells.some(i=>net.adj[i].some(j=>k(g[j])===6));
+      const amp=clamp(pulse*(.25+.75*stock)*clamp((.7*peak+deficit+.35*gradient)*2)*(.20+.80*prior.pacing)*(.45+.55*activity)*(sensed?1:.75)*(anchor?1:.82));
+      if(amp<.015)continue;
+      const id=members.length;members.push(group.cells);activated+=amp*group.cells.length;activeCells+=group.cells.length;
+      for(const i of group.carriers)if(amp>(pressure[i]||0)){pressure[i]=amp;source[i]=id;}
+    }
+    if(!members.length)return {stats:empty,affinity};
+    // Pressure attenuates down actual contiguous transport contacts, bounded to
+    // four local hops. No teleportation or non-contact transfer.
+    for(let hop=0;hop<4;hop++){const next=pressure.slice(),owners=source.slice();for(const i of net.ids)if(k(g[i])===3&&(pressure[i]||0)>.012)
+      for(const j of net.adj[i])if(k(g[j])===3&&pressure[i]*.70>(next[j]||0)){next[j]=pressure[i]*.70;owners[j]=source[i];}
+      for(const i of net.ids){pressure[i]=next[i]||0;source[i]=owners[i];}
+    }
+    const perfused=net.ids.filter(i=>k(g[i])===3&&(pressure[i]||0)>.012);
+    // Work has a resting activation charge and a per-unit pumping charge.
+    // The fixed limit is paid from actual global energy by the body runtime.
+    const idle=Math.min(budget*.5,.00012+.001*activated/n),unitCost=.018/n;
+    let left=Math.max(0,(budget-idle)/unitCost),nutrientFlux=0,wasteFlux=0,underfedDelivery=0,repairDelivery=0;
+    const benefit=Array(members.length).fill(0);
+    const beforeN=nut.slice(),beforeW=waste.slice();
+    for(let pass=0;pass<2&&left>1e-8;pass++)for(const i of net.ids)for(const j of net.adj[i])if(j>i&&left>1e-8&&(k(g[i])===3||k(g[j])===3)){
+      const a=pressure[i]||0,b=pressure[j]||0,head=Math.max(a,b);
+      if(head<.012)continue;
+      const drive=clamp(.23*head+.17*Math.abs(a-b),0,.31),id=a>=b?source[i]:source[j];
+      // Selective carrier exchange uses the pressure gradient to increase local
+      // conductance, but nutrient and waste still move only down their own
+      // concentration gradient. This is a perfusion analogue, not a fluid solver.
+      const hi=nut[i]>=nut[j]?i:j,lo=hi===i?j:i,amount=Math.min(left,(nut[hi]-nut[lo])*drive);
+      nut[hi]-=amount;nut[lo]+=amount;left-=amount;nutrientFlux+=amount;
+      const useful=amount*clamp((.60-beforeN[lo])/.60);underfedDelivery+=useful;
+      if(id!==undefined)benefit[id]+=useful;
+      const wh=waste[i]>=waste[j]?i:j,wl=wh===i?j:i,moved=Math.min(left,(waste[wh]-waste[wl])*drive*.75);
+      waste[wh]-=moved;waste[wl]+=moved;left-=moved;wasteFlux+=moved;
+      if(k(g[wl])===5&&k(g[wh])!==5){repairDelivery+=moved;if(id!==undefined)benefit[id]+=.5*moved;}
+    }
+    // Net stock change (not repeated traversals of the same resource) is the
+    // realized benefit. Repair delivery is waste brought to repair tissue, not
+    // a claim that it was cleared until the normal clearance step runs.
+    underfedDelivery=net.ids.reduce((a,i)=>a+Math.max(0,nut[i]-beforeN[i])*clamp((.60-beforeN[i])/.60),0);
+    repairDelivery=net.ids.reduce((a,i)=>a+(k(g[i])===5?Math.max(0,waste[i]-beforeW[i]):0),0);
+    const cost=Math.min(budget,idle+unitCost*(nutrientFlux+wasteFlux));
+    // Credit only observed delivery into initially depleted tissue or delivery
+    // to repair cells; charge work. The learned pacing controller can downregulate.
+    const reward=clamp(8*(underfedDelivery+.5*repairDelivery)/n-32*cost,-1,1),pacing=clamp(.9*prior.pacing+.1*clamp(.5+reward*8));
+    for(let id=0;id<members.length;id++)for(const i of members[id])affinity[i]=clamp(benefit[id]/Math.max(1,members[id].length)*4);
+    for(const i of perfused)affinity[i]=Math.max(affinity[i]||0,.3*pressure[i]);
+    const stats={candidateGroups:groups.length,activeGroups:members.length,pumpCells:activeCells,perfusedCarriers:perfused.length,nutrientFlux:r(nutrientFlux),wasteFlux:r(wasteFlux),underfedDelivery:r(underfedDelivery),repairDelivery:r(repairDelivery),cost:r(cost),pulseCycles:Math.min(1e7,prior.pulseCycles+1),pacing:r(pacing),reward:r(reward)};
+    return {stats,affinity};
+  }
+  const circulation=Object.freeze({read:circulationRead,pack:circulationPack,groups:circulationGroups,perfuse});
+  function flow(g,net,o,energy,p,cues,env,isolation,policy=null,social=null,alleles=null,circulationOptions=null){
     const activity=p.metabolicActivity??1,ids=net.ids,nut=o.nut.slice(),waste=o.waste.slice(),n=ids.length,effort=[],assistance=[],exchangeWork=[];let intake=0,flux=0,clearance=0,coordinatedFlux=0,coordinatedClearance=0,coordinatedUtility=0;
     // Local carrier stock is a separate normalized delivery pool, not additional global energy.
     const expression=[];for(const i of ids)expression[i]=geneExpression(alleles?.[i]);
@@ -558,6 +651,8 @@
       const wd=(waste[i]-waste[j])*(conduit?.35:.07);
       nut[i]-=delta;nut[j]+=delta;waste[i]-=wd;waste[j]+=wd;flux+=Math.abs(delta);
     }
+    const pumped=circulationOptions?perfuse(g,net,o,energy,p,circulationOptions,isolation,nut,waste):null;
+    if(pumped)flux+=pumped.stats.nutrientFlux;
     for(const i of ids){
       const choice=policy?.[i],exchange=choice===1&&isolation!==3&&net.adj[i].length>0,clear=choice===2&&isolation!==5&&waste[i]>.015;
       const upkeep=(.018+(k(g[i])===7?.018:0)+(k(g[i])===6?.006:0))*(choice===0?.92:1)*expression[i].upkeep*(.40+.60*activity);
@@ -572,7 +667,7 @@
       const additional=Math.max(0,cleared-Math.min(waste[i],baseClear));coordinatedClearance+=additional;coordinatedUtility+=additional;assistance[i]=(assistance[i]||0)+additional;
       waste[i]-=cleared;clearance+=cleared;
     }
-    return {nut,waste,flux:r(flux),intake:r(intake),clearance:r(clearance),effort,assistance,coordinatedFlux:r(coordinatedFlux),coordinatedClearance:r(coordinatedClearance),coordinatedUtility:r(coordinatedUtility)};
+    return {nut,waste,flux:r(flux),intake:r(intake),clearance:r(clearance),effort,assistance,circulation:pumped?.stats,circulationAffinity:pumped?.affinity,coordinatedFlux:r(coordinatedFlux),coordinatedClearance:r(coordinatedClearance),coordinatedUtility:r(coordinatedUtility)};
   }
   function inspect(g,net,o,isolation,p){
     const ids=net.ids,n=Math.max(1,ids.length),support=ids.filter(i=>k(g[i])===6),muscle=ids.filter(i=>k(g[i])===7);
@@ -586,5 +681,5 @@
     const transport=ids.filter(i=>k(g[i])===3),conduits=transport.reduce((a,i)=>a+net.adj[i].filter(j=>j>i&&k(g[j])===3).length,0);
     return {...integration(g,net,o,isolation).metrics,...(p?{architecture:tissueArchitecture(g,net,o,p)}:{}),supportStrain,skeletalLinks,contractileLinks,motorLinks,attachments,conduits,stiffness:r(stiffness),nutrients:r(ids.reduce((a,i)=>a+(o.nut[i]||0),0)/n),waste:r(ids.reduce((a,i)=>a+(o.waste[i]||0),0)/n),excitation:r(ids.reduce((a,i)=>a+(o.exc[i]||0),0)/n),x:o.h[0],y:o.h[1],z:height(o),distance:o.h[2],lastDistance:o.h[3],work:o.h[4],flux:o.h[5],clearance:o.h[6],intake:o.h[7],contraction:o.h[8],load:o.h[9]};
   }
-  root.AriOrganogenesis=Object.freeze({cellMind,collective,genetics,developmentalStress,developmentalAffinity,principalFiber,tissueArchitecture,effective,legacy,read,pack,integration,prepare,flow,inspect,habitat,move,steer,locomote,patches,patchPositions,obstacles,GAITS});
+  root.AriOrganogenesis=Object.freeze({cellMind,collective,genetics,circulation,developmentalStress,developmentalAffinity,principalFiber,tissueArchitecture,effective,legacy,read,pack,integration,prepare,flow,inspect,habitat,move,steer,locomote,patches,patchPositions,obstacles,GAITS});
 })(globalThis);
