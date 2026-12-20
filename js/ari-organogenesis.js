@@ -624,8 +624,114 @@
     return {stats,affinity};
   }
   const circulation=Object.freeze({read:circulationRead,pack:circulationPack,groups:circulationGroups,perfuse});
-  function flow(g,net,o,energy,p,cues,env,isolation,policy=null,social=null,alleles=null,circulationOptions=null){
-    const activity=p.metabolicActivity??1,ids=net.ids,nut=o.nut.slice(),waste=o.waste.slice(),n=ids.length,effort=[],assistance=[],exchangeWork=[];let intake=0,flux=0,clearance=0,coordinatedFlux=0,coordinatedClearance=0,coordinatedUtility=0;
+  // Endocrine overlay: 1 base64 character per occupied cell stores a locally
+  // acquired secretory channel (0 = none, 1 conserve, 2 repair, 3 develop)
+  // and competence (0..15). No gland coordinates, preset organ or age gate.
+  const ENDO_LABELS=["Conservation","Repair","Development"], ENDO_COST=.0015;
+  function endocrineRead(g,raw){
+    const ids=M.ids(g),m=[],ok=raw?.v===1&&typeof raw.c==="string"&&raw.c.length===ids.length&&/^[A-Za-z0-9_-]+$/.test(raw.c);
+    ids.forEach((i,j)=>{const x=ok?A.indexOf(raw.c[j]):0;m[i]=x>=16&&x%16?x:0;});
+    const a=ok&&Array.isArray(raw.t)&&raw.t.length===16?raw.t:[];
+    const t=[...Array.from({length:6},(_,i)=>cmInt(a[i],1000)),...Array.from({length:3},(_,i)=>r(finite(a[6+i],0,1))),
+      cmInt(a[9],1000),r(finite(a[10],0,ENDO_COST)),r(finite(a[11],0,.008)),r(finite(a[12],0,1000)),cmInt(a[13]),cmInt(a[14]),cmInt(a[15],1000)];
+    return {m,t};
+  }
+  function endocrinePack(g,s){return {v:1,c:M.ids(g).map(i=>A[cmInt(s.m[i],63)]).join(""),t:s.t.slice()};}
+  function endocrineInspect(g,raw){
+    const {m,t}=endocrineRead(g,raw),specialists=[0,0,0];
+    for(const i of M.ids(g))if((m[i]||0)%16>=4)specialists[(m[i]>>4)-1]++;
+    return {labels:ENDO_LABELS.slice(),specialists,groups:t.slice(0,3),activeGroups:t.slice(3,6),meanSignals:t.slice(6,9),respondingCells:t[9],cost:t[10],energySaved:t[11],additionalClearance:t[12],signalingCycles:t[13],receptorResponses:t[14],developmentResponses:t[15]};
+  }
+  function endocrinePlan(g,net,o,p,capacity,material,raw,isolation){
+    const fresh=endocrineRead(g,raw),ids=net.ids,n=Math.max(1,ids.length),demand=[],responses=[],sources=[],activity=p.metabolicActivity??1;
+    const budget=Math.max(0,Math.min(ENDO_COST,(p.energy-.22)*.012*activity));
+    const canDevelop=n<capacity&&material>=1&&p.energy>.60&&p.energy+p.reserve>.74&&activity>=.75;
+    const energyStress=clamp((.62-p.energy-p.reserve*.5)/.55);
+    const eligible=i=>[2,4,5].includes(k(g[i]))&&k(g[i])!==isolation;
+    for(const i of ids){
+      const stock=o.nut[i]||0,waste=o.waste[i]||0,ns=net.adj[i],peer=ns.reduce((s,j)=>s+(o.nut[j]||0),0)/Math.max(1,ns.length);
+      // Demand comes from observed stock/waste and available developmental
+      // resources; local strain/under-delivery makes well-fed frontier tissue
+      // a candidate for growth signaling. Nothing creates matter or new energy.
+      demand[i]=[clamp(Math.max(0,(.68-stock)/.68)*.86+.30*energyStress),clamp(Math.max(0,(waste-.08)/.48)),
+        canDevelop?clamp(Math.max(0,(stock-.62)/.38)*Math.max(0,1-net.pressure[i])*clamp((.78-peer)*2+.35*net.exposure[i])):0];
+    }
+    // A persistent, reversible specialization accumulates from unmet needs of
+    // a cell and its contacts. Well-supplied neighboring cells can specialize
+    // even when the requested service is needed elsewhere.
+    for(const i of ids){
+      const prev=fresh.m[i]||0,old=prev>>4,level=prev%16,ns=net.adj[i];
+      if(!eligible(i)||n<4){fresh.m[i]=0;continue;}
+      const stock=o.nut[i]||0,local=demand[i].map((x,c)=>Math.max(x,ns.reduce((sum,j)=>sum+demand[j][c],0)/Math.max(1,ns.length),.65*Math.max(0,...ns.map(j=>demand[j][c]))));
+      const ranked=local.map((v,c)=>v+(old===c+1?.035:0)),ch=ranked.indexOf(Math.max(...ranked))+1,need=local[ch-1];
+      if(stock>.32&&need>.13&&budget>.00005){
+        fresh.m[i]=old===ch?ch*16+Math.min(15,level+1):level>1?old*16+level-1:ch*16+1;
+      }else fresh.m[i]=level>1?old*16+level-1:0;
+      sources[i]=local;
+    }
+    // At least two contacting competent cells must sustain the same secretion
+    // before they form a gland-like candidate. Only current local demand
+    // determines activity; competence alone never triggers a pulse.
+    const seen=new Set(),groups=[0,0,0],active=[0,0,0],amplitudes=[],emitters=[];
+    let emission=0;
+    for(const i of ids){
+      const val=fresh.m[i]||0,ch=(val>>4)-1;
+      if(val%16<4||seen.has(i)||!eligible(i))continue;
+      const cluster=[i];seen.add(i);
+      for(let a=0;a<cluster.length;a++)for(const j of net.adj[cluster[a]])if(!seen.has(j)&&eligible(j)&&((fresh.m[j]||0)>>4)===ch+1&&(fresh.m[j]||0)%16>=4){seen.add(j);cluster.push(j);}
+      if(cluster.length<2)continue;
+      groups[ch]++;
+      const emitting=cluster.filter(j=>(sources[j]?.[ch]||0)>.13&&(o.nut[j]||0)>.32);
+      if(emitting.length<2||budget<.00005)continue;
+      active[ch]++;
+      for(const j of emitting){
+        const amp=clamp((sources[j][ch]-.13)*1.6)*(.45+.55*((fresh.m[j]%16)/15))*activity;
+        amplitudes[j]=amp;emitters.push([j,ch]);emission+=amp;
+      }
+    }
+    const unscaled=emission>0?.00005+.003*emission/n:0;
+    const scale=unscaled>0?Math.min(1,budget/unscaled):0,fields=Array.from({length:3},()=>[]);
+    for(const [i,ch] of emitters)fields[ch][i]=amplitudes[i]*scale;
+    // Initial direct release into contacts; subsequent hops relay only through
+    // existing transport cells. Fields attenuate and decay each cycle.
+    for(let ch=0;ch<3;ch++){
+      let f=fields[ch],relay=[];
+      for(const [i,c] of emitters)if(c===ch)for(const j of net.adj[i]){
+        f[j]=Math.max(f[j]||0,amplitudes[i]*scale*.80);
+        if(k(g[j])===3&&isolation!==3)relay[j]=Math.max(relay[j]||0,amplitudes[i]*scale*.80);
+      }
+      for(let hop=0;hop<3;hop++){
+        const next=[];
+        for(const i of ids)if((relay[i]||0)>.025)for(const j of net.adj[i]){
+          const amp=relay[i]*.68;f[j]=Math.max(f[j]||0,amp);
+          if(k(g[j])===3&&isolation!==3)next[j]=Math.max(next[j]||0,amp);
+        }relay=next;
+      }
+    }
+    let responding=0,developing=0;const means=[0,0,0];
+    for(const i of ids){
+      const d=demand[i],conserve=clamp((fields[0][i]||0)*clamp(d[0]*2.4)),
+        repair=clamp((fields[1][i]||0)*clamp(d[1]*2.5)*([2,5].includes(k(g[i]))&&k(g[i])!==isolation?1:0)),
+        grow=canDevelop?clamp((fields[2][i]||0)*clamp((o.nut[i]-.50)*3)*Math.max(0,1-net.pressure[i])*(1-conserve)*(1-repair)):0;
+      responses[i]=[conserve,repair,grow].map(x=>x>=.025?x:0);
+      if(responses[i].some(x=>x>0))responding++;
+      if(responses[i][2]>0)developing++;
+      responses[i].forEach((x,c)=>means[c]+=x/n);
+    }
+    // Release is inhibited if the available receptor field would not affect
+    // any tissue (e.g. local deficiency disappeared, or a carrier was lost).
+    // This is a bounded receptor-availability feedback, not free signaling.
+    for(let ch=0;ch<3;ch++)if(means[ch]===0)active[ch]=0;
+    const usefulEmission=emitters.reduce((sum,[i,ch])=>sum+(active[ch]?amplitudes[i]:0),0);
+    const cost=r(usefulEmission>0?Math.min(budget,.00005+.003*usefulEmission/n):0);
+    fresh.t=[...groups,...active,...means.map(r),responding,cost,0,0,Math.min(1e7,fresh.t[13]+(responding>0?1:0)),Math.min(1e7,fresh.t[14]+responding),developing];
+    return {state:fresh,responses,cost};
+  }
+  // Cell maintenance saving is a discount on the already-charged cellular
+  // energy cost, not intake. Waste work charges actual local nutrient stock.
+  const endocrine=Object.freeze({read:endocrineRead,pack:endocrinePack,inspect:endocrineInspect,plan:endocrinePlan});
+  function flow(g,net,o,energy,p,cues,env,isolation,policy=null,social=null,alleles=null,circulationOptions=null,hormones=null){
+    const activity=p.metabolicActivity??1,ids=net.ids,nut=o.nut.slice(),waste=o.waste.slice(),n=ids.length,effort=[],assistance=[],exchangeWork=[];let intake=0,flux=0,clearance=0,coordinatedFlux=0,coordinatedClearance=0,coordinatedUtility=0,endocrineClearance=0,maintenanceSaved=0;
     // Local carrier stock is a separate normalized delivery pool, not additional global energy.
     const expression=[];for(const i of ids)expression[i]=geneExpression(alleles?.[i]);
     const weights=ids.map(i=>net.exposure[i]*(k(g[i])===2&&isolation!==2?2.4:1)*expression[i].capture);
@@ -655,19 +761,23 @@
     if(pumped)flux+=pumped.stats.nutrientFlux;
     for(const i of ids){
       const choice=policy?.[i],exchange=choice===1&&isolation!==3&&net.adj[i].length>0,clear=choice===2&&isolation!==5&&waste[i]>.015;
-      const upkeep=(.018+(k(g[i])===7?.018:0)+(k(g[i])===6?.006:0))*(choice===0?.92:1)*expression[i].upkeep*(.40+.60*activity);
+      const response=hormones?.responses[i]||[0,0,0],conserve=response[0],repairDrive=response[1];
+      const upkeep=(.018+(k(g[i])===7?.018:0)+(k(g[i])===6?.006:0))*(choice===0?.92:1)*expression[i].upkeep*(.40+.60*activity)*(1-.24*conserve);
+      maintenanceSaved+=.000045*(.20+.80*activity)*.24*conserve;
       const workFactor=social?.enabled&&social.efficient?clamp((exchangeWork[i]||0)/.025,.10,1):1;
-      const extra=Math.min(Math.max(0,nut[i]-upkeep),((exchange?.005*workFactor:0)+(clear?.006:0))*activity);effort[i]=extra;
-      const used=Math.min(nut[i],upkeep+extra);
+      const extra=Math.min(Math.max(0,nut[i]-upkeep),((exchange?.005*workFactor:0)+(clear?.006:0))*activity*(1-.35*conserve));
+      const regulatedWork=Math.min(Math.max(0,nut[i]-upkeep-extra),waste[i]*.35,.012*repairDrive*activity);effort[i]=extra+regulatedWork;
+      const used=Math.min(nut[i],upkeep+extra+regulatedWork);
       nut[i]-=used;waste[i]=clamp(waste[i]+used*.42);
       const repair=k(g[i])===5&&isolation!==5,metab=k(g[i])===2&&isolation!==2;
-      const baseClear=(.003+net.exposure[i]*(.025+(repair?.09:0)+(metab?.045:0))+(clear?extra*2:0))*expression[i].clearance*(.65+.35*activity);
+      const baseClear=(.003+net.exposure[i]*(.025+(repair?.09:0)+(metab?.045:0))+(clear?extra*2:0))*expression[i].clearance*(.65+.35*activity)*(1-.20*conserve);
       const coordinated=clear&&social?.enabled?extra*.7*(social.remote[i]?.[1]||0)*social.throttle:0;
-      const cleared=Math.min(waste[i],baseClear+coordinated);
-      const additional=Math.max(0,cleared-Math.min(waste[i],baseClear));coordinatedClearance+=additional;coordinatedUtility+=additional;assistance[i]=(assistance[i]||0)+additional;
+      const ordinary=Math.min(waste[i],baseClear+coordinated),regulatedClear=Math.min(Math.max(0,waste[i]-ordinary),regulatedWork*3);
+      const cleared=ordinary+regulatedClear;endocrineClearance+=regulatedClear;
+      const additional=Math.max(0,ordinary-Math.min(waste[i],baseClear));coordinatedClearance+=additional;coordinatedUtility+=additional;assistance[i]=(assistance[i]||0)+additional;
       waste[i]-=cleared;clearance+=cleared;
     }
-    return {nut,waste,flux:r(flux),intake:r(intake),clearance:r(clearance),effort,assistance,circulation:pumped?.stats,circulationAffinity:pumped?.affinity,coordinatedFlux:r(coordinatedFlux),coordinatedClearance:r(coordinatedClearance),coordinatedUtility:r(coordinatedUtility)};
+    return {nut,waste,flux:r(flux),intake:r(intake),clearance:r(clearance),effort,assistance,endocrineClearance:r(endocrineClearance),maintenanceSaved:r(maintenanceSaved),circulation:pumped?.stats,circulationAffinity:pumped?.affinity,coordinatedFlux:r(coordinatedFlux),coordinatedClearance:r(coordinatedClearance),coordinatedUtility:r(coordinatedUtility)};
   }
   function inspect(g,net,o,isolation,p){
     const ids=net.ids,n=Math.max(1,ids.length),support=ids.filter(i=>k(g[i])===6),muscle=ids.filter(i=>k(g[i])===7);
@@ -681,5 +791,5 @@
     const transport=ids.filter(i=>k(g[i])===3),conduits=transport.reduce((a,i)=>a+net.adj[i].filter(j=>j>i&&k(g[j])===3).length,0);
     return {...integration(g,net,o,isolation).metrics,...(p?{architecture:tissueArchitecture(g,net,o,p)}:{}),supportStrain,skeletalLinks,contractileLinks,motorLinks,attachments,conduits,stiffness:r(stiffness),nutrients:r(ids.reduce((a,i)=>a+(o.nut[i]||0),0)/n),waste:r(ids.reduce((a,i)=>a+(o.waste[i]||0),0)/n),excitation:r(ids.reduce((a,i)=>a+(o.exc[i]||0),0)/n),x:o.h[0],y:o.h[1],z:height(o),distance:o.h[2],lastDistance:o.h[3],work:o.h[4],flux:o.h[5],clearance:o.h[6],intake:o.h[7],contraction:o.h[8],load:o.h[9]};
   }
-  root.AriOrganogenesis=Object.freeze({cellMind,collective,genetics,circulation,developmentalStress,developmentalAffinity,principalFiber,tissueArchitecture,effective,legacy,read,pack,integration,prepare,flow,inspect,habitat,move,steer,locomote,patches,patchPositions,obstacles,GAITS});
+  root.AriOrganogenesis=Object.freeze({cellMind,collective,genetics,circulation,endocrine,developmentalStress,developmentalAffinity,principalFiber,tissueArchitecture,effective,legacy,read,pack,integration,prepare,flow,inspect,habitat,move,steer,locomote,patches,patchPositions,obstacles,GAITS});
 })(globalThis);

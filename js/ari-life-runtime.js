@@ -430,7 +430,7 @@
     }
     return {traits,adaptation:{...a,sum:round(a.sum)}};
   }
-  function step(s,{now=s.live.lastCycleAt+STEP_MS,dormant=false,thinking=false,signalAvailable=true,developmental=true,metabolic=true,circulation=true}={}){
+  function step(s,{now=s.live.lastCycleAt+STEP_MS,dormant=false,thinking=false,signalAvailable=true,developmental=true,metabolic=true,circulation=true,endocrine=true}={}){
     const l=s.live,t=s.tick+1,env=l.remaining>0?l.challenge:"stable",environment=dormant?"stable":env;
     const plan=autonomousPlan(s,!dormant&&!thinking);
     const cognitive=hydrateCx(l.cx),b=cognitive.b.slice();
@@ -440,8 +440,8 @@
     const a=choice.action,rest=a===4,actual=rest?0:field(s,t,environment,a);let p=physiology(s,a,actual,environment,!dormant&&thinking,t,!dormant,metPlan?.mode??null);
     const comm=communication.step(s,t,{dormant,thinking:thinking||!signalAvailable});
     if(comm.cost){if(metPlan)p=settleEnergy(s,p,p.cost+comm.cost);else{p.energy=round(clamp(p.energy-comm.cost));p.cost=round(p.cost+comm.cost);}}
-    const gait=selectGait(s,t),development=dormant?null:body.develop(s,p,sensed.cues,environment,thinking,t,a,gait,true,true,true,true,developmental,circulation);
-    if(development){if(metPlan)p=settleEnergy(s,p,p.cost+development.cost);else{p.energy=round(clamp(p.energy-development.cost));p.cost=round(p.cost+development.cost);}}
+    const gait=selectGait(s,t),development=dormant?null:body.develop(s,p,sensed.cues,environment,thinking,t,a,gait,true,true,true,true,developmental,circulation,endocrine);
+    if(development){const netCost=development.cost-(development.savings||0);if(metPlan)p=settleEnergy(s,p,p.cost+netCost);else{p.energy=round(clamp(p.energy-netCost));p.cost=round(p.cost+netCost);}}
     const before=drive(s.energy,l.reserve,l.fatigue),after=drive(p.energy,p.reserve,p.fatigue);
     const memory=s.memory.slice(),visits=s.visits.slice(),pred=l.pred.map(x=>x.slice());
     let error=l.forecastError,discoveries=s.discoveries;
@@ -528,6 +528,8 @@
     const noPump=body.inspect(body.develop(clean,{...p},cues,env,false,t,action,1,true,true,true,true,true,false).body);
     for(const [label,key] of [["Circulation · nutrient carrier flux","flux"],["Circulation · mean nutrient stock","nutrients"],["Circulation · waste clearance","clearance"],["Circulation · mean waste","waste"]])rows.push({label,available:baseline.circulation.candidateGroups>0,enabled:baseline[key],suppressed:noPump[key]});
     // Same initial cells, resources, action and noise; only geometry adaptation differs.
+    const noHormones=body.inspect(body.develop(clean,{...p},cues,env,false,t,action,1,true,true,true,true,true,true,false).body);
+    for(const [label,key] of [["Endocrine · mean nutrient stock","nutrients"],["Endocrine · waste clearance","clearance"],["Endocrine · mean waste","waste"]])rows.push({label,available:baseline.endocrine.respondingCells>0,enabled:baseline[key],suppressed:noHormones[key]});
     const roundOnly=body.inspect(body.develop(clean,{...p},cues,env,false,t,action,1,false).body,false);
     for(const [label,key] of [["Membrane · pressure","pressure"],["Membrane · resource delivery","delivery"],["Membrane · waste","waste"]])rows.push({label,available:true,enabled:baseline[key],suppressed:roundOnly[key]});
     const withoutLearning=body.inspect(body.develop(clean,{...p},cues,env,false,t,action,1,true,false).body);
