@@ -65,7 +65,7 @@ test("live organism learns, passes bounded preferences to daughters, survives mi
  const old=structuredClone(s);delete old.live.body.cellMind;
  const migrated=L.hydrate(old,"cellmind-live",s.updatedAt);assert.equal(B.inspect(migrated.live.body).cellMind.observations,0);
  assert.deepEqual(migrated.live.body.mech,b.mech);assert.deepEqual(migrated.live.body.org,b.org);assert.deepEqual(migrated.live.weights,s.live.weights);assert.equal(migrated.live.body.grid,b.grid);
- const report=AriLabReport.liveReport(s,"local");assert.equal(report.modelRevision,15);assert.equal(report.cellularIntelligence.valueUpdates,m.valueUpdates);
+ const report=AriLabReport.liveReport(s,"local");assert.equal(report.modelRevision,16);assert.equal(report.cellularIntelligence.valueUpdates,m.valueUpdates);
  assert.equal(P.observe(s,null,Date.now()).cellMind[0],m.experiencedCells);
  const before=JSON.stringify(s);assert.ok(L.organProbe(s).some(x=>x.label==="Cell learning · nutrient reserves"));assert.equal(JSON.stringify(s),before);
 });

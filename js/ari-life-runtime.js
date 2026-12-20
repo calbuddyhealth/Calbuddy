@@ -269,7 +269,7 @@
   // Food and ambient resources supply energy; resting reduces expenditure, not free energy.
   function physiology(s,action,resource,environment,thinking,t,cognitiveActive=true){
     const rest=action===4, scarcity=environment==="scarcity",l=s.live,f=body.capabilities(l.body);
-    const habitat=root.AriOrganogenesis.habitat({h:[f.x,f.y,0,0,0,0,0,0,0,0,f.z]},action);
+    const habitat=root.AriOrganogenesis.habitat({h:[f.x,f.y,0,0,0,0,0,0,0,0,f.z]},action,f.n);
     const ambient=(.019+.007*base.noise(s.seed,t,31))*ecology(s).ambientScale*(scarcity?.32:1);
     const harvest=rest?0:resource*(.077+(l.traits[0]-.5)*.01)*(1+.30*f.metabolism)*habitat.access;
     const cognitive=cognitiveDemand(s,cognitiveActive);
@@ -353,7 +353,7 @@
     }
     return {traits,adaptation:{...a,sum:round(a.sum)}};
   }
-  function step(s,{now=s.live.lastCycleAt+STEP_MS,dormant=false,thinking=false,signalAvailable=true}={}){
+  function step(s,{now=s.live.lastCycleAt+STEP_MS,dormant=false,thinking=false,signalAvailable=true,developmental=true}={}){
     const l=s.live,t=s.tick+1,env=l.remaining>0?l.challenge:"stable",environment=dormant?"stable":env;
     const plan=autonomousPlan(s,!dormant&&!thinking);
     const cognitive=hydrateCx(l.cx),b=cognitive.b.slice();
@@ -363,7 +363,7 @@
     const a=choice.action,rest=a===4,actual=rest?0:field(s,t,environment,a),p=physiology(s,a,actual,environment,!dormant&&thinking,t,!dormant);
     const comm=communication.step(s,t,{dormant,thinking:thinking||!signalAvailable});
     if(comm.cost){p.energy=round(clamp(p.energy-comm.cost));p.cost=round(p.cost+comm.cost);}
-    const gait=selectGait(s,t),development=dormant?null:body.develop(s,p,sensed.cues,environment,thinking,t,a,gait);
+    const gait=selectGait(s,t),development=dormant?null:body.develop(s,p,sensed.cues,environment,thinking,t,a,gait,true,true,true,true,developmental);
     if(development){p.energy=round(clamp(p.energy-development.cost));p.cost=round(p.cost+development.cost);}
     const before=drive(s.energy,l.reserve,l.fatigue),after=drive(p.energy,p.reserve,p.fatigue);
     const memory=s.memory.slice(),visits=s.visits.slice(),pred=l.pred.map(x=>x.slice());
@@ -444,6 +444,9 @@
       if(!isolated.has(role))isolated.set(role,measure(isolate(clean,role,s.updatedAt)));
       return {label,available:true,enabled:baseline[key],suppressed:isolated.get(role)[key]};
     });
+    // Same body and actual resource budget: suppress only the new developmental mechanics and regulation.
+    const legacyDevelopment=body.inspect(body.develop(clean,{...p},cues,env,false,t,action,1,true,true,true,true,false).body);
+    for(const [label,key] of [["Developmental feedback · load","load"],["Developmental feedback · motor displacement","lastDistance"],["Developmental feedback · mineral stiffness","stiffness"],["Developmental feedback · integrated muscles","integratedMuscle"]])rows.push({label,available:baseline.n>1,enabled:baseline[key],suppressed:legacyDevelopment[key]});
     // Same initial cells, resources, action and noise; only geometry adaptation differs.
     const roundOnly=body.inspect(body.develop(clean,{...p},cues,env,false,t,action,1,false).body,false);
     for(const [label,key] of [["Membrane · pressure","pressure"],["Membrane · resource delivery","delivery"],["Membrane · waste","waste"]])rows.push({label,available:true,enabled:baseline[key],suppressed:roundOnly[key]});

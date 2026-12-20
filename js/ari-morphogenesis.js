@@ -51,7 +51,7 @@
     const metrics={n,dimension:3,membrane,cellMind:CM.inspect(g,b.cellMind),collective:CS.inspect(g,net,b.collective),genetics:G.inspect(g,net,organ,b.genetics),depthSpan,depthLayers:new Set(depths).size,limit:b.limit||MAX,checks:net.checks,counts,delivery:r(total/n),poor:r(poor/n),tissues,largest,contacts:net.contacts,pressure:r(net.ids.reduce((a,i)=>a+net.pressure[i],0)/n),matrix:r(net.ids.reduce((a,i)=>a+e[i],0)/n),movement,...O.inspect(g,net,organ,b.remaining?b.isolation:0,p),metabolism:f[2],transport:f[3],sensing:f[4],repair:f[5]};memo.set(b,metrics);return metrics;
   }
   const capabilities=inspect;
-  function develop(s,p,cues,env,thinking,t,action=4,gait=1,adaptive=true,learning=true,cooperation=true,genetic=true){
+  function develop(s,p,cues,env,thinking,t,action=4,gait=1,adaptive=true,learning=true,cooperation=true,genetic=true,developmental=true){
     const b=s.live.body,g=decode(b),stats=inspect(b,adaptive),noise=(i,j)=>root.AriLife.noise(s.seed,t+i,j);
     // Matter enters only through resource acquisition. It is distinct from energy.
     const matter=r(clamp(p.ambient*23+p.harvest*12,0,2));
@@ -62,7 +62,7 @@
     if(genetic)genes.t[3]++;
     const social=CS.signal(g,initialNet,organ,b.collective,learning&&cooperation&&p.energy>=.20,p.energy,{tick:t,rest:action===4,cellMind:b.cellMind});
     const plan=CM.plan(g,initialNet,organ,b.cellMind,noise,p.energy,learning,social);
-    const prepared=O.prepare(g,raw.p,initialNet,organ,p.energy,action,t,cues,isolation,gait,plan.actions);
+    const prepared=O.prepare(g,raw.p,initialNet,organ,p.energy,action,t,cues,isolation,gait,plan.actions,genetic?genes.alleles:null,developmental);
     // Mineral deposition requires acquired matter. Do not create support material from nothing.
     if(material<prepared.mineralCost*100){prepared.stiff=organ.stiff.slice();prepared.mineralCost=0;}
     material-=prepared.mineralCost*100;
@@ -70,6 +70,8 @@
     const locomotion=O.locomote(g,raw.p,initialNet,organ,prepared,motion,action,isolation),movement=locomotion.movement;
     const flow=O.flow(g,net,organ,p.energy,p,cues,env,isolation,plan.actions,social,genetic?genes.alleles:null),learned=CM.learn(g,initialNet,plan,flow,flow.effort),collective=CS.learn(g,initialNet,plan,social,flow,flow);
     spent+=learned.cost+collective.cost;
+    const mechanical=developmental?O.developmentalStress(g,pos,net,organ,action):null;
+    const localFitness=i=>G.fitness(flow,net,i)+(developmental?.14*clamp((initialNet.pressure[i]||0)-(net.pressure[i]||0),-.5,.5):0);
     const local={stiff:prepared.stiff,exc:prepared.exc,nut:flow.nut,waste:flow.waste,h:[...movement.slice(0,4),prepared.work,flow.flux,flow.clearance,flow.intake,prepared.contraction,r(net.ids.reduce((a,i)=>a+prepared.load[i],0)/n),movement[4]]};
     spent+=.001*motion.movement+.002*clamp((p.energy-.18)/.5)*net.ids.reduce((a,i)=>a+net.shapes[i].strain,0)/n+prepared.work+prepared.mineralCost+.003*movement[3];
     const cog=p.cognitive||{work:0,gap:0,memory:0};
@@ -78,8 +80,8 @@
       clamp(.12+stats.poor*.54+Math.min(.43,(n-1)/38)*(1-stats.transport)-.12*stats.transport+.14*(stats.counts[7]?1-stats.transportReach:0)+.10*cog.work+.13*cog.memory+.13*(cog.integration||0)),
       clamp(.23+s.live.forecastError*1.9+(thinking?.34:0)-stats.sensing*.24+.18*(1-stats.sensing)+.16*(stats.counts[7]?1-stats.motorReach:0)+.18*cog.work+.25*cog.gap+.12*cog.memory+.16*(cog.novelty||0)+.18*(cog.ambiguity||0)+.12*(cog.salience||0)+.11*(cog.integration||0)),
       clamp(.20+p.fatigue*.85+stats.poor*.25+stats.waste*.18-stats.repair*.24+.12*(1-stats.repair)),
-      clamp(.12+stats.pressure*1.25+local.h[9]*.38+Math.min(.08,(n-1)/160)-stats.stiffness*.16+.13*(stats.counts[7]?1-stats.supportReach:0)),
-      clamp(.10+Math.max(...cues)*.35+Math.max(0,.80-p.energy)*.40+(action!==4?.12:0)-Math.min(.18,stats.lastDistance*.65)-stats.contractileLinks*.006/Math.max(1,n/100))
+      clamp(.12+stats.pressure*(developmental?.78:1.25)+local.h[9]*(developmental?.24:.38)+(developmental?.12*mechanical.demand*Math.min(1,local.h[9]*3):0)+Math.min(.08,(n-1)/160)-stats.stiffness*(developmental?.22:.16)+.13*(stats.counts[7]?1-stats.supportReach:0)),
+      clamp(.10+Math.max(...cues)*.35+(developmental?.14*mechanical.demand*(1-clamp(Math.max(0,locomotion.progress)/.18)):0)+Math.max(0,.80-p.energy)*.40+(action!==4?.12:0)-Math.min(.18,stats.lastDistance*.65)-stats.contractileLinks*.006/Math.max(1,n/100))
     ];
     const sector=([dx,dy])=>Math.abs(dx)>=Math.abs(dy)?(dx>=0?0:2):(dy>=0?1:3);
     const degrees=i=>net.adj[i].length;
@@ -97,15 +99,15 @@
       const muscleNeighbors=ns.filter(j=>kind(g[j])===7).length, motorNeighbors=ns.filter(j=>kind(g[j])===4).length,
         carrierNeighbors=ns.filter(j=>kind(g[j])===3).length,supportNeighbors=ns.filter(j=>kind(g[j])===6).length;
       const junction=k===3?.18*muscleNeighbors/Math.max(1,d):k===4?.20*muscleNeighbors/Math.max(1,d):k===6?.18*muscleNeighbors/Math.max(1,d):k===7?.18*Math.min(1,(motorNeighbors+carrierNeighbors+supportNeighbors)/2):0;
-      const suitability=k===2?.36*exposed+.16*cues[sector(pos[i])]:k===3?.36*Math.min(1,d/6)+.24*(1-q):k===4?.34*exposed+.14*(1-cues[sector(pos[i])]):k===5?.25*(1-q)+.17*Math.min(1,d/6)+.14*(flow.waste[i]||0):k===6?.35*prepared.load[i]+.10*Math.min(1,d/4)+.08*(matrix[i]||0):.22*exposed+.16*ns.filter(j=>kind(g[j])===4||kind(g[j])===6).length/Math.max(1,d)+.10*cues[sector(pos[i])];
+      const suitability=k===2?.36*exposed+.16*cues[sector(pos[i])]:k===3?.36*Math.min(1,d/6)+.24*(1-q):k===4?.34*exposed+.14*(1-cues[sector(pos[i])]):k===5?.25*(1-q)+.17*Math.min(1,d/6)+.14*(flow.waste[i]||0):k===6?(developmental?.23:.35)*prepared.load[i]+.10*Math.min(1,d/4)+.08*(matrix[i]||0):.22*exposed+.16*ns.filter(j=>kind(g[j])===4||kind(g[j])===6).length/Math.max(1,d)+.10*cues[sector(pos[i])];
       // Shared local differentiation rule: need, neighborhood affinity, demand and inherited variability.
-      return needs[k-2]*.85+suitability+junction+Math.min(.16,same*.085)+(learning?CM.affinity(learned.state,i,k):0)+CS.affinity(social,i,k)+(genetic?G.affinity(genes.alleles[i]||0,k,flow,net,i):0)-.85*stats.counts[k]/Math.max(1,n)+.06*noise(i,k+80);
+      return needs[k-2]*.85+suitability+junction+Math.min(.16,same*.085)+(learning?CM.affinity(learned.state,i,k):0)+CS.affinity(social,i,k)+(genetic?G.affinity(genes.alleles[i]||0,k,flow,net,i):0)+(developmental?O.developmentalAffinity(g,net,flow,mechanical,i,k,locomotion,action):0)-.85*stats.counts[k]/Math.max(1,n)+.06*noise(i,k+80);
     };
     // Re-specialization is driven by the need signal, not a developmental clock.
     let change=null;
     for(let i=0;i<g.length;i++)if(g[i]&&i!==C){
       const old=kind(g[i]),scores=Array.from({length:6},(_,j)=>score(i,j+2));let best=2;for(let k=3;k<=7;k++)if(scores[k-2]>scores[best-2])best=k;
-      const gain=scores[best-2]-(old===1?.35:scores[old-2]+.16+(old===6?.12*(prepared.stiff[i]||0):0));
+      const gain=scores[best-2]-(old===1?.35:scores[old-2]+.16+(old===6?.12*(prepared.stiff[i]||0):old===7&&developmental?.10*(prepared.active[i]||0):0));
       if(best!==old&&gain>.10&&(!change||gain>change.gain))change={i,best,gain};
     }
     if(change&&p.energy>.47){next[change.i]=cell(change.best,signal(next[change.i]));if(change.best===6)local.stiff[change.i]=0;if(change.best!==6)local.stiff[change.i]=0;specialized++;spent+=.001;}
@@ -119,9 +121,9 @@
     else if(genetic&&n===Math.min(MAX,b.limit||MAX)&&material>=1&&p.energy>.65&&p.energy+p.reserve>.80){
       let replacement=null;
       for(const i of net.ids)if(i!==C&&((flow.nut[i]||0)<.42||(flow.waste[i]||0)>.28)){
-        const own=G.fitness(flow,net,i);
+        const own=localFitness(i);
         for(const j of net.adj[i])if((flow.nut[j]||0)>.60){
-          const gain=G.fitness(flow,net,j)-own;
+          const gain=localFitness(j)-own;
           if(gain>.20&&(!replacement||gain>replacement.gain))replacement={i,parent:j,gain};
         }
       }
@@ -149,7 +151,7 @@
           const parents=net.index.query(candidate,M.CONTACT);if(parents.some(j=>M.dist(candidate,pos[j])<.70))continue;
           const q=Math.max(...parents.map(j=>signal(next[j])));
           if(!parents.length||q<.28)continue;
-          const value=.43*q+.28*cues[sector(candidate)]+.22*Math.max(...parents.map(j=>kind(next[j])>=2?needs[kind(next[j])-2]:Math.max(...needs)))+.20*noise(i,a+94)+.14*Math.min(3,parents.length)-.12*net.pressure[i]+(genetic?.24*G.fitness(flow,net,i):0);
+          const value=.43*q+.28*cues[sector(candidate)]+.22*Math.max(...parents.map(j=>kind(next[j])>=2?needs[kind(next[j])-2]:Math.max(...needs)))+.20*noise(i,a+94)+.14*Math.min(3,parents.length)-.12*net.pressure[i]+(genetic?.24*localFitness(i):0);
           if(!best||value>best.value)best={candidate,q,value,parent:i};
         }
       }

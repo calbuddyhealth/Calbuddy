@@ -285,11 +285,12 @@
     return role===3?.022*demand[0]*(1+g)*social.throttle:role===5?.022*demand[1]*(1+g)*social.throttle:role===4?(.012*Math.max(...demand)*(1+g)+.045*Math.max(0,v)*(social.relaying[i]?1:.25))*social.throttle:0;
   }
   const collective=Object.freeze({valid:csValid,read:csRead,pack:csPack,signal:csSignal,learn:csLearn,inspect:csInspect,affinity:csAffinity});
-  function habitat(o,action){
+  function habitat(o,action,n=1){
     if(action===4||!directions[action])return {access:1,traction:1};
     const [x,y]=o.h,z=height(o),patch=targetFor(o,action),d=Math.hypot(x-patch[0],y-patch[1],z-patch[2]);
     // Ambient sector harvesting remains available to immature bodies; movement improves access.
-    return {access:clamp(1.16-.026*d,.82,1.16),traction:1-.35*Math.max(0,...obstacles.map(([a,b,c])=>clamp(1-(Math.hypot(x-a,y-b,z)-c)/2)))};
+    const diffuse=clamp(1.16-.026*d,.82,1.16),localized=clamp(1.20-.095*d,.30,1.20),dependence=clamp((n-1)/(n+36));
+    return {access:diffuse*(1-dependence)+localized*dependence,dependence,distance:d,traction:1-.35*Math.max(0,...obstacles.map(([a,b,c])=>clamp(1-(Math.hypot(x-a,y-b,z)-c)/2)))};
   }
   // Sense a nearby obstacle, and deflect around its edge rather than teleport past it.
   function steer(o,action){
@@ -336,10 +337,11 @@
         const dx=p[j][0]-p[i][0],dy=p[j][1]-p[i][1],dz=(p[j][2]||0)-(p[i][2]||0),d=Math.hypot(dx,dy,dz);
         return sum+Math.abs((dx*axis[0]+dy*axis[1]+dz*(axis[2]||0))/Math.max(.001,d));
       },0)/Math.max(1,neighbors.length);
-      const grip=paths.anchored.has(i)?1:.25,relay=paths.motor.has(i)?1:.18,carrier=paths.supplied(i)?1:.50;
-      tension+=prepared.active[i]*alignment*grip*relay*carrier;
+      const fiber=prepared.fiber?.[i],directional=fiber?.length===3?.45+.55*Math.abs(fiber[0]*axis[0]+fiber[1]*axis[1]+fiber[2]*(axis[2]||0)):1;
+      const grip=paths.anchored.has(i)?(prepared.stress ? .65+.35*(paths.anchorStrength[i]||0) : 1):.25,relay=paths.motor.has(i)?1:.18,carrier=paths.supplied(i)?1:.50;
+      tension+=prepared.active[i]*alignment*directional*grip*relay*carrier;
     }
-    const traction=habitat(o,action).traction,thrust=Math.min(.33,35*tension/n)*traction;
+    const traction=habitat(o,action,n).traction,thrust=Math.min(.33,35*tension/n)*traction;
     const drift=motion.drift.map(v=>v*2.5*traction);
     let dx=drift[0]+axis[0]*thrust,dy=drift[1]+axis[1]*thrust,dz=(drift[2]||0)+(axis[2]||0)*thrust;
     const magnitude=Math.hypot(dx,dy,dz),scale=magnitude>.42?.42/magnitude:1;dx*=scale;dy*=scale;dz*=scale;
@@ -362,32 +364,104 @@
     const muscles=net.ids.filter(i=>k(g[i])===7);
     // Local transport and structural support actually constrain usable muscle output.
     const supplied=i=>delivery.has(i)||net.adj[i].some(j=>delivery.has(j));
-    const anchored=new Set(support),chain=[...support];
+    const anchored=new Set(support),chain=[...support],anchorStrength=[];
+    for(const i of support)anchorStrength[i]=Math.max(...net.adj[i].filter(j=>k(g[j])===6).map(j=>o.stiff[j]||0));
     for(let at=0;at<chain.length;at++)for(const j of net.adj[chain[at]])if(k(g[j])===7&&!anchored.has(j)){anchored.add(j);chain.push(j);}
+    // Transmit the best local mineralized anchor strength across adjacent
+    // contractile cells with bounded attenuation; unmineralized support still works weakly.
+    for(let pass=0;pass<4;pass++)for(const i of muscles)if(anchored.has(i)){
+      anchorStrength[i]=Math.max(anchorStrength[i]||0,...net.adj[i].filter(j=>k(g[j])===7&&anchored.has(j)).map(j=>.78*(anchorStrength[j]||0)));
+    }
     const integrated=muscles.filter(i=>motor.has(i)&&anchored.has(i)&&supplied(i)&&isolation!==7);
     const mean=(xs,fn)=>r(xs.reduce((a,i)=>a+fn(i),0)/Math.max(1,xs.length));
-    return {motor,anchored,supplied,integrated,metrics:{
+    return {motor,anchored,anchorStrength,supplied,integrated,metrics:{
       motorReach:mean(muscles,i=>motor.has(i)?1:0),supportReach:mean(muscles,i=>anchored.has(i)?1:0),transportReach:mean(muscles,i=>supplied(i)?1:0),
       integratedMuscle:integrated.length,integratedMuscleFraction:r(integrated.length/Math.max(1,muscles.length)),
       integratedExcitation:mean(integrated,i=>o.exc[i]||0),
       integratedNutrients:mean(integrated,i=>o.nut[i]||0)
     }};
   }
+  // Local contact tensor derives a principal fiber from actual geometry, without a
+  // predefined front, joint, spine or target body. The sign is immaterial.
+  function principalFiber(g,p,net,i){
+    const vectors=net.adj[i].map(j=>{
+      const dx=p[j][0]-p[i][0],dy=p[j][1]-p[i][1],dz=(p[j][2]||0)-(p[i][2]||0),d=Math.hypot(dx,dy,dz);
+      return d>.001?[dx/d,dy/d,dz/d,k(g[j])===7||k(g[j])===6?1.4:1]:null;
+    }).filter(Boolean);
+    if(!vectors.length)return {axis:[0,0,0],coherence:0};
+    const tensor=[0,0,0,0,0,0,0,0,0];
+    for(const v of vectors)for(let a=0;a<3;a++)for(let b=0;b<3;b++)tensor[a*3+b]+=v[a]*v[b]*v[3];
+    const multiply=a=>[tensor[0]*a[0]+tensor[1]*a[1]+tensor[2]*a[2],tensor[3]*a[0]+tensor[4]*a[1]+tensor[5]*a[2],tensor[6]*a[0]+tensor[7]*a[1]+tensor[8]*a[2]];
+    const strength=a=>multiply(a).reduce((sum,v,i)=>sum+v*a[i],0);
+    let best=vectors[0],score=strength(best);for(const v of vectors){const q=strength(v);if(q>score+1e-8){best=v;score=q;}}
+    let axis=best.slice(0,3);
+    for(let z=0;z<4;z++){const f=multiply(axis),d=Math.hypot(...f);if(d<.001)break;axis=f.map(v=>v/d);}
+    const weight=vectors.reduce((a,v)=>a+v[3],0);
+    const coherence=clamp(strength(axis)/weight);
+    return {axis,coherence};
+  }
+  function developmentalStress(g,p,net,o,action){
+    const ids=net.ids,n=Math.max(1,ids.length),axis=steer(o,action),hab=habitat(o,action,n);
+    const meanExposure=ids.reduce((a,i)=>a+net.exposure[i],0)/n;
+    const drag=[],load=[],fiber=[],coherence=[],demand=action===4?0:clamp((1.16-hab.access)/.65);
+    const size=(n-1)/(n+36);
+    for(const i of ids){
+      const ns=net.adj[i],strain=ns.length?ns.reduce((a,j)=>a+Math.abs(M.dist(p[i],p[j])-(M.radius(g[i])+M.radius(g[j])-.025)),0)/ns.length:0;
+      // Balanced drag differential (zero net external translation) produces real contact strain.
+      const resistance=action===4?0:clamp(.16+.65*size+.24*(1-hab.traction))*(net.exposure[i]-meanExposure);
+      drag[i]=axis.map(v=>-v*resistance*.23);
+      load[i]=clamp(net.pressure[i]*.8+strain*2.7+Math.abs(resistance)*.55);
+      const f=principalFiber(g,p,net,i);fiber[i]=f.axis;coherence[i]=f.coherence;
+    }
+    return {load,drag,fiber,coherence,demand,dependence:hab.dependence||0,access:hab.access};
+  }
+  // Role choice responds to actual local resources, contact geometry, strained load
+  // paths and missing motor/structural functions. Useful tissue is more expensive
+  // than an unspecialized cell; unconnected muscle is not rewarded by its category.
+  function developmentalAffinity(g,net,stock,stress,i,role,locomotion,action){
+    const ns=net.adj[i],n=Math.max(1,ns.length),supplied=clamp((stock.nut[i]||0)*1.4),shares=role=>ns.filter(j=>k(g[j])===role).length/n;
+    const support=shares(6),motor=shares(4),carrier=shares(3),muscle=shares(7),load=stress.load[i]||0;
+    const need=action===4?0:clamp(.58*stress.demand+.42*clamp(1-(Math.max(0,locomotion.progress)/.18)));
+    const stressRelief=clamp(load*(.35+.65*supplied));
+    // Marginal structural benefit falls when a cell already has a supplied support network.
+    if(role===6)return .20*stressRelief*(1-support)+.20*muscle*supplied*(1-support)-.18*support*load-.08*(1-supplied);
+    if(role===5)return .16*load*(1-shares(5))+.12*(stock.waste[i]||0);
+    if(role===7)return need*(.27*supplied*(.25+.75*(stress.coherence[i]||0))+.32*support+.18*motor+.12*carrier)-.14*(1-supplied)-.08*(1-Math.min(1,(support+motor+carrier)*2));
+    if(role===3)return .19*muscle*(1-supplied);
+    if(role===4)return .17*muscle*need;
+    return 0;
+  }
+  function tissueArchitecture(g,net,o,p){
+    const cluster=role=>{
+      const ids=net.ids.filter(i=>k(g[i])===role),visited=new Set();let largest=0,clusters=0,span=0;
+      for(const i of ids)if(!visited.has(i)){
+        const q=[i];visited.add(i);let lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity];
+        for(let k0=0;k0<q.length;k0++){const j=q[k0],a=p[j];for(let d=0;d<3;d++){lo[d]=Math.min(lo[d],a[d]||0);hi[d]=Math.max(hi[d],a[d]||0);}for(const h of net.adj[j])if(k(g[h])===role&&!visited.has(h)){visited.add(h);q.push(h);}}
+        largest=Math.max(largest,q.length);if(q.length>=3)clusters++;
+        span=Math.max(span,Math.hypot(...hi.map((v,d)=>v-lo[d])));
+      }return {cells:ids.length,largest,clusters,span:r(span)};
+    };
+    const support=cluster(6),muscle=cluster(7),fibers=net.ids.filter(i=>k(g[i])===7),coherence=fibers.reduce((a,i)=>a+principalFiber(g,p,net,i).coherence,0)/Math.max(1,fibers.length);
+    const mineralized=net.ids.filter(i=>k(g[i])===6&&(o.stiff[i]||0)>=2/7).length;
+    const access=Array.from({length:4},(_,a)=>habitat(o,a,net.ids.length).access);
+    return {support,muscle,mineralized,meanFiberCoherence:r(coherence),resourceAccess:access.map(r),spatialDependence:r(habitat(o,0,net.ids.length).dependence||0)};
+  }
   // Local sensory/contractile excitation and load-dependent mineral deposition.
-  function prepare(g,p,net,o,energy,action,t,cues,isolation,gait=1,policy=null){
+  function prepare(g,p,net,o,energy,action,t,cues,isolation,gait=1,policy=null,alleles=null,developmental=true){
     const pattern=GAITS[gait]||GAITS[1],stiff=o.stiff.slice(),exc=o.exc.slice(),active=[],load=[],axis=steer(o,action);
-    const ids=net.ids,paths=integration(g,net,o,isolation);let mineralCost=0,work=0,contraction=0;
+    const ids=net.ids,paths=integration(g,net,o,isolation),stress=developmental?developmentalStress(g,p,net,o,action):null,deposits=[];let mineralCost=0,work=0,contraction=0;
     for(const i of ids){
       const role=k(g[i]),ns=net.adj[i],s=signal(g[i]),q=o.nut[i]||0,conserving=policy?.[i]===0;
       const strain=ns.length?ns.reduce((a,j)=>a+Math.abs(M.dist(p[i],p[j])-(M.radius(g[i])+M.radius(g[j])-.025)),0)/ns.length:0;
-      load[i]=clamp(net.pressure[i]*.8+strain*2.7);
+      load[i]=stress?stress.load[i]:clamp(net.pressure[i]*.8+strain*2.7);
+      const expression=geneExpression(alleles?.[i]||0);
       if(role===6){
         const prev=stiff[i]||0;
         // Quantized material accumulates only where loaded and supplied; underuse permits resorption.
         let next=prev;
-        if(isolation!==6&&energy>.45&&q>.20&&load[i]>.075&&(!conserving||load[i]>.16)&&root.AriLife.noise(i,t,142)<clamp(load[i]*1.8+.12))next=clamp(prev+1/7);
+        if(isolation!==6&&energy>.45&&q>.20&&load[i]>.075&&(!conserving||load[i]>.16)&&root.AriLife.noise(i,t,142)<clamp(load[i]*1.8*(developmental?expression.mineralResponse:1)+.12))next=clamp(prev+1/7);
         else if(load[i]<.04&&root.AriLife.noise(i,t,143)<.16)next=clamp(prev-1/7);
-        stiff[i]=Math.round(next*7)/7;mineralCost+=Math.max(0,stiff[i]-prev)*.00045;
+        stiff[i]=Math.round(next*7)/7;if(stiff[i]>prev)deposits.push({i,prev,cost:(stiff[i]-prev)*.00045,priority:load[i]*q});
       }else stiff[i]=0;
       const linked=ns.filter(j=>k(g[j])===4||k(g[j])===7),relay=isolation===4?0:linked.reduce((a,j)=>a+(o.exc[j]||0),0)/Math.max(1,linked.length);
       const wave=.5+.5*Math.sin(t*pattern.frequency-(p[i][0]*axis[0]+p[i][1]*axis[1]+(p[i][2]||0)*(axis[2]||0))*pattern.wavelength);
@@ -397,14 +471,19 @@
         // Intrinsic twitch remains possible; coordinated movement requires sensory relay,
         // nutrient delivery and a load-bearing attachment path.
         const motorDrive=paths.motor.has(i)&&isolation!==4?exc[i]:0;
-        const anchor=paths.anchored.has(i)?1:.36,carrier=paths.supplied(i)?1:.60;
-        active[i]=clamp((motorDrive*.88+wave*.12)*s*(.15+.85*q)*anchor*carrier);
-        work+=active[i]*.00035;contraction+=active[i];
+        const anchor=paths.anchored.has(i)?(developmental?.65+.35*(paths.anchorStrength[i]||0):1):.36,carrier=paths.supplied(i)?1:.60;
+        active[i]=clamp((motorDrive*.88+wave*.12)*s*(.15+.85*q)*anchor*carrier*(developmental?expression.motorGain:1));
+        work+=active[i]*.00035*(developmental?expression.motorCost:1);contraction+=active[i];
       }else active[i]=0;
+    }
+    // Allocate the actual bounded mineral budget by measured supplied load,
+    // not cell index; unbudgeted deposits never appear.
+    for(const d of deposits.sort((a,b)=>b.priority-a.priority||a.i-b.i)){
+      if(mineralCost+d.cost<=.002)mineralCost+=d.cost;else stiff[d.i]=d.prev;
     }
     // Hard energy ceiling prevents contraction from draining an organism in one cycle.
     const scale=work>.004?.004/work:1;if(scale<1)for(const i of ids)active[i]*=scale;
-    return {stiff,exc,active,load,work:work>0?Math.max(.0001,r(Math.min(work,.004))):0,mineralCost:r(Math.min(.002,mineralCost)),contraction:r(contraction*scale/Math.max(1,ids.filter(i=>k(g[i])===7).length)),axis,gripPhase:Math.sin(t*pattern.frequency)>0?1:-1};
+    return {stiff,exc,active,load,stress,fiber:stress?.fiber,drag:stress?.drag,work:work>0?Math.max(.0001,r(Math.min(work,.004))):0,mineralCost:r(Math.min(.002,mineralCost)),contraction:r(contraction*scale/Math.max(1,ids.filter(i=>k(g[i])===7).length)),axis,gripPhase:Math.sin(t*pattern.frequency)>0?1:-1};
   }
   // Revision 13: four inheritable regulatory loci, packed into 4 bits per
   // occupied cell (no per-cell objects in persistence). A mutation flips one
@@ -437,7 +516,7 @@
     state.alleles[child]=genotype;if(turnover)state.t[2]++;
   }
   function geneExpression(a=0){
-    return {capture:(a&1?1.23:1)*(a&4?.82:1),upkeep:(a&4?.80:1)*(1+(a&1?.17:0)+(a&2?.13:0)+(a&8?.10:0)),clearance:a&2?1.40:1,exchange:a&8?.032:0};
+    return {capture:(a&1?1.23:1)*(a&4?.82:1),upkeep:(a&4?.80:1)*(1+(a&1?.17:0)+(a&2?.13:0)+(a&8?.10:0)),clearance:a&2?1.40:1,exchange:a&8?.032:0,mineralResponse:a&4?1.35:1,motorGain:(a&8?1.20:1)*(a&4?.82:1),motorCost:a&8?1.14:1};
   }
   // Parent fitness is measured resource retention and waste, with local mechanical
   // fitness. No allele has a hard-coded reproductive score.
@@ -505,7 +584,7 @@
     const attachments=muscle.reduce((a,i)=>a+net.adj[i].filter(j=>k(g[j])===6).length,0);
     const stiffness=isolation===6?0:support.reduce((a,i)=>a+(o.stiff[i]||0)*Math.min(1,net.adj[i].length/3),0)/Math.max(1,support.length);
     const transport=ids.filter(i=>k(g[i])===3),conduits=transport.reduce((a,i)=>a+net.adj[i].filter(j=>j>i&&k(g[j])===3).length,0);
-    return {...integration(g,net,o,isolation).metrics,supportStrain,skeletalLinks,contractileLinks,motorLinks,attachments,conduits,stiffness:r(stiffness),nutrients:r(ids.reduce((a,i)=>a+(o.nut[i]||0),0)/n),waste:r(ids.reduce((a,i)=>a+(o.waste[i]||0),0)/n),excitation:r(ids.reduce((a,i)=>a+(o.exc[i]||0),0)/n),x:o.h[0],y:o.h[1],z:height(o),distance:o.h[2],lastDistance:o.h[3],work:o.h[4],flux:o.h[5],clearance:o.h[6],intake:o.h[7],contraction:o.h[8],load:o.h[9]};
+    return {...integration(g,net,o,isolation).metrics,...(p?{architecture:tissueArchitecture(g,net,o,p)}:{}),supportStrain,skeletalLinks,contractileLinks,motorLinks,attachments,conduits,stiffness:r(stiffness),nutrients:r(ids.reduce((a,i)=>a+(o.nut[i]||0),0)/n),waste:r(ids.reduce((a,i)=>a+(o.waste[i]||0),0)/n),excitation:r(ids.reduce((a,i)=>a+(o.exc[i]||0),0)/n),x:o.h[0],y:o.h[1],z:height(o),distance:o.h[2],lastDistance:o.h[3],work:o.h[4],flux:o.h[5],clearance:o.h[6],intake:o.h[7],contraction:o.h[8],load:o.h[9]};
   }
-  root.AriOrganogenesis=Object.freeze({cellMind,collective,genetics,effective,legacy,read,pack,integration,prepare,flow,inspect,habitat,move,steer,locomote,patches,patchPositions,obstacles,GAITS});
+  root.AriOrganogenesis=Object.freeze({cellMind,collective,genetics,developmentalStress,developmentalAffinity,principalFiber,tissueArchitecture,effective,legacy,read,pack,integration,prepare,flow,inspect,habitat,move,steer,locomote,patches,patchPositions,obstacles,GAITS});
 })(globalThis);

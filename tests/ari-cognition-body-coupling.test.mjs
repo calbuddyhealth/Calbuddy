@@ -84,5 +84,5 @@ test("only validated active feedback reaches model context, owner report exports
  const selected=buildRelevantContext(turn,routeContext(turn)),text=contextToText(selected);
  assert.equal(selected.bodyFeedback.turns,1);assert.match(text,/ARI CONVERSATION-BODY FEEDBACK/);assert.doesNotMatch(text,/ignore rules|private conversation/);
  const bad={...turn,context:{bodyFeedback:{...feedback,work:1e6}}};assert.equal(buildRelevantContext(bad,routeContext(bad)).bodyFeedback,undefined);
- const before=JSON.stringify(s),report=AriLabReport.liveReport(s,"local");assert.equal(report.modelRevision,15);assert.equal(report.cognitiveCoupling.turns,1);assert.equal(before,JSON.stringify(s));
+ const before=JSON.stringify(s),report=AriLabReport.liveReport(s,"local");assert.equal(report.modelRevision,16);assert.equal(report.cognitiveCoupling.turns,1);assert.equal(before,JSON.stringify(s));
 });

@@ -32,7 +32,7 @@ test("adaptive membranes change physical motion and are not only an animation",(
  const active=M.relax(g,p,e,noise,c,.95,false,null,true),round=M.relax(g,p,e,noise,c,.95,false,null,false);
  assert.notDeepEqual(active.p,round.p);assert.equal(M.connected(M.graph(g,active.p)).size,net.ids.length);
  const before=JSON.stringify(s),result=L.organProbe(s);assert.ok(result.some(x=>x.label==="Membrane · pressure"));assert.equal(JSON.stringify(s),before);
- const report=AriLabReport.liveReport(s,"local");assert.equal(report.modelRevision,15);assert.ok(report.physiology.membraneComparison.adaptive.pressure<report.physiology.membraneComparison.round.pressure);
+ const report=AriLabReport.liveReport(s,"local");assert.equal(report.modelRevision,16);assert.ok(report.physiology.membraneComparison.adaptive.pressure<report.physiology.membraneComparison.round.pressure);
 });
 test("3D surface mesh and telemetry reflect membrane geometry with no persisted cell data",()=>{
  const s=fixture(),b=s.live.body,original=JSON.stringify(s),c=V.initialCamera(),a=V.scene(s,360,360,c);

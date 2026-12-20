@@ -143,7 +143,8 @@
         const target=clamp(.6*base+.4*directional,.88*base,1.10*base);
         const same=kind(g[i])===kind(g[j]),scaffold=(matrix[i]+matrix[j])/2;
         const rigid=org?.isolateSupport?0:Math.max(org?.stiff?.[i]||0,org?.stiff?.[j]||0);
-        const muscle=Math.max(org?.active?.[i]||0,org?.active?.[j]||0);
+        const projection=i=>{const a=org?.fiber?.[i];return a&&d>.001?.25+.75*((a[0]*dx+a[1]*dy+a[2]*dz)/d)**2:1;};
+        const muscle=Math.max((org?.active?.[i]||0)*projection(i),(org?.active?.[j]||0)*projection(j));
         // Stiffened contacts resist deformation; powered muscle changes tensile force.
         const force=(d<target?-(target-d)*(4.2+rigid*3):(d-target)*(.18+(same?.18:0)+.14*scaffold+rigid*1.5)*Math.max(0,(1.65-d)/.65))+(d<=CONTACT?muscle*.46:0);
         const ux=d>.001?dx/d:Math.cos(noise(i,j)*Math.PI*2),uy=d>.001?dy/d:Math.sin(noise(i,j)*Math.PI*2);
@@ -155,6 +156,7 @@
         f[i][0]+=motility*(cues[0]-cues[2])+Math.cos(ang)*.055;
         f[i][1]+=motility*(cues[1]-cues[3])+Math.sin(ang)*.055;
         f[i][2]+=motility*(org?.axis?.[2]||0)+(noise(i,step+113)-.5)*.11;
+        if(org?.drag?.[i])for(let j=0;j<3;j++)f[i][j]+=org.drag[i][j];
         const grip=motor?clamp(.5+.48*org.gripPhase*Math.tanh((p[i][0]*org.axis[0]+p[i][1]*org.axis[1]+z(p[i])*(org.axis[2]||0))*.65)):0;
         const mobility=.32*active*(1-.55*matrix[i])*(1-.67*grip),dx=clamp(f[i][0]*mobility,-.10,.10),dy=clamp(f[i][1]*mobility,-.10,.10);
         trial[i]=[quant(p[i][0]+dx),quant(p[i][1]+dy),quant(Math.max(-8,Math.min(7.75,z(p[i])+clamp(f[i][2]*mobility,-.10,.10))))];
