@@ -58,7 +58,7 @@
     let material=Math.min(12,b.material+matter),births=b.births,losses=b.losses,specialized=b.specialized;
     let n=stats.n,spent=0,grew=0;
     const view=geometry(b,adaptive),raw={p:view.p.map(a=>a.slice()),e:view.e},organ=view.organ,initialNet=view.net,isolation=b.remaining?b.isolation:0;
-    const social=CS.signal(g,initialNet,organ,b.collective,learning&&cooperation&&p.energy>=.20,p.energy);
+    const social=CS.signal(g,initialNet,organ,b.collective,learning&&cooperation&&p.energy>=.20,p.energy,{tick:t,rest:action===4,cellMind:b.cellMind});
     const plan=CM.plan(g,initialNet,organ,b.cellMind,noise,p.energy,learning,social);
     const prepared=O.prepare(g,raw.p,initialNet,organ,p.energy,action,t,cues,isolation,gait,plan.actions);
     // Mineral deposition requires acquired matter. Do not create support material from nothing.

@@ -66,7 +66,7 @@
     return out;
   }
   function cmPlan(g,net,o,raw,noise,energy,enabled=true,social=null){
-    const next=cmRead(g,raw),seen=cmObserve(net,o),actions=[],predictions=[],errors=[],trend=[],support=[],trials=[],individual=[],counts=[0,0,0];let shared=0,observed=0,naiveError=0;
+    const next=cmRead(g,raw),seen=cmObserve(net,o),actions=[],predictions=[],errors=[],trend=[],support=[],trials=[],individual=[],counts=[0,0,0];let shared=0,observed=0,naiveError=0,reflexes=0;
     for(const i of net.ids){
       const m=next.memory[i],count=m[5]%16,previous=m[0]/63,oldTrend=cmValue(m[1],.5),actual=seen[i].stress;
       const error=count?Math.abs(actual-clamp(previous+oldTrend)):0;
@@ -77,7 +77,11 @@
       predictions[i]=clamp(actual+trend[i]);
     }
     for(const i of net.ids){
-      const m=next.memory[i],a=seen[i],ns=net.adj[i],experienced=ns.filter(j=>next.memory[j][5]%16>=3);
+      const m=next.memory[i],a=seen[i],ns=net.adj[i];
+      // Read only the strongest relayed contacts and a small rotating local sample.
+      // Physical stock sensing and mechanics still use the complete contact graph.
+      const partners=social?.enabled&&social.efficient&&ns.length>4?[...new Set([...(social.sources[i]||[]).filter(j=>j>=0),...Array.from({length:2},(_,k)=>ns[(i+social.tick+k)%ns.length])])]:ns;
+      const experienced=partners.filter(j=>next.memory[j][5]%16>=3);
       // Only local contacts transmit compressed forecast and learned action values.
       const warning=experienced.reduce((v,j)=>v+Math.max(0,predictions[j]-seen[j].stress),0)/Math.max(1,experienced.length);
       const peerQ=k=>experienced.reduce((v,j)=>v+cmValue(next.memory[j][2+k],CM_SCALE),0)/Math.max(1,experienced.length);
@@ -89,7 +93,7 @@
       const urgency=Math.max(a.deficit,predictions[i]);
       const priors=[.042*urgency,.045*spread+.021*warning,.10*a.waste];
       const scores=priors.map((v,k)=>v+.78*cmValue(m[2+k],CM_SCALE)+.22*peerQ(k));
-      let choice=scores.indexOf(Math.max(...scores));const explore=noise(i,238)<.10;
+      let choice=scores.indexOf(Math.max(...scores));const explore=noise(i,238)<(social?.enabled&&social.efficient&&social.rest?.025:.10);
       if(explore)choice=Math.min(2,Math.floor(noise(i,239)*3));
       individual[i]=choice;
       if(!explore&&social?.enabled&&ns.length){
@@ -100,9 +104,15 @@
         scores[2]+=.055*remote[1]*clamp(a.waste/.15)*cooperativity;
         choice=scores.indexOf(Math.max(...scores));
       }
+      // Local emergency reflexes do not need a relayed signal or whole-body order.
+      // They use the existing paid exchange/clear actions; no free nutrient/energy.
+      if(social?.enabled&&social.efficient){
+        const reflex=a.waste>.60?2:(o.nut[i]>.45&&ns.some(j=>o.nut[j]<.12)?1:-1);
+        if(reflex>=0){choice=reflex;reflexes++;}
+      }
       actions[i]=choice;trials[i]=explore;counts[choice]++;
     }
-    return {next,seen,actions,individual,predictions,errors,trend,support,trials,shared,observed,naiveError,counts,noise,enabled:enabled&&energy>=.20};
+    return {next,seen,actions,individual,predictions,errors,trend,support,trials,shared,observed,naiveError,counts,noise,reflexes,enabled:enabled&&energy>=.20};
   }
   function cmLearn(g,net,plan,after,effort){
     if(!plan.enabled)return {state:plan.next,cost:0};
@@ -146,50 +156,86 @@
   // in five characters per cell. Fractional quantization uses reproducible
   // stochastic rounding, avoiding the old small-reward dead zone.
   // Contact conductance depends on both endpoints; no dense edge matrix or leader.
-  const CS_ZERO=[0,0,256,256],CS_METRICS=14;
+  const CS_ZERO=[0,0,256,256],CS_METRICS=24;
   const csValue=q=>(clamp(q,1,511)-256)/255;
   const csCode=(v,u=.5)=>{const q=clamp(256+255*v,1,511),base=Math.floor(q);return base+(u<q-base?1:0);};
   function csValid(g,raw){
     const v=raw?.v,n=M.ids(g).length;
-    return (v===1||v===2)&&typeof raw.c==="string"&&raw.c.length===n*(v===2?5:3)&&/^[A-Za-z0-9_-]+$/.test(raw.c)&&Array.isArray(raw.t)&&raw.t.length===(v===2?CS_METRICS:10)&&raw.t.every(Number.isFinite);
+    return (v===1||v===2||v===3)&&typeof raw.c==="string"&&raw.c.length===n*(v===1?3:5)&&/^[A-Za-z0-9_-]+$/.test(raw.c)&&Array.isArray(raw.t)&&raw.t.length===(v===3?CS_METRICS:v===2?14:10)&&raw.t.every(Number.isFinite);
   }
   function csRead(g,raw){
     const ok=csValid(g,raw),memory=[],version=ok?raw.v:0;
     M.ids(g).forEach((i,j)=>{
       if(!ok){memory[i]=CS_ZERO.slice();return;}
-      const a=[...raw.c.slice(j*(version===2?5:3),(j+1)*(version===2?5:3))].map(x=>A.indexOf(x));
+      const a=[...raw.c.slice(j*(version===1?3:5),(j+1)*(version===1?3:5))].map(x=>A.indexOf(x));
       if(version===1){memory[i]=[a[0],a[1],csCode(cmValue(a[2],1)),256];return;}
       const packed=a[2]*4096+a[3]*64+a[4];memory[i]=[a[0],a[1],Math.max(1,packed>>9),Math.max(1,packed&511)];
     });
     const t=ok?raw.t:[];
-    return {memory,t:[...Array.from({length:5},(_,i)=>cmInt(t[i])),r(finite(t[5],-1,1)),r(finite(t[6],0,.0003)),r(finite(t[7],0,1000)),r(finite(t[8],0,1000)),cmInt(t[9]),cmInt(t[10]),r(finite(t[11],0,1)),r(finite(t[12],0,1)),cmInt(t[13])]};
+    return {memory,t:[...Array.from({length:5},(_,i)=>cmInt(t[i])),r(finite(t[5],-1,1)),r(finite(t[6],0,.0003)),r(finite(t[7],0,1000)),r(finite(t[8],0,1000)),cmInt(t[9]),cmInt(t[10]),r(finite(t[11],0,1)),r(finite(t[12],0,1)),cmInt(t[13]),...Array.from({length:10},(_,i)=>cmInt(t[14+i]))]};
   }
-  function csPack(g,m){return {v:2,c:M.ids(g).map(i=>{
+  function csPack(g,m){return {v:3,c:M.ids(g).map(i=>{
     const [a,b,q,v]=m.memory[i]||CS_ZERO,packed=Math.max(1,cmInt(q,511))*512+Math.max(1,cmInt(v,511));
     return A[cmInt(a,63)]+A[cmInt(b,63)]+A[packed>>12]+A[(packed>>6)&63]+A[packed&63];
   }).join(""),t:m.t.slice()};}
   const csNeed=(o,i)=>[clamp((.55-(o.nut[i]||0))/.55),clamp(((o.waste[i]||0)-.12)/.88)];
-  function csSignal(g,net,o,raw,enabled,energy=1){
-    const old=csRead(g,raw),next={memory:old.memory.map(m=>m.slice()),t:old.t.slice()},channels=[],remote=[],gain=[],relay=[],sources=[],relaying=[];
-    let relayed=0,messages=0;
-    const throttle=enabled?(.20+.80*clamp((energy-.20)/.55)):0;
-    if(!enabled)return {next,channels,remote,gain,relay,sources,relaying,relayed,messages,throttle,enabled:false};
+  function csSignal(g,net,o,raw,enabled,energy=1,options={}){
+    const old=csRead(g,raw),next={memory:old.memory.map(m=>m.slice()),t:old.t.slice()},channels=[],remote=[],gain=[],relay=[],sources=[],relaying=[],emitting=[];
+    const efficient=options.efficient!==false,tick=Number.isInteger(options.tick)?options.tick:old.t[13],rest=!!options.rest;
+    let relayed=0,messages=0,candidates=0,inhibited=0,pruned=0,warnings=0,senders=0;
+    const throttle=enabled?(.20+.80*clamp((energy-.20)/.55))*(efficient&&rest?.68:1):0;
+    if(!enabled)return {next,channels,remote,gain,relay,sources,relaying,relayed,messages,candidates,inhibited,pruned,warnings,senders,throttle,efficient,rest,tick,enabled:false};
+    const mind=efficient&&options.cellMind?cmRead(g,options.cellMind).memory:null,observations=mind?cmObserve(net,o):null;
+    // Event-driven pulses: high-priority messages bypass cadence. Mild requests
+    // are refreshed at bounded, staggered intervals rather than repeatedly broadcast.
+    for(const i of net.ids){
+      const m=old.memory[i],strength=Math.max(m[0],m[1])/63;
+      const urgent=strength>=.40,interval=strength>=.18?2:strength>=.06?3:5;
+      emitting[i]=strength>0&&(!efficient||urgent||(tick+i)%Math.max(1,interval+(rest?1:0)+(throttle<.45?1:0))===0);
+      if(emitting[i])senders++;
+    }
     for(const i of net.ids){
       const m=old.memory[i],local=csNeed(o,i),ns=net.adj[i],trust=csValue(m[2]),learnedRelay=csValue(m[3]);
-      gain[i]=trust;relay[i]=learnedRelay;
-      const received=[0,0],from=[-1,-1];
-      // Only previous neighboring signals can cross a contact. Conductance is
-      // computed locally from both endpoint memories and the available energy.
-      for(const j of ns){
-        const p=old.memory[j],conductance=clamp((.74+.05*(trust+csValue(p[2]))+.045*(learnedRelay+csValue(p[3])))*(.82+.18*throttle),.40,.91);
-        for(let k=0;k<2;k++){const v=Math.floor(p[k]*conductance)/63;if(v>received[k]){received[k]=v;from[k]=j;}}
-        if(p[0]||p[1])messages++;
+      if(mind){const h=mind[i],actual=observations[i].stress,previous=h[0]/63,trend=cmValue(h[1],.5);
+        // A rising, reasonably accurate prior stress forecast advances a
+        // near-threshold local request. No imaginary resources or damage.
+        if(h[5]%16>=3&&trend>.012&&Math.abs(actual-clamp(previous+trend))<=Math.abs(actual-previous)+.004){
+          const k=(1-o.nut[i])*.58>(o.waste[i]||0)*.25?0:1;
+          const near=k===0?o.nut[i]<.65:(o.waste[i]||0)>.08;
+          if(near){local[k]=clamp(local[k]+Math.min(.12,.55*trend));warnings++;}
+        }
       }
-      remote[i]=received;sources[i]=from;channels[i]=local.map((v,k)=>Math.max(v,received[k]));
+      gain[i]=trust;relay[i]=learnedRelay;
+      const received=[0,0],from=[-1,-1];let competing=0;
+      for(const j of ns){
+        const p=old.memory[j],strength=Math.max(p[0],p[1])/63;
+        if(!strength)continue;
+        candidates++;
+        if(!emitting[j])continue;
+        const sourceGain=csValue(p[2]),sourceRelay=csValue(p[3]);
+        // Functional pruning only: poor endpoints skip weak, nonurgent packets.
+        // Emergency requests still travel; no anatomical contact is destroyed.
+        if(efficient&&strength<.40&&sourceRelay+learnedRelay<-.48){pruned++;continue;}
+        competing++;
+        const conductance=clamp((.74+.05*(trust+sourceGain)+.045*(learnedRelay+sourceRelay))*(.82+.18*throttle),.40,.91);
+        for(let k=0;k<2;k++){const v=Math.floor(p[k]*conductance)/63;if(v>received[k]){received[k]=v;from[k]=j;}}
+        if(!efficient)messages++;
+      }
+      if(efficient){
+        // At most one winning contact per request channel. Duplicate weak traffic
+        // is inhibited by local crowding; urgent requests remain unsuppressed.
+        const unique=new Set(from.filter(j=>j>=0));messages+=unique.size;
+        const competition=clamp((competing-2)/8);
+        for(let k=0;k<2;k++)if(received[k]>0&&received[k]<.30&&competition>0){received[k]*=1-.35*competition;inhibited++;}
+      }
+      remote[i]=received;sources[i]=from;
+      // Small decaying trace bridges intermittent pulses without creating new
+      // information; source signals still travel only one physical hop per cycle.
+      channels[i]=local.map((v,k)=>Math.max(v,received[k],efficient?Math.floor(m[k]*.35)/63:0));
       next.memory[i]=[...channels[i].map(v=>Math.round(v*63)),m[2],m[3]];
       relaying[i]=received.some((v,k)=>v>local[k]+.025);if(relaying[i])relayed++;
     }
-    return {next,channels,remote,gain,relay,sources,relaying,relayed,messages,throttle,enabled:true};
+    return {next,channels,remote,gain,relay,sources,relaying,relayed,messages,candidates,inhibited,pruned,warnings,senders,throttle,efficient,rest,tick,enabled:true};
   }
   function csLearn(g,net,plan,social,after,flow){
     if(!social.enabled)return {state:social.next,cost:0};
@@ -222,15 +268,17 @@
     }
     for(const i of net.ids){if(!count[i])continue;const m=social.next.memory[i],old=csValue(m[3]),target=clamp(credit[i]/count[i],-1,1),q=csCode(old+.24*(target-old),noise(i,242));relayUpdates+=q!==m[3]?1:0;m[3]=q;}
     // Shortage throttles optional cooperation overhead, not core metabolism.
+    // Charge modeled energy only for routed messages, actual cooperative activity
+    // and a bounded maintenance overhead. Dense control retains revision 11 cost.
     const cost=r(Math.min(.0003,.00003+.00015*social.messages/Math.max(1,n*4)+.00009*cooperators/n)*social.throttle);
-    social.next.t=[Math.min(1e7,t[0]+1),Math.min(1e7,t[1]+social.messages),Math.min(1e7,t[2]+social.relayed),Math.min(1e7,t[3]+cooperators),Math.min(1e7,t[4]+updates),r(reward/Math.max(1,cooperators)),cost,r(flow.coordinatedFlux||0),r(flow.coordinatedClearance||0),Math.min(1e7,t[9]+changed),Math.min(1e7,t[10]+relayUpdates),r(social.throttle),r(clamp((flow.coordinatedUtility||0)/n)),Math.min(1e7,t[13]+1)];
+    social.next.t=[Math.min(1e7,t[0]+1),Math.min(1e7,t[1]+social.messages),Math.min(1e7,t[2]+social.relayed),Math.min(1e7,t[3]+cooperators),Math.min(1e7,t[4]+updates),r(reward/Math.max(1,cooperators)),cost,r(flow.coordinatedFlux||0),r(flow.coordinatedClearance||0),Math.min(1e7,t[9]+changed),Math.min(1e7,t[10]+relayUpdates),r(social.throttle),r(clamp((flow.coordinatedUtility||0)/n)),Math.min(1e7,t[13]+1),Math.min(1e7,t[14]+(social.efficient?1:0)),Math.min(1e7,t[15]+social.candidates),Math.min(1e7,t[16]+Math.max(0,social.candidates-social.messages)),Math.min(1e7,t[17]+social.inhibited),Math.min(1e7,t[18]+social.pruned),Math.min(1e7,t[19]+social.warnings),Math.min(1e7,t[20]+(plan.reflexes||0)),Math.min(1e7,t[21]+(social.efficient&&social.rest?1:0)),cmInt(social.candidates),cmInt(social.messages)];
     return {state:social.next,cost};
   }
   function csInspect(g,net,raw){
     const {memory,t}=csRead(g,raw),ids=net.ids,n=Math.max(1,ids.length);
     let active=0,learned=0,learnedRelays=0,links=0,resource=0,waste=0,trust=0,relay=0;
     for(const i of ids){const [a,b,c,d]=memory[i];if(a||b)active++;if(c!==256)learned++;if(d!==256)learnedRelays++;resource+=a/63;waste+=b/63;trust+=csValue(c);relay+=csValue(d);for(const j of net.adj[i])if(j>i&&(a||b||memory[j][0]||memory[j][1]))links++;}
-    return {cells:ids.length,signalingCells:active,learnedCooperationCells:learned,learnedRelayCells:learnedRelays,signalingContacts:links,meanResourceRequest:r(resource/n),meanWasteRequest:r(waste/n),meanCooperationGain:r(trust/n),meanRelayGain:r(relay/n),cycles:t[0],messages:t[1],relayedCellCycles:t[2],cooperativeActions:t[3],cooperationUpdates:t[4],lastMeanReward:t[5],lastEnergyCost:t[6],lastCoordinatedFlux:t[7],lastCoordinatedClearance:t[8],changedDecisions:t[9],relayUpdates:t[10],lastEnergyThrottle:t[11],lastTargetedBenefit:t[12],precisionCycles:t[13],bytes:ids.length*5,precisionBits:9};
+    return {cells:ids.length,signalingCells:active,learnedCooperationCells:learned,learnedRelayCells:learnedRelays,signalingContacts:links,meanResourceRequest:r(resource/n),meanWasteRequest:r(waste/n),meanCooperationGain:r(trust/n),meanRelayGain:r(relay/n),cycles:t[0],messages:t[1],relayedCellCycles:t[2],cooperativeActions:t[3],cooperationUpdates:t[4],lastMeanReward:t[5],lastEnergyCost:t[6],lastCoordinatedFlux:t[7],lastCoordinatedClearance:t[8],changedDecisions:t[9],relayUpdates:t[10],lastEnergyThrottle:t[11],lastTargetedBenefit:t[12],precisionCycles:t[13],efficientCycles:t[14],candidateMessages:t[15],suppressedMessages:t[16],inhibitedChannels:t[17],prunedContactAttempts:t[18],predictiveWarnings:t[19],reflexActions:t[20],consolidationCycles:t[21],lastCandidateMessages:t[22],lastTransmittedMessages:t[23],lastSuppressionRatio:t[22]?r(1-t[23]/Math.max(t[22],t[23])):0,bytes:ids.length*5,precisionBits:9};
   }
   function csAffinity(social,i,role){
     if(!social.enabled)return 0;const demand=social.remote[i]||[0,0],g=social.gain[i]||0,v=social.relay[i]||0;
@@ -359,7 +407,7 @@
     return {stiff,exc,active,load,work:work>0?Math.max(.0001,r(Math.min(work,.004))):0,mineralCost:r(Math.min(.002,mineralCost)),contraction:r(contraction*scale/Math.max(1,ids.filter(i=>k(g[i])===7).length)),axis,gripPhase:Math.sin(t*pattern.frequency)>0?1:-1};
   }
   function flow(g,net,o,energy,p,cues,env,isolation,policy=null,social=null){
-    const ids=net.ids,nut=o.nut.slice(),waste=o.waste.slice(),n=ids.length,effort=[],assistance=[];let intake=0,flux=0,clearance=0,coordinatedFlux=0,coordinatedClearance=0,coordinatedUtility=0;
+    const ids=net.ids,nut=o.nut.slice(),waste=o.waste.slice(),n=ids.length,effort=[],assistance=[],exchangeWork=[];let intake=0,flux=0,clearance=0,coordinatedFlux=0,coordinatedClearance=0,coordinatedUtility=0;
     // Local carrier stock is a separate normalized delivery pool, not additional global energy.
     const weights=ids.map(i=>net.exposure[i]*(k(g[i])===2&&isolation!==2?2.4:1));
     const total=weights.reduce((a,x)=>a+x,0),incoming=(p.ambient+p.harvest)*n*.9;
@@ -378,13 +426,16 @@
       const assist=Math.abs(nut[i]-nut[j])*bonus,utility=assist*(1-nut[low]);
       coordinatedFlux+=assist;coordinatedUtility+=utility;
       assistance[high]=(assistance[high]||0)+utility;assistance[low]=(assistance[low]||0)+utility*.5;
-      const delta=(nut[i]-nut[j])*rate,wd=(waste[i]-waste[j])*(conduit?.35:.07);
+      const delta=(nut[i]-nut[j])*rate;
+      if(boosted){const work=Math.abs(nut[i]-nut[j])*.045;if(policy?.[i]===1)exchangeWork[i]=(exchangeWork[i]||0)+work;if(policy?.[j]===1)exchangeWork[j]=(exchangeWork[j]||0)+work;}
+      const wd=(waste[i]-waste[j])*(conduit?.35:.07);
       nut[i]-=delta;nut[j]+=delta;waste[i]-=wd;waste[j]+=wd;flux+=Math.abs(delta);
     }
     for(const i of ids){
       const choice=policy?.[i],exchange=choice===1&&isolation!==3&&net.adj[i].length>0,clear=choice===2&&isolation!==5&&waste[i]>.015;
       const upkeep=(.018+(k(g[i])===7?.018:0)+(k(g[i])===6?.006:0))*(choice===0?.92:1);
-      const extra=Math.min(Math.max(0,nut[i]-upkeep),(exchange?.005:0)+(clear?.006:0));effort[i]=extra;
+      const workFactor=social?.enabled&&social.efficient?clamp((exchangeWork[i]||0)/.025,.10,1):1;
+      const extra=Math.min(Math.max(0,nut[i]-upkeep),(exchange?.005*workFactor:0)+(clear?.006:0));effort[i]=extra;
       const used=Math.min(nut[i],upkeep+extra);
       nut[i]-=used;waste[i]=clamp(waste[i]+used*.42);
       const repair=k(g[i])===5&&isolation!==5,metab=k(g[i])===2&&isolation!==2;

@@ -23,7 +23,7 @@ test("signals propagate at most one contact hop per cycle, never to a disconnect
  const {g,net,stock}=chain();let packed=S.pack(g,S.read(g));
  assert.deepEqual(net.adj[220],[0]);assert.deepEqual(net.adj[3],[]);
  for(let t=0;t<4;t++){
-  const a=S.signal(g,net,stock,packed,true);packed=S.pack(g,a.next);
+  const a=S.signal(g,net,stock,packed,true,1,{efficient:false});packed=S.pack(g,a.next);
   assert.ok(a.channels[220][0]>.9);assert.equal(a.channels[3][0],0);
   if(t===0){assert.equal(a.channels[0][0],0);assert.equal(a.channels[1][0],0);}
   if(t===1){assert.ok(a.channels[0][0]>.6);assert.equal(a.channels[1][0],0);}
@@ -31,13 +31,13 @@ test("signals propagate at most one contact hop per cycle, never to a disconnect
   if(t===3){assert.ok(a.channels[2][0]>.3);assert.ok(a.channels[2][1]>.2);}
  }
  stock.nut[220]=.9;stock.waste[220]=0;
- for(let t=0;t<20;t++)packed=S.pack(g,S.signal(g,net,stock,packed,true).next);
+ for(let t=0;t<20;t++)packed=S.pack(g,S.signal(g,net,stock,packed,true,1,{efficient:false}).next);
  assert.equal(S.inspect(g,net,packed).signalingCells,0);
 });
 test("learned gain changes relay range and cooperation can change actual decisions and conserved nutrient flow",()=>{
  const {g,net,stock}=chain(),m=S.read(g);m.memory[220]=[63,63,256,256];
- m.memory[0][2]=511;const a=S.signal(g,net,stock,S.pack(g,m),true);
- m.memory[0][2]=1;const b=S.signal(g,net,stock,S.pack(g,m),true);
+ m.memory[0][2]=511;const a=S.signal(g,net,stock,S.pack(g,m),true,1,{efficient:false});
+ m.memory[0][2]=1;const b=S.signal(g,net,stock,S.pack(g,m),true,1,{efficient:false});
  assert.ok(a.channels[0][0]>b.channels[0][0]);
  // Keep individual score near a tie: cooperative information changes a real action.
  let selected=null;
@@ -65,27 +65,27 @@ test("network trains in live runtime, survives roundtrip and never resets existi
  assert.equal(B.inspect(migrated.live.body).collective.cycles,0);for(const k of ["grid","mech","org","cellMind"])assert.deepEqual(migrated.live.body[k],b[k]);
  assert.deepEqual(L.step(s,{dormant:true}).live.body,b);
  const before=JSON.stringify(s),rows=L.organProbe(s),report=AriLabReport.liveReport(s,"test",[{rows}]);
- assert.equal(JSON.stringify(s),before);assert.equal(report.modelRevision,11);assert.equal(report.collectiveIntelligence.messages,m.messages);
- assert.equal(rows.filter(x=>x.label.startsWith("Collective 12-cycle")).length,3);
+ assert.equal(JSON.stringify(s),before);assert.equal(report.modelRevision,12);assert.equal(report.collectiveIntelligence.messages,m.messages);
+ assert.equal(rows.filter(x=>x.label.startsWith("Collective 12-cycle")).length,3);assert.equal(rows.filter(x=>x.label.startsWith("Neural efficiency")).length,5);
  assert.equal(P.observe(s,null,Date.now()).collective[2],m.messages);
  console.log("Live social counters at 80 active cycles:",JSON.stringify(m));
  console.log("Paired fixed-body stress probe:",JSON.stringify(rows.filter(x=>x.label.startsWith("Collective 12-cycle"))));
 });
-test("v6 restores collective memory from cloud even if a previous revision tab reports a newer timestamp",async()=>{
+test("v7 restores collective memory from cloud even if a previous revision tab reports a newer timestamp",async()=>{
  const id="collective-session",store=new Map();let s=L.create(id,1000);for(let i=0;i<18;i++)s=L.step(s);
- const old=structuredClone(s);old.live.body.collective={v:1,c:"AAg".repeat(B.inspect(s.live.body).n),t:s.live.body.collective.t.slice(0,10)};old.updatedAt=s.updatedAt+1000;store.set("arixp.life.v5:"+id,JSON.stringify(old));
+ const old=structuredClone(s);old.live.body.collective={v:2,c:s.live.body.collective.c,t:s.live.body.collective.t.slice(0,14)};old.updatedAt=s.updatedAt+1000;store.set("arixp.life.v6:"+id,JSON.stringify(old));
  const client={from(){const q={select(){return q;},eq(){return q;},maybeSingle:async()=>({data:{state:s}})};return q;}};
  const ctx=vm.createContext({Date:class extends Date{static now(){return s.updatedAt+2000;}},calbuddySupabase:client,localStorage:{getItem:k=>store.get(k)||null,setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)},document:{hidden:false,addEventListener(){},removeEventListener(){}},setInterval:()=>1,clearInterval(){},addEventListener(){},removeEventListener(){}});
  for(const f of ["ari-life-engine","ari-mechanogenesis","ari-organogenesis","ari-morphogenesis","ari-communication","ari-semiogenesis","ari-life-runtime","ari-life-session"])vm.runInContext(fs.readFileSync(new URL("../js/"+f+".js",import.meta.url),"utf8"),ctx);
  const session=ctx.AriLifeSession.open(id);await new Promise(setImmediate);
  assert.equal(session.getState().live.body.collective.c,s.live.body.collective.c);
- assert.ok(store.has("arixp.life.v6:"+id));store.set("arixp.life.v5:"+id,JSON.stringify({...old,updatedAt:999999999}));session.touch();assert.equal(session.getState().live.body.collective.c,s.live.body.collective.c);session.close();
+ assert.ok(store.has("arixp.life.v7:"+id));store.set("arixp.life.v6:"+id,JSON.stringify({...old,updatedAt:999999999}));session.touch();assert.equal(session.getState().live.body.collective.c,s.live.body.collective.c);session.close();
 });
 test("revision 11 migrates prior signals and learned gain, then retains sub-revision-10 reward increments",()=>{
  const {g,net,stock}=chain(),ids=M.ids(g),A="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
  const old={v:1,c:ids.map(i=>i===220?"__g":i===0?"AAp":"AAg").join(""),t:[8,100,12,10,3,-.02,.0003,.02,.03,5]};
  const migrated=S.pack(g,S.read(g,old)),state=S.read(g,migrated);
- assert.equal(migrated.v,2);assert.equal(migrated.c.length,5*ids.length);
+ assert.equal(migrated.v,3);assert.equal(migrated.c.length,5*ids.length);
  assert.deepEqual(state.t.slice(0,10),old.t);assert.equal(state.t[13],0);
  assert.ok(Math.abs((state.memory[0][2]-256)/255-(A.indexOf("p")-32)/31)<.004);
  // A tiny expenditure without any observed relief was rounded to neutral in v1.
@@ -117,4 +117,44 @@ test("energy shortage throttles optional exchange and network overhead, not core
  assert.ok(hf.coordinatedFlux>lf.coordinatedFlux&&lf.flux>0);
  const a=C.plan(g,net,stock,C.pack(g,C.read(g)),()=>.5,.9,true,high),b=C.plan(g,net,stock,C.pack(g,C.read(g)),()=>.5,.25,true,low);
  assert.ok(S.learn(g,net,a,high,hf,hf).cost>=S.learn(g,net,b,low,lf,lf).cost);
+});
+
+test("sparse routing retains urgent requests, limits duplicate traffic, and skips only weak learned-cost contacts",()=>{
+ const {g,net,stock}=chain(),m=S.read(g);
+ m.memory[220]=[63,63,256,1];m.memory[0][3]=1;
+ let a=S.signal(g,net,stock,S.pack(g,m),true,.9,{tick:0});
+ assert.ok(a.remote[0][0]>.3,"urgent traffic bypasses weak-route pruning");
+ m.memory[220]=[14,0,256,1];
+ a=S.signal(g,net,stock,S.pack(g,m),true,.9,{tick:0});
+ assert.equal(a.remote[0][0],0);assert.ok(a.pruned>0);
+ // Dense contact cluster: sparse selects the winning two channels instead of every active contact.
+ const gg=Array(441).fill(0),p=[],ids=[220,0,1,2,3,4,5,6,7,8,9,10];
+ ids.forEach((i,k)=>{gg[i]=31;p[i]=[.1*Math.cos(k),.1*Math.sin(k),0];});
+ const nn=M.graph(gg,p),ss=O.read(gg),mm=S.read(gg);
+ ids.forEach(i=>{ss.nut[i]=.9;ss.waste[i]=0;mm.memory[i]=[20,20,256,256];});
+ let sparse=S.signal(gg,nn,ss,S.pack(gg,mm),true,.9,{tick:0}),dense=S.signal(gg,nn,ss,S.pack(gg,mm),true,.9,{tick:0,efficient:false});
+ assert.ok(sparse.messages<dense.messages&&sparse.inhibited>0);
+ assert.ok(sparse.messages<=2*ids.length);
+ const resting=S.signal(gg,nn,ss,S.pack(gg,mm),true,.9,{tick:0,rest:true});
+ assert.ok(resting.throttle<sparse.throttle);
+});
+
+test("revision 12 carries forward v2 bytes, forecasts rising stress, and triggers local paid reflex without messages",()=>{
+ const {g,net,stock}=chain(),before=S.pack(g,S.read(g));
+ const v2={v:2,c:before.c,t:before.t.slice(0,14)};
+ assert.deepEqual(S.pack(g,S.read(g,v2)),before);
+ const cm=C.read(g);
+ // Near-threshold local deficit; prior trend was closer to actual stress than persistence.
+ stock.nut[220]=.58;stock.nut[0]=.9;stock.waste[220]=0;
+ cm.memory[220]=[10,40,32,32,32,4];
+ const a=S.signal(g,net,stock,before,true,.9,{tick:0,cellMind:C.pack(g,cm)});
+ assert.ok(a.warnings>0&&a.channels[220][0]>0);
+ stock.nut[220]=0;stock.waste[220]=.9;
+ const neutral=S.signal(g,net,stock,before,true,.9,{tick:1});
+ assert.equal(neutral.messages,0);
+ const plan=C.plan(g,net,stock,C.pack(g,cm),()=>.5,.9,true,neutral);
+ assert.equal(plan.actions[220],2);assert.equal(plan.actions[0],1);assert.ok(plan.reflexes>=2);
+ const next=O.flow(g,net,stock,.9,{ambient:0,harvest:0},[.5,.5,.5,.5],"scarcity",0,plan.actions,neutral);
+ const sum=xs=>net.ids.reduce((v,i)=>v+xs[i],0);
+ assert.ok(sum(next.nut)<=sum(stock.nut));assert.ok(next.waste[220]<stock.waste[220]);
 });
