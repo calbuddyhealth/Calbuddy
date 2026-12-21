@@ -338,7 +338,7 @@
   // Convert measured local actuation to substrate-coupled thrust in habitat units.
   // There is no waypoint translation: without a contracting body there is no locomotion.
   function locomote(g,p,net,o,prepared,motion,action,isolation){
-    const paths=integration(g,net,o,isolation),axis=prepared.axis,dist=Math.hypot(...axis),n=Math.max(1,net.ids.length);
+    const paths=prepared.pathIsolation===isolation&&prepared.paths?prepared.paths:integration(g,net,o,isolation),axis=prepared.axis,dist=Math.hypot(...axis),n=Math.max(1,net.ids.length);
     if(prepared.spontaneous&&prepared.work>0&&paths.integrated.some(i=>prepared.active[i]>.0001)){
       const medium=rhythmMedium(o),v=motion.drift.map(x=>x*2.5*(1-medium)),mag=Math.hypot(...v),scale=mag>.08?.08/mag:1,d=v.map(x=>x*scale),movement=move(o,...d);
       return {movement,attempted:r(Math.hypot(...d)),progress:0,thrust:0,motorCost:r(prepared.work+.003*movement[3]),spontaneous:true,deformation:r(motion.movement)};
@@ -356,11 +356,19 @@
     }
     const traction=habitat(o,action,n).traction,thrust=Math.min(.33,35*tension/n)*traction;
     const drift=motion.drift.map(v=>v*2.5*traction);
-    let dx=drift[0]+axis[0]*thrust,dy=drift[1]+axis[1]*thrust,dz=(drift[2]||0)+(axis[2]||0)*thrust;
+    let direction=axis,reactionAlignment=0;
+    if(prepared.locomotorGrip&&motion.contactReaction){
+      const v=motion.contactReaction,mag=Math.hypot(...v);
+      if(mag>1e-7){reactionAlignment=clamp((v[0]*axis[0]+v[1]*axis[1]+v[2]*axis[2])/mag);
+        const blend=.25*reactionAlignment*clamp((motion.contactContrast||0)*3),mix=axis.map((u,j)=>(1-blend)*u+blend*v[j]/mag),norm=Math.hypot(...mix);
+        if(norm>.001)direction=mix.map(x=>x/norm);
+      }
+    }
+    let dx=drift[0]+direction[0]*thrust,dy=drift[1]+direction[1]*thrust,dz=(drift[2]||0)+(direction[2]||0)*thrust;
     const magnitude=Math.hypot(dx,dy,dz),scale=magnitude>.42?.42/magnitude:1;dx*=scale;dy*=scale;dz*=scale;
     const movement=move(o,dx,dy,dz),target=targetFor(o,action);
     const progress=Math.hypot(o.h[0]-target[0],o.h[1]-target[1],height(o)-target[2])-Math.hypot(movement[0]-target[0],movement[1]-target[1],movement[4]-target[2]);
-    return {movement,attempted:r(Math.hypot(dx,dy,dz)),progress:r(progress),thrust:r(thrust),motorCost:r(prepared.work+.003*movement[3])};
+    return {movement,attempted:r(Math.hypot(dx,dy,dz)),progress:r(progress),thrust:r(thrust),...(prepared.locomotorGrip?{reactionAlignment:r(reactionAlignment)}:{}),motorCost:r(prepared.work+.003*movement[3])};
   }
   // All paths use actual contact edges. Role activation can be suppressed without deleting anatomy.
   function integration(g,net,o,isolation=0){
@@ -465,8 +473,7 @@
     const ids=net.ids,paths=integration(g,net,o,isolation),stress=developmental?developmentalStress(g,p,net,o,action):null,deposits=[];let mineralCost=0,work=0,contraction=0;
     for(const i of ids){
       const role=k(g[i]),ns=net.adj[i],s=signal(g[i]),q=o.nut[i]||0,conserving=policy?.[i]===0;
-      const strain=ns.length?ns.reduce((a,j)=>a+Math.abs(M.dist(p[i],p[j])-(M.radius(g[i])+M.radius(g[j])-.025)),0)/ns.length:0;
-      load[i]=stress?stress.load[i]:clamp(net.pressure[i]*.8+strain*2.7);
+      load[i]=stress?stress.load[i]:clamp(net.pressure[i]*.8+(ns.length?ns.reduce((a,j)=>a+Math.abs(M.dist(p[i],p[j])-(M.radius(g[i])+M.radius(g[j])-.025)),0)/ns.length:0)*2.7);
       const expression=geneExpressionCached(alleles?.[i]||0);
       if(role===6){
         const prev=stiff[i]||0;
@@ -499,8 +506,123 @@
     }
     // Hard energy ceiling prevents contraction from draining an organism in one cycle.
     const ceiling=practice?.0012:.004,scale=work>ceiling?ceiling/work:1;if(scale<1)for(const i of ids)active[i]*=scale;
-    return {stiff,exc,active,load,stress,fiber:stress?.fiber,drag:stress?.drag,work:work>0?Math.max(.0001,r(Math.min(work,ceiling))):0,mineralCost:r(Math.min(.002,mineralCost)),contraction:r(contraction*scale/Math.max(1,ids.filter(i=>k(g[i])===7).length)),axis,gripPhase:practice?rhythmPlan.gripPhase:Math.sin(t*pattern.frequency)>0?1:-1,spontaneous:practice,environmentDrag:rhythmPlan?.active?rhythmPlan.drag:null};
+    return {stiff,exc,active,load,stress,paths,pathIsolation:isolation,fiber:stress?.fiber,drag:stress?.drag,work:work>0?Math.max(.0001,r(Math.min(work,ceiling))):0,mineralCost:r(Math.min(.002,mineralCost)),contraction:r(contraction*scale/Math.max(1,ids.filter(i=>k(g[i])===7).length)),axis,gripPhase:practice?rhythmPlan.gripPhase:Math.sin(t*pattern.frequency)>0?1:-1,spontaneous:practice,environmentDrag:rhythmPlan?.active?rhythmPlan.drag:null};
   }
+  // Local, adaptive substrate contacts. Two compact characters per musculoskeletal
+  // cell retain learned competence, grip strategy and outcome estimate. No
+  // preset feet, limbs, body shape, additional mechanical steps or motor budget.
+  const locoRole=i=>i===6||i===7;
+  function locoRead(g,raw){
+    const ids=M.ids(g).filter(i=>locoRole(k(g[i]))),level=[],mode=[],value=[],ok=raw?.v===1&&typeof raw.c==="string"&&raw.c.length===2*ids.length&&/^[A-Za-z0-9_-]*$/.test(raw.c);
+    for(let h=0;h<ids.length;h++){const i=ids[h],v=ok?A.indexOf(raw.c[h*2]):0;level[i]=v>>2;mode[i]=v&3;value[i]=ok?A.indexOf(raw.c[h*2+1]):32;}
+    const a=ok&&Array.isArray(raw.t)&&raw.t.length===17?raw.t:[];
+    return {level,mode,value,t:[cmInt(a[0],1000),cmInt(a[1],1000),cmInt(a[2],1000),cmInt(a[3],1000),cmInt(a[4]),cmInt(a[5]),cmInt(a[6]),r(finite(a[7],0,1)),r(finite(a[8],0,1)),r(finite(a[9],-.42,.42)),r(finite(a[10],0,.42)),r(finite(a[11],0,.004)),r(finite(a[12],0,.004)),r(finite(a[13],-1,1)),r(finite(a[14],0,1)),r(finite(a[15],0,1)),r(finite(a[16],0,1))]};
+  }
+  function locoPack(g,s){return {v:1,c:M.ids(g).filter(i=>locoRole(k(g[i]))).map(i=>A[(cmInt(s.level[i],15)<<2)|cmInt(s.mode[i],3)]+A[Number.isFinite(s.value[i])?cmInt(s.value[i],63):32]).join(""),t:s.t.slice()};}
+  function locoReset(s,i){if(s){s.level[i]=0;s.mode[i]=0;s.value[i]=32;}}
+  function locoInspect(g,raw){
+    const s=locoRead(g,raw),ids=M.ids(g).filter(i=>locoRole(k(g[i]))&&s.level[i]>=2),t=s.t;
+    const modes=Array(4).fill(0);for(const i of ids)modes[s.mode[i]]++;
+    return {competentCells:ids.length,anchorCells:t[0],releasedCells:t[1],workingMuscles:t[2],reallocatedMuscles:t[3],activeCycles:t[4],learningUpdates:t[5],acceptedStrategies:t[6],meanGrip:t[7],contactContrast:t[8],goalProgress:t[9],displacement:t[10],originalWork:t[11],allocatedWork:t[12],reward:t[13],slip:t[14],meanResistance:t[15],reactionAlignment:t[16],strategyCounts:modes,learnedCells:ids.filter(i=>s.value[i]!==32).length};
+  }
+  function locoPlan(g,pos,net,o,prepared,p,action,raw,isolation,noise,t,enabled=true,alleles=null){
+    const state=locoRead(g,raw),prior=state.t.slice(),local=[],grip=[],work={state,local,grip,active:false,need:0,affinity:[]};
+    state.t.fill(0);for(const i of [4,5,6])state.t[i]=prior[i];
+    if(!enabled||isolation||!prepared.work||p.energy<.40||p.fatigue>.82||!prepared.stress)return work;
+    const axis=prepared.axis,norm=Math.hypot(...axis);
+    if(norm<.001)return work;
+    const paths=prepared.paths||integration(g,net,o,isolation),integrated=new Set(paths.integrated),muscles=[],costs=[],quality=[],weighted=[],baseActive=prepared.active.slice(),act=prepared.active;
+    if(!integrated.size)return work;
+    const demand=clamp(.44*prepared.stress.demand+.32*clamp((.16-(o.h[3]||0))/.16)+.16*(p.habitat?.pressure||0)+.08*clamp((.75-p.energy)/.4));
+    work.need=demand;
+    // Quality derives from the local supply/relay/attachment path and actual
+    // fiber alignment; priority is not determined by a prescribed limb index.
+    let oldWork=0,desiredWork=0,working=0;
+    for(const i of net.ids)if(k(g[i])===7&&act[i]>0){
+      muscles.push(i);const unit=.00035*geneExpressionCached(alleles?.[i]||0).motorCost;costs[i]=unit;oldWork+=act[i]*unit;
+      const f=prepared.fiber[i],aligned=f?.length?Math.abs(f[0]*axis[0]+f[1]*axis[1]+f[2]*axis[2]):.5,
+        strength=paths.anchorStrength[i]||0,stock=o.nut[i]||0;
+      quality[i]=integrated.has(i)?clamp(.46+.20*strength+.17*aligned+.12*stock+.05*net.exposure[i]-.12*net.pressure[i]):.12+.12*(paths.motor.has(i)?1:0)+.10*(paths.supplied(i)?1:0);
+      weighted[i]=act[i]*(.36+1.46*quality[i]);desiredWork+=weighted[i]*unit;
+      if(integrated.has(i))working++;
+    }
+    if(!working||oldWork<=0||desiredWork<=0)return work;
+    // Reassign already-paid contractions, not more energy. Preserve every
+    // intrinsic twitch with a nonzero floor; capped work is never redistributed
+    // into an isolated, disconnected or completely inactive muscle.
+    const ratio=Math.min(oldWork,prepared.work)/desiredWork;let actualWork=0,reallocated=0,contraction=0;
+    for(const i of muscles){const next=clamp(weighted[i]*ratio);act[i]=next;actualWork+=next*costs[i];contraction+=next;if(Math.abs(next-baseActive[i])>.0001)reallocated++;}
+    prepared.contraction=r(contraction/Math.max(1,net.ids.filter(i=>k(g[i])===7).length));
+    // Passive, exposure-weighted local grip changes mobility in the existing
+    // five mechanical substeps. A support cell ahead of a contracting cell
+    // can grip while the moving cell releases; feedback can select other phases.
+    // There is intentionally no prescribed body front or fixed foot.
+    let anchored=0,released=0,sumGrip=0,meanResistance=0,tracked=0;
+    for(const i of net.ids){
+      const role=k(g[i]);if(!locoRole(role))continue;
+      let activity=integrated.has(i)?act[i]||0:0,forward=0,weights=0;
+      for(const j of net.adj[i]){
+        if(role===6&&integrated.has(j)&&act[j]>0){const dx=pos[i][0]-pos[j][0],dy=pos[i][1]-pos[j][1],dz=(pos[i][2]||0)-(pos[j][2]||0),d=Math.hypot(dx,dy,dz);if(d>.001){forward+=act[j]*(dx*axis[0]+dy*axis[1]+dz*axis[2])/d;weights+=act[j];}activity=Math.max(activity,act[j]);}
+        else if(role===7&&integrated.has(i)&&k(g[j])===6){const dx=pos[j][0]-pos[i][0],dy=pos[j][1]-pos[i][1],dz=(pos[j][2]||0)-(pos[i][2]||0),d=Math.hypot(dx,dy,dz);if(d>.001){forward-=activity*(dx*axis[0]+dy*axis[1]+dz*axis[2])/d;weights+=activity;}}
+      }
+      if(activity<=.0001||!weights||o.nut[i]<.25){state.level[i]=Math.max(0,(state.level[i]||0)-1);continue;}
+      const resistance=prepared.environmentDrag?.[i]??rhythmMedium(o,pos[i]),load=prepared.load[i]||0,exposure=net.exposure[i]||0,
+        need=clamp(.40*demand+.27*load+.20*resistance+.13*activity);
+      state.level[i]=need>.075?Math.min(15,(state.level[i]||0)+1):Math.max(0,(state.level[i]||0)-1);
+      const competent=state.level[i]>=2,oldMode=state.mode[i]||0,
+        candidate=competent&&noise(i,941)<.16?(oldMode+1+Math.floor(noise(i,942)*3))%4:oldMode,
+        align=clamp(forward/weights,-1,1),phase=prepared.gripPhase||0;
+      // Four bounded phase responses are available to local learning: contact
+      // pull, anticipatory release, inverted phase and compliant/low-slip.
+      // Each is regulated by local force orientation, substrate and supply.
+      const phaseBias=candidate===1?.22*phase:candidate===2?-.22*phase:0,
+        target=clamp(.50+(candidate===3?.28:.64)*align+phaseBias,.03,.97),
+        base=clamp(.50+.48*phase*Math.tanh((pos[i][0]*axis[0]+pos[i][1]*axis[1]+(pos[i][2]||0)*axis[2])*.65)),
+        maturity=clamp(state.level[i]/4,.25,1),
+        coupling=clamp((.42+.58*exposure)*(.70+.30*resistance)*maturity);
+      grip[i]=clamp(base*(1-coupling)+target*coupling);
+      local[i]={i,candidate,oldMode,need,activity,load,align,resistance,grip:grip[i],oldValue:motorQ(state.value[i]??32)};
+      sumGrip+=grip[i];meanResistance+=resistance;tracked++;anchored+=grip[i]>.55?1:0;released+=grip[i]<.45?1:0;
+    }
+    if(!tracked){for(const i of muscles)act[i]=baseActive[i];prepared.contraction=r(muscles.reduce((a,i)=>a+act[i],0)/Math.max(1,net.ids.filter(i=>k(g[i])===7).length));return work;}
+    // The charged existing work remains authoritative, even when local
+    // reallocation discards some of it. No free motor work or matter.
+    work.active=true;prepared.locomotorGrip=grip;
+    state.t[0]=anchored;state.t[1]=released;state.t[2]=working;state.t[3]=reallocated;state.t[4]=Math.min(1e7,prior[4]+1);state.t[7]=r(sumGrip/tracked);state.t[11]=r(Math.min(prepared.work,oldWork));state.t[12]=r(Math.min(prepared.work,actualWork));state.t[15]=r(meanResistance/tracked);
+    return work;
+  }
+  function locoLearn(work,g,net,prepared,motion,locomotion,flow){
+    if(!work.active)return;
+    const state=work.state,t=state.t,slip=clamp((locomotion.attempted-locomotion.movement[3])/Math.max(.005,locomotion.attempted)),
+      progress=prepared.spontaneous?locomotion.movement[3]:locomotion.progress,
+      effort=clamp(prepared.work/.004);
+    let updates=0,accepted=0,total=0;const forceAccepted=(motion.contactContrast||0)>0;
+    for(const i of net.ids){
+      const d=work.local[i];if(!d)continue;
+      const load=clamp(Math.max(net.pressure[i]||0,net.shapes[i]?.strain||0)),stock=flow.nut[i]||0,
+        actual=clamp(progress/.18,-1,1),reward=clamp(.65*actual+.16*(d.load-load)+.12*clamp((stock-.48)/.52,-1,1)-.15*slip-.10*effort-.09*load,-1,1);
+      // Local outcomes are correlated credit, not proof of causal benefit.
+      if(forceAccepted){
+        if(d.candidate!==d.oldMode&&reward>d.oldValue+.015){state.mode[i]=d.candidate;accepted++;}
+        state.value[i]=cmInt(Math.round(32+31*clamp(.83*d.oldValue+.17*reward,-1,1)),63);
+        total+=reward;updates++;
+      }
+      work.affinity[i]=clamp(.50*(forceAccepted?Math.max(0,reward):0)+.50*d.need);
+    }
+    t[5]=Math.min(1e7,t[5]+updates);t[6]=Math.min(1e7,t[6]+accepted);t[8]=r(clamp(motion.contactContrast||0));t[9]=r(clamp(locomotion.progress,-.42,.42));t[10]=r(locomotion.movement[3]);t[13]=r(updates?total/updates:0);t[14]=r(slip);t[16]=r(clamp(locomotion.reactionAlignment||0));
+  }
+  function locoAffinity(work,g,net,stock,i,role,counts){
+    if(!work.active||!work.need||![3,4,6,7].includes(role))return 0;
+    const ns=net.adj[i],n=Math.max(1,ns.length),memo=work.near||(work.near=[]),near=memo[i]??(memo[i]=ns.reduce((v,j)=>Math.max(v,work.affinity[j]||0),work.affinity[i]||0));
+    if(!near)return 0;
+    const supplied=clamp((stock.nut[i]||0)/.7),muscle=counts[7]/n,support=counts[6]/n,relay=counts[4]/n,carrier=counts[3]/n,
+      demand=work.need*near*supplied;
+    if(role===6)return .22*demand*muscle*(1-support)*(.4+.6*net.exposure[i]);
+    if(role===7)return .20*demand*Math.min(1,2*(support+relay))*Math.min(1,2*carrier)*(1-muscle);
+    if(role===4)return .16*demand*muscle*(1-relay);
+    return .18*work.need*near*muscle*(1-supplied)*(1-carrier);
+  }
+  const locomotor=Object.freeze({read:locoRead,pack:locoPack,reset:locoReset,inspect:locoInspect,plan:locoPlan,learn:locoLearn,affinity:locoAffinity});
   // Revision 13: four inheritable regulatory loci, packed into 4 bits per
   // occupied cell (no per-cell objects in persistence). A mutation flips one
   // random locus at division; physiology, not a named genotype, selects parents.
@@ -1873,5 +1995,5 @@
     const transport=ids.filter(i=>k(g[i])===3),conduits=transport.reduce((a,i)=>a+net.adj[i].filter(j=>j>i&&k(g[j])===3).length,0);
     return {...integration(g,net,o,isolation).metrics,...(p?{architecture:tissueArchitecture(g,net,o,p)}:{}),supportStrain,skeletalLinks,contractileLinks,motorLinks,attachments,conduits,stiffness:r(stiffness),nutrients:r(ids.reduce((a,i)=>a+(o.nut[i]||0),0)/n),waste:r(ids.reduce((a,i)=>a+(o.waste[i]||0),0)/n),excitation:r(ids.reduce((a,i)=>a+(o.exc[i]||0),0)/n),x:o.h[0],y:o.h[1],z:height(o),distance:o.h[2],lastDistance:o.h[3],work:o.h[4],flux:o.h[5],clearance:o.h[6],intake:o.h[7],contraction:o.h[8],load:o.h[9]};
   }
-  root.AriOrganogenesis=Object.freeze({cellMind,collective,genetics,circulation,endocrine,hepatic,renal,apoptosis,cns,cerebellum,rhythm,immune,receptors,skin,connective,developmentalStress,developmentalAffinity,principalFiber,tissueArchitecture,effective,legacy,read,pack,integration,prepare,flow,inspect,habitat,move,steer,locomote,patches,patchPositions,obstacles,GAITS});
+  root.AriOrganogenesis=Object.freeze({cellMind,collective,genetics,circulation,endocrine,hepatic,renal,apoptosis,cns,cerebellum,rhythm,locomotor,immune,receptors,skin,connective,developmentalStress,developmentalAffinity,principalFiber,tissueArchitecture,effective,legacy,read,pack,integration,prepare,flow,inspect,habitat,move,steer,locomote,patches,patchPositions,obstacles,GAITS});
 })(globalThis);

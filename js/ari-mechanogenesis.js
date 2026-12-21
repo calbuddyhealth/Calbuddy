@@ -187,10 +187,11 @@
     const active=clamp((energy-.18)/.5),motor=org?.active?.some(x=>x>0),drift=[0,0,0];
     // Overdamped mechanics: short-range repulsion, homotypic adhesion and local cue-driven motility.
     const fx=new Float64Array(g.length),fy=new Float64Array(g.length),fz=new Float64Array(g.length);
+    const localGrip=org?.locomotorGrip,reaction=[0,0,0];let contrast=0,weight=0;
     let forceIndex=initial.index||spatial(list,p);
     for(let step=0;step<5;step++){
       fx.fill(0);fy.fill(0);fz.fill(0);
-      const index=forceIndex;
+      const index=forceIndex;let rx=0,ry=0,rz=0,cs=0,cw=0;
       for(const i of list)for(const j of index.query(p[i],1.65,i)){
         const dx=p[j][0]-p[i][0],dy=p[j][1]-p[i][1],dz=z(p[j])-z(p[i]),d=Math.hypot(dx,dy,dz);
         if(d>1.65)continue;
@@ -208,6 +209,10 @@
         const force=(d<target?-(target-d)*(4.2+rigid*3+.30*junction+1.8*cartilage):(d-target)*(.18+(same?.18:0)+.14*scaffold+rigid*1.5+.45*junction+1.6*ligament+1.35*tendon)*Math.max(0,(1.65-d)/.65))+(d<=CONTACT?muscle*.46:0);
         const ux=d>.001?dx/d:Math.cos(noise(i,j)*Math.PI*2),uy=d>.001?dy/d:Math.sin(noise(i,j)*Math.PI*2);
         const uz=d>.001?dz/d:0;fx[i]+=force*ux;fy[i]+=force*uy;fz[i]+=force*uz;fx[j]-=force*ux;fy[j]-=force*uy;fz[j]-=force*uz;
+        if(localGrip&&muscle>0&&d<=CONTACT&&(Number.isFinite(localGrip[i])||Number.isFinite(localGrip[j]))){
+          const gi=localGrip[i]??.5,gj=localGrip[j]??.5,delta=gj-gi,impulse=muscle*.46;
+          rx+=impulse*delta*ux;ry+=impulse*delta*uy;rz+=impulse*delta*uz;cs+=impulse*Math.abs(delta);cw+=impulse;
+        }
       }
       const trial=[];
       for(const i of list){
@@ -216,7 +221,7 @@
         fy[i]+=motility*(cues[1]-cues[3])+Math.sin(ang)*.055;
         fz[i]+=motility*(org?.axis?.[2]||0)+(noise(i,step+113)-.5)*.11;
         if(org?.drag?.[i]){fx[i]+=org.drag[i][0];fy[i]+=org.drag[i][1];fz[i]+=org.drag[i][2];}
-        const grip=motor?clamp(.5+.48*org.gripPhase*Math.tanh((p[i][0]*org.axis[0]+p[i][1]*org.axis[1]+z(p[i])*(org.axis[2]||0))*.65)):0;
+        const grip=motor?(localGrip?.[i]??clamp(.5+.48*org.gripPhase*Math.tanh((p[i][0]*org.axis[0]+p[i][1]*org.axis[1]+z(p[i])*(org.axis[2]||0))*.65))):0;
         const mobility=.32*active*(1-.55*matrix[i])*(1-.67*grip)*(1-.35*(org?.environmentDrag?.[i]||0)),dx=clamp(fx[i]*mobility,-.10,.10),dy=clamp(fy[i]*mobility,-.10,.10);
         trial[i]=[quant(p[i][0]+dx),quant(p[i][1]+dy),quant(Math.max(-8,Math.min(7.75,z(p[i])+clamp(fz[i]*mobility,-.10,.10))))];
       }
@@ -226,6 +231,7 @@
         const trialIndex=spatial(list,trial);
         if(connectedAll(list,trial,C,trialIndex)){
           if(motor)for(const i of list){drift[0]+=(trial[i][0]-p[i][0])/list.length;drift[1]+=(trial[i][1]-p[i][1])/list.length;drift[2]+=(z(trial[i])-z(p[i]))/list.length;}
+          if(localGrip){const f=2**(-k);reaction[0]+=rx*f;reaction[1]+=ry*f;reaction[2]+=rz*f;contrast+=cs*f;weight+=cw*f;}
           p=trial;forceIndex=trialIndex;accepted=true;break;
         }
         for(const i of list)trial[i]=[quant((trial[i][0]+p[i][0])/2),quant((trial[i][1]+p[i][1])/2),quant((z(trial[i])+z(p[i]))/2)];
@@ -237,14 +243,14 @@
     // retains weak vertical movement, and the entire persisted graph must stay connected.
     const candidate=p.map((a,i)=>{const floor=Math.floor(a[2]*4),q=(floor+(noise(i,229)<a[2]*4-floor?1:0))/4;return [a[0],a[1],quantZ(q)];});
     if(connectedAll(list,candidate))p=candidate;
-    else {const rounded=p.map(a=>[a[0],a[1],quantZ(a[2])]);p=connectedAll(list,rounded)?rounded:original;if(p===original)drift.fill(0);}
+    else {const rounded=p.map(a=>[a[0],a[1],quantZ(a[2])]);p=connectedAll(list,rounded)?rounded:original;if(p===original){drift.fill(0);reaction.fill(0);contrast=0;}}
     const cx=list.reduce((v,i)=>v+p[i][0],0)/list.length,cy=list.reduce((v,i)=>v+p[i][1],0)/list.length,cz=list.reduce((v,i)=>v+z(p[i]),0)/list.length;
     const ox=list.reduce((v,i)=>v+original[i][0],0)/list.length,oy=list.reduce((v,i)=>v+original[i][1],0)/list.length,oz=list.reduce((v,i)=>v+z(original[i]),0)/list.length;
     const movement=list.reduce((v,i)=>v+Math.hypot(p[i][0]-original[i][0]-cx+ox,p[i][1]-original[i][1]-cy+oy,z(p[i])-z(original[i])-cz+oz),0)/list.length;
     // Quantized rigid recentering keeps pair distances exactly invariant.
     const sx=quant(cx),sy=quant(cy),sz=quantZ(cz);
     if(list.every(i=>Math.abs(p[i][0]-sx)<=30&&Math.abs(p[i][1]-sy)<=30&&z(p[i])-sz>=-8&&z(p[i])-sz<=7.75))for(const i of list)p[i]=[p[i][0]-sx,p[i][1]-sy,z(p[i])-sz];
-    return {p,e:matrix,movement,drift};
+    return {p,e:matrix,movement,drift,...(localGrip?{contactReaction:reaction,contactContrast:weight?contrast/weight:0}:{})};
   }
   root.AriMechanogenesis=Object.freeze({CONTACT,spatial,ids,read,pack,graph,connected,connectedAll,relax,dist,radius,radial,quant,quantZ});
 })(globalThis);

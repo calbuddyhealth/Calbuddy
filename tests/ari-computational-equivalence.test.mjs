@@ -34,7 +34,7 @@ const golden={
 };
 for(const [name,initial,count] of scenarios)test('Release 32 exact saved-state equivalence: '+name,()=>{
  let s=initial;
- for(let i=0;i<count;i++)s=L.step(s,name==='thinking-and-dormancy'?{thinking:i%2===0,dormant:i===3,bioelectric:false}:{bioelectric:false});
+ for(let i=0;i<count;i++)s=L.step(s,name==='thinking-and-dormancy'?{thinking:i%2===0,dormant:i===3,bioelectric:false,locomotionAdaptive:false}:{bioelectric:false,locomotionAdaptive:false});
  assert.equal(createHash('sha256').update(JSON.stringify(s)).digest('hex'),golden[name]);
  assert.equal(M.connected(B.geometry(s.live.body).net).size,B.inspect(s.live.body).n);
 });
