@@ -2,9 +2,9 @@
 (function(){
   "use strict";
   const el=id=>document.getElementById(id),pct=x=>Number.isFinite(x)?Math.round(x*100)+"%":"—";
-  let session=null,state=null,dispose=null,probeHistory=[],reviewArmed=false,reviewBusy=false,reviewController=null,backgroundBusy=false;
+  let session=null,state=null,dispose=null,probeHistory=[],reviewArmed=false,reviewBusy=false,reviewController=null,backgroundBusy=false,improvementBusy=false;
   const signUI=window.AriSemiUI?.mount(el("liveSemiExchange"),()=>session,{owner:true,available:()=>session?.clockStats().speed===1});
-  const interventions=["liveClockSpeed","liveHabitatToggle","liveCapacity","liveScarcity","liveShift","liveRestore","liveContact","liveExport","liveSync","liveIsolateMetabolism","liveIsolateTransport","liveIsolateSensing","liveIsolateRepair","liveIsolateSupport","liveIsolateMuscle","liveOrganProbe","liveRestoreFunction","liveCommContact","liveCommResources","liveCommRecovery","liveCommCue","liveCommTrial","liveCommStopTrial"];
+  const interventions=["liveClockSpeed","liveHabitatToggle","liveCapacity","liveScarcity","liveShift","liveRestore","liveContact","liveExport","liveSync","liveIsolateMetabolism","liveIsolateTransport","liveIsolateSensing","liveIsolateRepair","liveIsolateSupport","liveIsolateMuscle","liveOrganProbe","liveImprovementProbe","liveRestoreFunction","liveCommContact","liveCommResources","liveCommRecovery","liveCommCue","liveCommTrial","liveCommStopTrial"];
   function drawHabitat(f,habitat){
     const c=el("liveHabitat"),ctx=c.getContext("2d");if(!ctx)return;
     const W=c.width,H=c.height,S=(H-26)/16,x=v=>W/2+v*S,y=v=>H/2+v*S,O=window.AriOrganogenesis;
@@ -16,7 +16,7 @@
     ctx.beginPath();ctx.arc(x(f.x),y(f.y),5,0,Math.PI*2);ctx.fillStyle="#6de9f6";ctx.fill();ctx.strokeStyle="#e1fbff";ctx.lineWidth=1.5;ctx.stroke();
   }
   function update(s,status){
-    if(!s){el("liveStatus").textContent=status;return;}state=s;for(const id of interventions)el(id).disabled=false;const l=s.live,clock=session?.clockStats(),boost=clock?.speed>1;
+    if(!s){el("liveStatus").textContent=status;return;}state=s;for(const id of interventions)if(el(id))el(id).disabled=["liveImprovementProbe","liveOrganProbe"].includes(id)&&improvementBusy;const l=s.live,clock=session?.clockStats(),boost=clock?.speed>1;
     if(clock){
       el("liveClockSpeed").value=String(clock.speed);el("liveClockRate").textContent=clock.elapsedMs?clock.cyclesPerSecond.toFixed(2):"—";el("liveClockActual").textContent=clock.elapsedMs?clock.achievedMultiplier.toFixed(1)+"×":"—";el("liveClockCycles").textContent=String(clock.cycles);el("liveClockAge").textContent=(clock.biologicalAgeSeconds/3600).toFixed(2)+" h";
       const batch=clock.lastBatch,detail=batch?" · Last batch "+batch.meanCycleMs+" ms/cycle, "+(batch.computeMs/1000).toFixed(2)+"s compute.":"",message=boost?(clock.speed===100?"Maximum sustainable":"Economy boost")+" · "+Math.ceil(Math.max(0,300000-clock.elapsedMs)/1000)+"s left"+detail+" · "+(clock.computeMs/1000).toFixed(1)+"s measured compute this run.":clock.reason?"Normal clock · Last boost: "+clock.reason+detail+" · Results saved in report.":"Normal target · 1 full cycle every 4 seconds.";
@@ -154,7 +154,7 @@
     reviewToggle(false,"Local cognition active; paid review off.");el("liveReviewToggle").disabled=true;
     session?.close();session=null;dispose?.();dispose=null;state=null;probeHistory=[];
     el("liveLanguageDictionary").replaceChildren();
-    for(const id of interventions)el(id).disabled=true;el("liveBackgroundToggle").disabled=true;el("liveBackgroundStatus").textContent="Verifying owner access…";el("liveBackgroundBudget").textContent="";el("liveClockSpeed").value="1";el("liveObservations").replaceChildren();el("liveCommStats").replaceChildren();el("liveCommTrace").replaceChildren();el("liveSemiLexicon").replaceChildren();el("liveSemiCombinationTable").replaceChildren();el("liveOrganProbeRows").replaceChildren();el("liveProbeStatus").textContent="";signUI?.reset();
+    for(const id of interventions)if(el(id))el(id).disabled=true;el("liveBackgroundToggle").disabled=true;el("liveBackgroundStatus").textContent="Verifying owner access…";el("liveBackgroundBudget").textContent="";el("liveClockSpeed").value="1";el("liveObservations").replaceChildren();el("liveCommStats").replaceChildren();el("liveCommTrace").replaceChildren();el("liveSemiLexicon").replaceChildren();el("liveSemiCombinationTable").replaceChildren();el("liveOrganProbeRows").replaceChildren();el("liveProbeStatus").textContent="";signUI?.reset();
     el("liveStatus").textContent="Owner verification required.";
   }
   function unlock(id){
@@ -181,10 +181,45 @@
   });
   el("liveCapacity").addEventListener("change",()=>session?.setCapacity(Number(el("liveCapacity").value)));
   el("liveOrganProbe").addEventListener("click",()=>{
-    if(!session||!state)return;const at=state.tick,rows=window.AriLifeRuntime.organProbe(state),target=el("liveOrganProbeRows");target.replaceChildren();
+    if(!session||!state||improvementBusy)return;const at=state.tick,rows=window.AriLifeRuntime.organProbe(state),target=el("liveOrganProbeRows");target.replaceChildren();
     for(const {label,available,enabled,suppressed} of rows){const row=document.createElement("tr");for(const value of [label,available?enabled.toFixed(4):"Not developed",available?suppressed.toFixed(4):"—"]){const cell=document.createElement("td");cell.textContent=value;row.append(cell);}target.append(row);}
     probeHistory=[{at:Date.now(),tick:at,modelRevision:16,rows},...probeHistory].slice(0,20);try{localStorage.setItem("arixp.owner.life.probes.v1:"+session.id,JSON.stringify(probeHistory));}catch{};
     el("liveProbeStatus").textContent="Matched one-cycle and 12-cycle fixed-body comparisons from tick "+at+". A difference is model evidence, not independent validation or proof of an organ.";
+  });
+  // Experimental arms run on disposable owner-device clones only.
+  // No session step, sync, review, or live-state write is performed.
+  el("liveImprovementProbe")?.addEventListener("click",async()=>{
+    if(!session||!state||improvementBusy)return;
+    improvementBusy=true;
+    const owner=session,at=state.tick,source=structuredClone(state),R=window.AriLifeRuntime,B=window.AriMorphogenesis;
+    const button=el("liveImprovementProbe"),status=el("liveProbeStatus"),target=el("liveOrganProbeRows");
+    button.disabled=true;el("liveOrganProbe").disabled=true;
+    const keys=["regulatoryExpression","structuralRemodel","targetedNeural","needCoupling"],all=Object.fromEntries(keys.map(k=>[k,true]));
+    try{
+      const run=async (flags,label)=>{
+        let s=structuredClone(source),cost=0,need=0;
+        for(let cycle=0;cycle<6;cycle++){
+          if(session!==owner)throw Error("Owner session changed");
+          status.textContent=label+" · "+(cycle+1)+"/6";
+          await new Promise(resolve=>setTimeout(resolve,0));
+          s=R.step(s,{improvements:flags});cost+=s.live.lastCost;need+=Math.max(...R.autonomousNeeds(s));
+        }
+        const b=B.inspect(s.live.body);
+        return {cost,meanNeed:need/6,coverage:b.cns.coverage,stock:b.nutrients,waste:b.waste,energy:s.energy,support:b.counts[6],sensory:b.counts[4],muscle:b.integratedMuscle,distance:s.live.nav.distance-source.live.nav.distance,cellCount:b.n,reliability:s.live.cx.b[6],cloud:R.autonomousStatus(s).cloudRequests-R.autonomousStatus(source).cloudRequests};
+      };
+      const baseline=await run({},"Baseline"),rows=[];
+      for(const key of [...keys,"all","guarded release 36"]){
+        const on=await run(key==="guarded release 36"?null:key==="all"?all:{[key]:true},key);
+        for(const metric of Object.keys(baseline))rows.push({label:key+" · "+metric,available:true,enabled:on[metric],suppressed:baseline[metric]});
+      }
+      if(session!==owner)return;
+      target.replaceChildren();
+      for(const {label,enabled,suppressed} of rows){const row=document.createElement("tr");for(const value of [label,enabled.toFixed(4),suppressed.toFixed(4)]){const cell=document.createElement("td");cell.textContent=value;row.append(cell);}target.append(row);}
+      probeHistory=[{at:Date.now(),tick:at,modelRevision:16,experiment:"release36-guarded-and-candidates",rows},...probeHistory].slice(0,20);
+      try{localStorage.setItem("arixp.owner.life.probes.v1:"+owner.id,JSON.stringify(probeHistory));}catch{}
+      status.textContent="Six-cycle candidate and guarded Release 36 arms compared with unchanged Release 35 from tick "+at+". Local experiment only; shared organism untouched.";
+    }catch(e){if(session===owner)status.textContent="Candidate experiment stopped: "+e.message;}
+    finally{improvementBusy=false;if(session===owner){button.disabled=false;el("liveOrganProbe").disabled=false;}}
   });
   el("liveRestoreFunction").addEventListener("click",()=>session?.isolate(0));
   ["liveCommContact","liveCommResources","liveCommRecovery","liveCommCue"].forEach((id,i)=>el(id).addEventListener("click",()=>session?.respond(i+1)));
