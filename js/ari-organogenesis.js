@@ -360,15 +360,20 @@
     if(prepared.locomotorGrip&&motion.contactReaction){
       const v=motion.contactReaction,mag=Math.hypot(...v);
       if(mag>1e-7){reactionAlignment=clamp((v[0]*axis[0]+v[1]*axis[1]+v[2]*axis[2])/mag);
-        const blend=.25*reactionAlignment*clamp((motion.contactContrast||0)*3),mix=axis.map((u,j)=>(1-blend)*u+blend*v[j]/mag),norm=Math.hypot(...mix);
+        const blend=motion.practiceDeformation>0?0:.25*reactionAlignment*clamp((motion.contactContrast||0)*3),mix=axis.map((u,j)=>(1-blend)*u+blend*v[j]/mag),norm=Math.hypot(...mix);
         if(norm>.001)direction=mix.map(x=>x/norm);
       }
     }
-    let dx=drift[0]+direction[0]*thrust,dy=drift[1]+direction[1]*thrust,dz=(drift[2]||0)+(direction[2]||0)*thrust;
+    // A contact-only arm is an explicit falsification control: no target-axis
+    // thrust. The adaptive arm retains the existing directed motor pathway and adds
+    // only signed measured mechanical displacement.
+    const contactOnly=prepared.embodiedLocomotion==="contact";
+    const actualDrift=drift;
+    let dx=actualDrift[0]+(contactOnly?0:direction[0]*thrust),dy=actualDrift[1]+(contactOnly?0:direction[1]*thrust),dz=(actualDrift[2]||0)+(contactOnly?0:direction[2]||0)*thrust;
     const magnitude=Math.hypot(dx,dy,dz),scale=magnitude>.42?.42/magnitude:1;dx*=scale;dy*=scale;dz*=scale;
     const movement=move(o,dx,dy,dz),target=targetFor(o,action);
     const progress=Math.hypot(o.h[0]-target[0],o.h[1]-target[1],height(o)-target[2])-Math.hypot(movement[0]-target[0],movement[1]-target[1],movement[4]-target[2]);
-    return {movement,attempted:r(Math.hypot(dx,dy,dz)),progress:r(progress),thrust:r(thrust),...(prepared.locomotorGrip?{reactionAlignment:r(reactionAlignment)}:{}),motorCost:r(prepared.work+.003*movement[3])};
+    return {movement,attempted:r(Math.hypot(dx,dy,dz)),progress:r(progress),thrust:r(contactOnly?0:thrust),...(prepared.locomotorGrip?{reactionAlignment:r(reactionAlignment)}:{}),motorCost:r(prepared.work+.003*movement[3])};
   }
   // All paths use actual contact edges. Role activation can be suppressed without deleting anatomy.
   function integration(g,net,o,isolation=0){
@@ -543,7 +548,8 @@
       const f=prepared.fiber[i],aligned=f?.length?Math.abs(f[0]*axis[0]+f[1]*axis[1]+f[2]*axis[2]):.5,
         strength=paths.anchorStrength[i]||0,stock=o.nut[i]||0;
       quality[i]=integrated.has(i)?clamp(.46+.20*strength+.17*aligned+.12*stock+.05*net.exposure[i]-.12*net.pressure[i]):.12+.12*(paths.motor.has(i)?1:0)+.10*(paths.supplied(i)?1:0);
-      weighted[i]=act[i]*(.36+1.46*quality[i]);desiredWork+=weighted[i]*unit;
+      const learned=p.embodiedLocomotion&&p.embodiedLocomotion!=="practice"&&integrated.has(i)?clamp(motorQ(state.value[i]??32),-.25,.25):0;
+      weighted[i]=act[i]*(.36+1.46*quality[i]+.20*learned);desiredWork+=weighted[i]*unit;
       if(integrated.has(i))working++;
     }
     if(!working||oldWork<=0||desiredWork<=0)return work;
@@ -576,7 +582,10 @@
       // pull, anticipatory release, inverted phase and compliant/low-slip.
       // Each is regulated by local force orientation, substrate and supply.
       const phaseBias=candidate===1?.22*phase:candidate===2?-.22*phase:0,
-        target=clamp(.50+(candidate===3?.28:.64)*align+phaseBias,.03,.97),
+        // Local activation relative to the previous oscillator signal
+        // changes the contact grip phase without another neural evaluation.
+        localPhase=p.embodiedLocomotion&&p.embodiedLocomotion!=="practice"?clamp((activity-(o.exc[i]||0))*.25,-.12,.12):0,
+        target=clamp(.50+(candidate===3?.28:.64)*align+phaseBias+localPhase*(role===6?1:-1),.03,.97),
         base=clamp(.50+.48*phase*Math.tanh((pos[i][0]*axis[0]+pos[i][1]*axis[1]+(pos[i][2]||0)*axis[2])*.65)),
         maturity=clamp(state.level[i]/4,.25,1),
         coupling=clamp((.42+.58*exposure)*(.70+.30*resistance)*maturity);
@@ -599,15 +608,16 @@
     let updates=0,accepted=0,total=0;const forceAccepted=(motion.contactContrast||0)>0;
     for(const i of net.ids){
       const d=work.local[i];if(!d)continue;
+      const practice=motion.practiceDeformation>0,localEvidence=motion.localMotion?(motion.localMotion[i]||0)+Math.max(0,...net.adj[i].map(j=>motion.localMotion[j]||0)):0;
       const load=clamp(Math.max(net.pressure[i]||0,net.shapes[i]?.strain||0)),stock=flow.nut[i]||0,
         actual=clamp(progress/.18,-1,1),reward=clamp(.65*actual+.16*(d.load-load)+.12*clamp((stock-.48)/.52,-1,1)-.15*slip-.10*effort-.09*load,-1,1);
       // Local outcomes are correlated credit, not proof of causal benefit.
-      if(forceAccepted){
+      if(forceAccepted&&(!motion.localMotion||localEvidence>0)){
         if(d.candidate!==d.oldMode&&reward>d.oldValue+.015){state.mode[i]=d.candidate;accepted++;}
         state.value[i]=cmInt(Math.round(32+31*clamp(.83*d.oldValue+.17*reward,-1,1)),63);
         total+=reward;updates++;
       }
-      work.affinity[i]=clamp(.50*(forceAccepted?Math.max(0,reward):0)+.50*d.need);
+      work.affinity[i]=clamp(.50*(forceAccepted&&!practice?Math.max(0,reward):0)+.50*d.need);
     }
     t[5]=Math.min(1e7,t[5]+updates);t[6]=Math.min(1e7,t[6]+accepted);t[8]=r(clamp(motion.contactContrast||0));t[9]=r(clamp(locomotion.progress,-.42,.42));t[10]=r(locomotion.movement[3]);t[13]=r(updates?total/updates:0);t[14]=r(slip);t[16]=r(clamp(locomotion.reactionAlignment||0));
   }

@@ -177,6 +177,39 @@
     return false;
   }
   const fiberProjection=(a,dx,dy,dz,d)=>a&&d>.001?.25+.75*((a[0]*dx+a[1]*dy+a[2]*dz)/d)**2:1;
+  // One existing contact tree is a sufficient (not necessary) certificate
+  // of connected tissue. Local acceptance preserves every tree edge and
+  // replaces global retry/backtracking on the experimental branch.
+  function contactTree(net){
+    if(!net.adj[C])return null;
+    const links=[],seen=new Set([C]),queue=[C];links[C]=[];
+    for(let k=0;k<queue.length;k++){const i=queue[k];for(const j of net.adj[i])if(!seen.has(j)){
+      seen.add(j);queue.push(j);links[j]=[i];links[i].push(j);
+    }}
+    return seen.size===net.ids.length?links:null;
+  }
+  function localMotion(list,p,trial,links,original,grip,step){
+    let moved=0,attempt=0;const result=p.slice(),byCell=[];
+    // Keep every baseline contact (not simply a spanning tree), and bound
+    // motion to one compact XY lattice unit per cycle. Preserve depth, skin,
+    // and fragile muscle/relay/carrier contacts during this small trial.
+    for(let k=0;k<list.length;k++){
+      const i=list[step%2?list.length-1-k:k],old=p[i],target=trial[i],base=original[i];
+      if(!Number.isFinite(grip?.[i]))continue;
+      const proposal=[quant(clamp(target[0],base[0]-1/Q,base[0]+1/Q)),quant(clamp(target[1],base[1]-1/Q,base[1]+1/Q)),old[2]];
+      if(proposal[0]===old[0]&&proposal[1]===old[1])continue;
+      const valid=v=>links[i].every(j=>{
+        const d=(v[0]-result[j][0])**2+(v[1]-result[j][1])**2+(v[2]-result[j][2])**2;
+        // Existing near-neighbor distances may not compress by over one
+        // lattice unit, and the original contact cannot separate.
+        const lower=Math.max(0,dist(base,original[j])-1/Q);
+        return d<=CONTACT*CONTACT&&d>=lower*lower;
+      });
+      attempt+=dist(old,proposal);
+      if(valid(proposal)){result[i]=proposal;byCell[i]=dist(old,proposal);moved+=byCell[i];}
+    }
+    return {p:result,byCell,accepted:attempt?Math.min(1,moved/attempt):0};
+  }
   function relax(g,p,e,noise,cues,energy,isolateRepair,org=null,adaptive=true,initialGraph=null){
     const list=ids(g);p=p.map(a=>[a[0],a[1],z(a)]);const original=p.map(a=>a.slice()),initial=initialGraph||graph(g,p,true,adaptive);
     // Local matrix production/decay. Matrix increases adhesion and limits motion.
@@ -189,6 +222,9 @@
     const fx=new Float64Array(g.length),fy=new Float64Array(g.length),fz=new Float64Array(g.length);
     const localGrip=org?.locomotorGrip,reaction=[0,0,0];let contrast=0,weight=0;
     let forceIndex=initial.index||spatial(list,p);
+    const tree=org?.embodiedLocomotion&&org.embodiedLocomotion!=="practice"&&motor?contactTree(initial):null;
+    const practiceRequested=org?.embodiedLocomotion==="practice"&&motor&&localGrip;
+    let localMotionEvidence=null,practiceTrial=null,practiceReaction=null;
     for(let step=0;step<5;step++){
       fx.fill(0);fy.fill(0);fz.fill(0);
       const index=forceIndex;let rx=0,ry=0,rz=0,cs=0,cw=0;
@@ -225,6 +261,13 @@
         const mobility=.32*active*(1-.55*matrix[i])*(1-.67*grip)*(1-.35*(org?.environmentDrag?.[i]||0)),dx=clamp(fx[i]*mobility,-.10,.10),dy=clamp(fy[i]*mobility,-.10,.10);
         trial[i]=[quant(p[i][0]+dx),quant(p[i][1]+dy),quant(Math.max(-8,Math.min(7.75,z(p[i])+clamp(fz[i]*mobility,-.10,.10))))];
       }
+      if(practiceRequested&&!practiceTrial){practiceTrial=trial.map(a=>a.slice());practiceReaction=[rx,ry,rz,cs,cw];}
+      if(tree){
+        const solved=localMotion(list,p,trial,initial.adj,original,localGrip,step),next=solved.p,f=solved.accepted;
+        for(const i of list){drift[0]+=(next[i][0]-p[i][0])/list.length;drift[1]+=(next[i][1]-p[i][1])/list.length;drift[2]+=(z(next[i])-z(p[i]))/list.length;}
+        if(localGrip&&f>0){reaction[0]+=rx*f;reaction[1]+=ry*f;reaction[2]+=rz*f;contrast+=cs*f;weight+=cw*f;}
+        localMotionEvidence=solved.byCell;p=next;break;
+      }
       // Reject disconnected proposals; backtrack until continuous tissue integrity is maintained.
       let accepted=false;
       for(let k=0;k<5;k++){
@@ -242,7 +285,8 @@
     // Resolve the compact depth lattice after continuous mechanics; stochastic rounding
     // retains weak vertical movement, and the entire persisted graph must stay connected.
     const candidate=p.map((a,i)=>{const floor=Math.floor(a[2]*4),q=(floor+(noise(i,229)<a[2]*4-floor?1:0))/4;return [a[0],a[1],quantZ(q)];});
-    if(connectedAll(list,candidate))p=candidate;
+    if(tree)p=candidate; // already on the depth lattice and all tree edges preserved
+    else if(connectedAll(list,candidate))p=candidate;
     else {const rounded=p.map(a=>[a[0],a[1],quantZ(a[2])]);p=connectedAll(list,rounded)?rounded:original;if(p===original){drift.fill(0);reaction.fill(0);contrast=0;}}
     const cx=list.reduce((v,i)=>v+p[i][0],0)/list.length,cy=list.reduce((v,i)=>v+p[i][1],0)/list.length,cz=list.reduce((v,i)=>v+z(p[i]),0)/list.length;
     const ox=list.reduce((v,i)=>v+original[i][0],0)/list.length,oy=list.reduce((v,i)=>v+original[i][1],0)/list.length,oz=list.reduce((v,i)=>v+z(original[i]),0)/list.length;
@@ -250,7 +294,21 @@
     // Quantized rigid recentering keeps pair distances exactly invariant.
     const sx=quant(cx),sy=quant(cy),sz=quantZ(cz);
     if(list.every(i=>Math.abs(p[i][0]-sx)<=30&&Math.abs(p[i][1]-sy)<=30&&z(p[i])-sz>=-8&&z(p[i])-sz<=7.75))for(const i of list)p[i]=[p[i][0]-sx,p[i][1]-sy,z(p[i])-sz];
-    return {p,e:matrix,movement,drift,...(localGrip?{contactReaction:reaction,contactContrast:weight?contrast/weight:0}:{})};
+    // Preserve successful Release 36 mechanics exactly. Only when they
+    // produce neither deformation nor accepted motor contact do we sample
+    // a bounded local relaxation using already-computed force proposals.
+    // Transient coordinates are never committed or credited as travel.
+    let practiceDeformation=0;
+    if(practiceTrial&&movement<1e-10&&!weight&&practiceReaction[4]>0){
+      const solved=localMotion(list,original,practiceTrial,initial.adj,original,localGrip,0),f=solved.accepted;
+      if(f>0){
+        localMotionEvidence=solved.byCell;
+        practiceDeformation=list.reduce((sum,i)=>sum+(solved.byCell[i]||0),0)/list.length;
+        const [rx,ry,rz,cs,cw]=practiceReaction;
+        reaction[0]=rx*f;reaction[1]=ry*f;reaction[2]=rz*f;contrast=cs*f;weight=cw*f;
+      }
+    }
+    return {p,e:matrix,movement,drift,...(tree||practiceDeformation>0?{localConstraint:true,localMotion:localMotionEvidence,practiceDeformation}:{}),...(localGrip?{contactReaction:reaction,contactContrast:weight?contrast/weight:0}:{})};
   }
   root.AriMechanogenesis=Object.freeze({CONTACT,spatial,ids,read,pack,graph,connected,connectedAll,relax,dist,radius,radial,quant,quantZ});
 })(globalThis);

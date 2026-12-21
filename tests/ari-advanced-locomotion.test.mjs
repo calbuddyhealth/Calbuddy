@@ -52,3 +52,41 @@ test('learned locomotion persists through body development, projection and dorma
  assert.equal(AriLabReport.liveReport(next,'fixture').advancedLocomotion.activeCycles,1);
  assert.ok(JSON.stringify(next).length<65536);
 });
+
+test('protected contact solver retains each established contact and depth within one lattice unit, and uses only existing motor budget',()=>{
+ const f=fixture(),{g,o}=f,mode="adaptive",p={...params,embodiedLocomotion:mode};
+ f.p=f.p.map(v=>[M.quant(v[0]),M.quant(v[1]),M.quantZ(v[2])]);const net=M.graph(g,f.p);
+ const prepared=O.prepare(g,f.p,net,o,p.energy,0,5,cues,0),base=prepared.work;
+ const q=X.plan(g,f.p,net,o,prepared,p,0,undefined,0,noise,5,true);
+ assert.equal(q.active,true);prepared.embodiedLocomotion=mode;
+ const m=M.relax(g,f.p,f.e,noise,cues,p.energy,false,prepared,true,net),after=M.graph(g,m.p);
+ assert.equal(m.localConstraint,true);assert.equal(M.connected(after).size,net.ids.length);
+ for(const i of net.ids){
+  for(const j of net.adj[i])assert.ok(after.adj[i].includes(j),"existing contact must remain");
+  // Rigid recentering is permitted; internal pair-depth differences remain.
+  assert.equal(m.p[i][2]-m.p[220][2],f.p[i][2]-f.p[220][2]);
+ }
+ assert.equal(prepared.work,base);
+ assert.ok(prepared.active.reduce((a,v)=>a+(v||0)*.00035,0)<=base+.0001);
+ assert.ok(m.localMotion.every(x=>x<=Math.SQRT2/64+1e-9));
+ const contact={...prepared,embodiedLocomotion:"contact"};
+ const noDrift=O.locomote(g,f.p,net,o,contact,{drift:[0,0,0],contactContrast:1,contactReaction:[1,0,0]},0,0);
+ assert.equal(noDrift.movement[3],0);assert.equal(noDrift.thrust,0);
+ const physical=O.locomote(g,f.p,net,o,contact,{drift:[.01,0,0],contactContrast:1,contactReaction:[1,0,0]},0,0);
+ assert.ok(physical.movement[3]>0);assert.equal(physical.thrust,0);
+ const unpowered=O.locomote(g,f.p,net,o,{...contact,work:0},{drift:[.01,0,0]},0,0);
+ assert.equal(unpowered.movement[3],0);
+});
+
+test('practice preserves the original successful physical solver and never credits transient motion as travel',()=>{
+ const f=fixture(),{g,net,o}=f,base=O.prepare(g,f.p,net,o,params.energy,0,5,cues,0);
+ X.plan(g,f.p,net,o,base,params,0,undefined,0,noise,5,true);
+ const before=M.relax(g,f.p,f.e,noise,cues,params.energy,false,base,true,net);
+ const practice=M.relax(g,f.p,f.e,noise,cues,params.energy,false,{...base,embodiedLocomotion:"practice"},true,net);
+ assert.deepEqual(before.p,practice.p);assert.deepEqual(before.drift,practice.drift);assert.equal(before.movement,practice.movement);
+ const a=O.locomote(g,f.p,net,o,base,before,0,0),b=O.locomote(g,f.p,net,o,{...base,embodiedLocomotion:"practice"},practice,0,0);
+ assert.deepEqual(a.movement,b.movement);assert.equal(a.motorCost,b.motorCost);
+ const s=L.create("release37-young",0);assert.equal(L.developmentPolicy(s).embodiedLocomotion,undefined);
+ assert.deepEqual(L.step(s),L.step(s,{improvements:L.release36Policy(s)}));
+ for(const env of ["scarcity","shift"]){const x=L.challenge(s,env,s.updatedAt);assert.deepEqual(L.step(x),L.step(x,{improvements:L.release36Policy(x)}));}
+});
