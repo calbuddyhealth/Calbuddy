@@ -90,3 +90,28 @@ test('practice preserves the original successful physical solver and never credi
  assert.deepEqual(L.step(s),L.step(s,{improvements:L.release36Policy(s)}));
  for(const env of ["scarcity","shift"]){const x=L.challenge(s,env,s.updatedAt);assert.deepEqual(L.step(x),L.step(x,{improvements:L.release36Policy(x)}));}
 });
+
+test('environmental contact is local, bounded, and distinguishes support from free fluid',()=>{
+ const f=fixture(),o=f.o;o.h[0]=0;o.h[1]=0;o.h[10]=O.substrateHeight(0,0);
+ const near=O.environmentContact(o,[0,0,0],1,.8,.9,.3),interior=O.environmentContact(o,[0,0,0],0,.8,.9,.3);
+ o.h[10]=3;const far=O.environmentContact(o,[0,0,0],1,.8,.9,.3),released=O.environmentContact(o,[0,0,0],1,.8,.05,.3);
+ assert.ok(near.support>far.support&&near.traction>far.traction&&near.mobility<far.mobility);
+ assert.equal(interior.traction,0);assert.ok(released.mobility>far.mobility);
+ for(const q of [near,far,interior,released])for(const v of Object.values(q))assert.ok(v>=0&&v<=1);
+});
+test('environmental learning keeps motor work and state compatible; reaction-only never substitutes directed thrust',()=>{
+ const f=fixture(),old=cycle(f,undefined,5,true),on=cycle(f,undefined,5,true,{...params,environmentPhysics:"guarded"});
+ assert.equal(on.prepared.work,old.prepared.work);assert.ok(on.q.active);assert.ok(on.raw.e);
+ assert.deepEqual(X.pack(f.g,X.read(f.g,on.raw)),on.raw);
+ assert.ok(M.connected(M.graph(f.g,on.motion.p)).size===f.net.ids.length);
+ const uniform={...on.prepared,externalMobility:f.net.ids.reduce((a,i)=>(a[i]=.5,a),[])};
+ const m=M.relax(f.g,f.p,f.e,noise,cues,params.energy,false,uniform,true,f.net);
+ assert.ok(m.externalReaction.every(v=>Math.abs(v)<1e-12));
+ const r={...on.prepared,environmentPhysics:"reaction"},no=O.locomote(f.g,f.p,f.net,f.o,r,{drift:[0,0,0],externalReaction:[0,0,0]},0,0);
+ assert.equal(no.movement[3],0);assert.equal(no.thrust,0);
+ const missing=O.locomote(f.g,f.p,f.net,f.o,{...r,externalMobility:undefined},{drift:[.4,0,0]},0,0);
+ assert.equal(missing.movement[3],0);
+ const practice=O.locomote(f.g,f.p,f.net,f.o,r,{drift:[0,0,0],externalReaction:[-1,0,0],practiceDeformation:1},0,0);
+ assert.equal(practice.movement[3],0);
+ const live=L.create("r38-fixture",0);assert.deepEqual(L.developmentPolicy(live),L.release37Policy(live));
+});

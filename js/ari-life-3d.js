@@ -65,6 +65,10 @@
     if(habitat){
       const corners=[];for(const x of [-8,8])for(const y of [-8,8])for(const z of [-8,8])corners.push([x*unit,y*unit,z*unit]);
       for(let i=0;i<8;i++)for(let j=i+1;j<8;j++)if(corners[i].filter((v,k)=>v!==corners[j][k]).length===1)line(corners[i],corners[j],[.36,.53,.72,.16]);
+      if(typeof O.substrateHeight==="function")for(let k=-8;k<=8;k+=4)for(let a=-8;a<8;a+=4){
+        const h=(x,y)=>[x*unit,y*unit,O.substrateHeight(x,y)*unit];
+        line(h(k,a),h(k,a+4),[.18,.58,.57,.22]);line(h(a,k),h(a+4,k),[.18,.58,.57,.22]);
+      }
       const env=s.live.remaining?s.live.challenge:"stable";
       O.patchPositions.forEach((pos,i)=>{const rich=root.AriLifeRuntime.field(s,s.tick,env,i);points.push(point(pos.map(v=>v*unit),unit*(1.3+rich),[.09,.72,.63,.35+.45*rich],"resource"));});
       O.obstacles.forEach(([x,y,r])=>points.push(point([x*unit,y*unit,0],2*r*unit,[.43,.50,.65,.65],"obstacle")));

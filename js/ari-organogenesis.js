@@ -301,6 +301,23 @@
     const diffuse=clamp(1.16-.026*d,.82,1.16),localized=clamp(1.20-.095*d,.30,1.20),dependence=clamp((n-1)/(n+36));
     return {access:diffuse*(1-dependence)+localized*dependence,dependence,distance:d,traction:1-.35*Math.max(0,...obstacles.map(([a,b,c])=>clamp(1-(Math.hypot(x-a,y-b,z)-c)/2)))};
   }
+  // Reduced-order overdamped habitat: viscosity and porous substrate contact
+  // vary in world coordinates. Local radius scale matches the existing medium.
+  // Support is a soft contact load, not a solid floor or a gravity simulation.
+  function substrateHeight(x,y){return -.85+.22*Math.sin(.55*x)*Math.cos(.48*y);}
+  function environmentContact(o,local,exposure,stiff,grip,resistance){
+    const x=clamp(o.h[0]+.065*local[0],-8,8),y=clamp(o.h[1]+.065*local[1],-8,8),z=clamp(height(o)+.065*(local[2]||0),-8,8);
+    const surface=clamp(exposure),viscosity=clamp(Number.isFinite(resistance)?resistance:rhythmMedium(o,local));
+    const porous=clamp(1-Math.abs(z-substrateHeight(x,y))/.70);
+    const wall=clamp((Math.max(Math.abs(x),Math.abs(y),Math.abs(z))-7.1)/.9);
+    const obstacle=Math.max(0,...obstacles.map(([a,b,c])=>clamp(1-Math.abs(Math.hypot(x-a,y-b,z)-c)/.65)));
+    const support=surface*Math.max(porous,wall,obstacle);
+    // An exposed surface exchanges momentum with the surrounding medium.
+    // Mineralized tissue couples more strongly when bearing substrate load.
+    const traction=clamp(surface*(.20+.38*viscosity)+support*(.34+.24*clamp(stiff)));
+    const mobility=1/(1+viscosity+3*traction*clamp(grip));
+    return {support,viscosity,traction,mobility};
+  }
   // Sense a nearby obstacle, and deflect around its edge rather than teleport past it.
   function steer(o,action){
     const target=targetFor(o,action);if(!target)return [0,0,0];
@@ -339,6 +356,7 @@
   // There is no waypoint translation: without a contracting body there is no locomotion.
   function locomote(g,p,net,o,prepared,motion,action,isolation){
     const paths=prepared.pathIsolation===isolation&&prepared.paths?prepared.paths:integration(g,net,o,isolation),axis=prepared.axis,dist=Math.hypot(...axis),n=Math.max(1,net.ids.length);
+    if(prepared.environmentPhysics==="reaction"&&(!prepared.externalMobility||!motion.externalReaction||prepared.spontaneous))return {movement:move(o,0,0),attempted:0,progress:0,thrust:0,motorCost:prepared.work,external:{reactionMagnitude:0,alignment:0,physicalAccepted:false,physicalThrust:0}};
     if(prepared.spontaneous&&prepared.work>0&&paths.integrated.some(i=>prepared.active[i]>.0001)){
       const medium=rhythmMedium(o),v=motion.drift.map(x=>x*2.5*(1-medium)),mag=Math.hypot(...v),scale=mag>.08?.08/mag:1,d=v.map(x=>x*scale),movement=move(o,...d);
       return {movement,attempted:r(Math.hypot(...d)),progress:0,thrust:0,motorCost:r(prepared.work+.003*movement[3]),spontaneous:true,deformation:r(motion.movement)};
@@ -371,9 +389,36 @@
     const actualDrift=drift;
     let dx=actualDrift[0]+(contactOnly?0:direction[0]*thrust),dy=actualDrift[1]+(contactOnly?0:direction[1]*thrust),dz=(actualDrift[2]||0)+(contactOnly?0:direction[2]||0)*thrust;
     const magnitude=Math.hypot(dx,dy,dz),scale=magnitude>.42?.42/magnitude:1;dx*=scale;dy*=scale;dz*=scale;
-    const movement=move(o,dx,dy,dz),target=targetFor(o,action);
-    const progress=Math.hypot(o.h[0]-target[0],o.h[1]-target[1],height(o)-target[2])-Math.hypot(movement[0]-target[0],movement[1]-target[1],movement[4]-target[2]);
-    return {movement,attempted:r(Math.hypot(dx,dy,dz)),progress:r(progress),thrust:r(contactOnly?0:thrust),...(prepared.locomotorGrip?{reactionAlignment:r(reactionAlignment)}:{}),motorCost:r(prepared.work+.003*movement[3])};
+    const target=targetFor(o,action),initialDistance=Math.hypot(o.h[0]-target[0],o.h[1]-target[1],height(o)-target[2]);
+    const goalProgress=m=>initialDistance-Math.hypot(m[0]-target[0],m[1]-target[1],m[4]-target[2]);
+    let movement=move(o,dx,dy,dz),physicalAccepted=false,physicalThrust=0;
+    const rawReaction=motion.externalReaction||[0,0,0],reactionNorm=Math.hypot(...rawReaction),reactionMagnitude=Math.min(.33,35*reactionNorm/n,thrust);
+    // Consume only accepted physical force evidence. Transient practice never
+    // moves the world. No target vector enters the reaction-only propulsion.
+    if(prepared.environmentPhysics&&!(motion.practiceDeformation>0)&&reactionMagnitude>0){
+      const v=rawReaction.map(x=>x/reactionNorm*reactionMagnitude);
+      if(prepared.environmentPhysics==="reaction"){
+        // Drift from moved cells plus a signed traction reaction. Same upper
+        // displacement budget; no legacy directed thrust remains in this arm.
+        const d=drift.map((x,i)=>x+v[i]),mag=Math.hypot(...d),budget=Math.min(.42,magnitude);
+        const q=mag>budget?d.map(x=>x*budget/mag):d;
+        [dx,dy,dz]=q;movement=move(o,...q);physicalThrust=reactionMagnitude;physicalAccepted=true;
+      }else if(prepared.environmentPhysics==="guarded"){
+        // A physically biased proposal can replace an existing motor move only
+        // when measured travel/cost does not rise and resource progress improves.
+        const blend=.18+.18*(prepared.externalPreference||0),mag=Math.hypot(dx,dy,dz),d=[dx+blend*v[0],dy+blend*v[1],dz+blend*v[2]],dm=Math.hypot(...d);
+        if(mag>0&&dm>0){
+          const q=d.map(x=>x*Math.min(1,mag/dm)),candidate=move(o,...q);
+          if(candidate[3]<=movement[3]&&goalProgress(candidate)>goalProgress(movement)+.0001){[dx,dy,dz]=q;movement=candidate;physicalAccepted=true;physicalThrust=blend*reactionMagnitude;}
+        }
+      }
+    }else if(prepared.environmentPhysics==="reaction"){
+      // When no usable external reaction exists, do not silently substitute
+      // the target-directed motor force in this research arm.
+      const mag=Math.hypot(...drift),q=mag>.42?drift.map(x=>x*.42/mag):drift;[dx,dy,dz]=q;movement=move(o,...q);
+    }
+    const progress=goalProgress(movement);
+    return {movement,attempted:r(Math.hypot(dx,dy,dz)),progress:r(progress),thrust:r(contactOnly||prepared.environmentPhysics==="reaction"?physicalThrust:thrust),...(prepared.environmentPhysics?{external:{reactionMagnitude,alignment:reactionNorm?clamp(rawReaction.reduce((a,x,i)=>a+x*axis[i],0)/reactionNorm,-1,1):0,physicalAccepted,physicalThrust}}:{}),...(prepared.locomotorGrip?{reactionAlignment:r(reactionAlignment)}:{}),motorCost:r(prepared.work+.003*movement[3])};
   }
   // All paths use actual contact edges. Role activation can be suppressed without deleting anatomy.
   function integration(g,net,o,isolation=0){
@@ -521,14 +566,16 @@
     const ids=M.ids(g).filter(i=>locoRole(k(g[i]))),level=[],mode=[],value=[],ok=raw?.v===1&&typeof raw.c==="string"&&raw.c.length===2*ids.length&&/^[A-Za-z0-9_-]*$/.test(raw.c);
     for(let h=0;h<ids.length;h++){const i=ids[h],v=ok?A.indexOf(raw.c[h*2]):0;level[i]=v>>2;mode[i]=v&3;value[i]=ok?A.indexOf(raw.c[h*2+1]):32;}
     const a=ok&&Array.isArray(raw.t)&&raw.t.length===17?raw.t:[];
-    return {level,mode,value,t:[cmInt(a[0],1000),cmInt(a[1],1000),cmInt(a[2],1000),cmInt(a[3],1000),cmInt(a[4]),cmInt(a[5]),cmInt(a[6]),r(finite(a[7],0,1)),r(finite(a[8],0,1)),r(finite(a[9],-.42,.42)),r(finite(a[10],0,.42)),r(finite(a[11],0,.004)),r(finite(a[12],0,.004)),r(finite(a[13],-1,1)),r(finite(a[14],0,1)),r(finite(a[15],0,1)),r(finite(a[16],0,1))]};
+    const e=ok&&Array.isArray(raw.e)&&[9,13].includes(raw.e.length)?raw.e:null;
+    return {level,mode,value,...(e?{environment:[cmInt(e[0]),cmInt(e[1]),r(finite(e[2],0,1)),r(finite(e[3],0,1)),r(finite(e[4],0,1)),r(finite(e[5],0,.33)),r(finite(e[6],-1,1)),cmInt(e[7]),r(finite(e[8],0,1)),...Array.from({length:4},(_,i)=>Number.isFinite(e[i+9])?cmInt(e[i+9],63):32)]}:{}),t:[cmInt(a[0],1000),cmInt(a[1],1000),cmInt(a[2],1000),cmInt(a[3],1000),cmInt(a[4]),cmInt(a[5]),cmInt(a[6]),r(finite(a[7],0,1)),r(finite(a[8],0,1)),r(finite(a[9],-.42,.42)),r(finite(a[10],0,.42)),r(finite(a[11],0,.004)),r(finite(a[12],0,.004)),r(finite(a[13],-1,1)),r(finite(a[14],0,1)),r(finite(a[15],0,1)),r(finite(a[16],0,1))]};
   }
-  function locoPack(g,s){return {v:1,c:M.ids(g).filter(i=>locoRole(k(g[i]))).map(i=>A[(cmInt(s.level[i],15)<<2)|cmInt(s.mode[i],3)]+A[Number.isFinite(s.value[i])?cmInt(s.value[i],63):32]).join(""),t:s.t.slice()};}
+  function locoPack(g,s){return {v:1,c:M.ids(g).filter(i=>locoRole(k(g[i]))).map(i=>A[(cmInt(s.level[i],15)<<2)|cmInt(s.mode[i],3)]+A[Number.isFinite(s.value[i])?cmInt(s.value[i],63):32]).join(""),t:s.t.slice(),...(s.environment?{e:s.environment.slice()}: {})};}
   function locoReset(s,i){if(s){s.level[i]=0;s.mode[i]=0;s.value[i]=32;}}
   function locoInspect(g,raw){
     const s=locoRead(g,raw),ids=M.ids(g).filter(i=>locoRole(k(g[i]))&&s.level[i]>=2),t=s.t;
     const modes=Array(4).fill(0);for(const i of ids)modes[s.mode[i]]++;
-    return {competentCells:ids.length,anchorCells:t[0],releasedCells:t[1],workingMuscles:t[2],reallocatedMuscles:t[3],activeCycles:t[4],learningUpdates:t[5],acceptedStrategies:t[6],meanGrip:t[7],contactContrast:t[8],goalProgress:t[9],displacement:t[10],originalWork:t[11],allocatedWork:t[12],reward:t[13],slip:t[14],meanResistance:t[15],reactionAlignment:t[16],strategyCounts:modes,learnedCells:ids.filter(i=>s.value[i]!==32).length};
+    const e=s.environment;
+    return {...(e?{environment:{sampleCycles:e[0],reactionCycles:e[1],meanTraction:e[2],meanSupport:e[3],meanViscosity:e[4],reactionMagnitude:e[5],reactionAlignment:e[6],acceptedPhysicalTransitions:e[7],localReactionFraction:e[8],strategyValues:e.slice(9,13).map(v=>motorQ(v))}}:{}),competentCells:ids.length,anchorCells:t[0],releasedCells:t[1],workingMuscles:t[2],reallocatedMuscles:t[3],activeCycles:t[4],learningUpdates:t[5],acceptedStrategies:t[6],meanGrip:t[7],contactContrast:t[8],goalProgress:t[9],displacement:t[10],originalWork:t[11],allocatedWork:t[12],reward:t[13],slip:t[14],meanResistance:t[15],reactionAlignment:t[16],strategyCounts:modes,learnedCells:ids.filter(i=>s.value[i]!==32).length};
   }
   function locoPlan(g,pos,net,o,prepared,p,action,raw,isolation,noise,t,enabled=true,alleles=null){
     const state=locoRead(g,raw),prior=state.t.slice(),local=[],grip=[],work={state,local,grip,active:false,need:0,affinity:[]};
@@ -564,6 +611,7 @@
     // can grip while the moving cell releases; feedback can select other phases.
     // There is intentionally no prescribed body front or fixed foot.
     let anchored=0,released=0,sumGrip=0,meanResistance=0,tracked=0;
+    const externalMobility=p.environmentPhysics?[]:null,externalContacts=p.environmentPhysics?[]:null;let tractionSum=0,supportSum=0,viscositySum=0;
     for(const i of net.ids){
       const role=k(g[i]);if(!locoRole(role))continue;
       let activity=integrated.has(i)?act[i]||0:0,forward=0,weights=0;
@@ -590,6 +638,10 @@
         maturity=clamp(state.level[i]/4,.25,1),
         coupling=clamp((.42+.58*exposure)*(.70+.30*resistance)*maturity);
       grip[i]=clamp(base*(1-coupling)+target*coupling);
+      if(p.environmentPhysics){
+        const sample=environmentContact(o,pos[i],exposure,o.stiff[i]||0,grip[i],resistance);
+        externalMobility[i]=sample.mobility;externalContacts[i]=sample;tractionSum+=sample.traction;supportSum+=sample.support;viscositySum+=sample.viscosity;
+      }
       local[i]={i,candidate,oldMode,need,activity,load,align,resistance,grip:grip[i],oldValue:motorQ(state.value[i]??32)};
       sumGrip+=grip[i];meanResistance+=resistance;tracked++;anchored+=grip[i]>.55?1:0;released+=grip[i]<.45?1:0;
     }
@@ -597,6 +649,10 @@
     // The charged existing work remains authoritative, even when local
     // reallocation discards some of it. No free motor work or matter.
     work.active=true;prepared.locomotorGrip=grip;
+    if(p.environmentPhysics){
+      prepared.environmentPhysics=p.environmentPhysics;prepared.externalMobility=externalMobility;prepared.externalPreference=clamp(Math.max(0,...(state.environment?.slice(9,13)||[32]).map(motorQ)));
+      work.externalContacts=externalContacts;work.environmentSummary=[tractionSum/tracked,supportSum/tracked,viscositySum/tracked];
+    }
     state.t[0]=anchored;state.t[1]=released;state.t[2]=working;state.t[3]=reallocated;state.t[4]=Math.min(1e7,prior[4]+1);state.t[7]=r(sumGrip/tracked);state.t[11]=r(Math.min(prepared.work,oldWork));state.t[12]=r(Math.min(prepared.work,actualWork));state.t[15]=r(meanResistance/tracked);
     return work;
   }
@@ -606,6 +662,7 @@
       progress=prepared.spontaneous?locomotion.movement[3]:locomotion.progress,
       effort=clamp(prepared.work/.004);
     let updates=0,accepted=0,total=0;const forceAccepted=(motion.contactContrast||0)>0;
+    const envReward=work.environmentSummary?[0,0,0,0]:null,envCount=envReward?[0,0,0,0]:null;
     for(const i of net.ids){
       const d=work.local[i];if(!d)continue;
       const practice=motion.practiceDeformation>0,localEvidence=motion.localMotion?(motion.localMotion[i]||0)+Math.max(0,...net.adj[i].map(j=>motion.localMotion[j]||0)):0;
@@ -613,6 +670,14 @@
         actual=clamp(progress/.18,-1,1),reward=clamp(.65*actual+.16*(d.load-load)+.12*clamp((stock-.48)/.52,-1,1)-.15*slip-.10*effort-.09*load,-1,1);
       // Local outcomes are correlated credit, not proof of causal benefit.
       if(forceAccepted&&(!motion.localMotion||localEvidence>0)){
+        // Do not replace established local motor strategy or anatomical
+        // credit. A separate small archive learns contact response values
+        // only from participating cells with measured traction evidence.
+        const contact=work.externalContacts?.[i],external=motion.externalCell?.[i]||0;
+        if(contact&&external>0){
+          const v=clamp(.55*clamp(external/.02)+.20*contact.support+.12*stock-.20*contact.viscosity*d.grip-.12*load,-1,1);
+          envReward[d.candidate]+=v;envCount[d.candidate]++;
+        }
         if(d.candidate!==d.oldMode&&reward>d.oldValue+.015){state.mode[i]=d.candidate;accepted++;}
         state.value[i]=cmInt(Math.round(32+31*clamp(.83*d.oldValue+.17*reward,-1,1)),63);
         total+=reward;updates++;
@@ -620,6 +685,11 @@
       work.affinity[i]=clamp(.50*(forceAccepted&&!practice?Math.max(0,reward):0)+.50*d.need);
     }
     t[5]=Math.min(1e7,t[5]+updates);t[6]=Math.min(1e7,t[6]+accepted);t[8]=r(clamp(motion.contactContrast||0));t[9]=r(clamp(locomotion.progress,-.42,.42));t[10]=r(locomotion.movement[3]);t[13]=r(updates?total/updates:0);t[14]=r(slip);t[16]=r(clamp(locomotion.reactionAlignment||0));
+    if(work.environmentSummary){
+      const e=state.environment||[0,0,0,0,0,0,0,0,0,32,32,32,32],v=locomotion.external;
+      const reacted=Boolean(v?.reactionMagnitude>0),sampled=work.externalContacts.filter(Boolean).length;
+      state.environment=[Math.min(1e7,e[0]+1),Math.min(1e7,e[1]+(reacted?1:0)),...work.environmentSummary.map(r),r(v?.reactionMagnitude||0),r(v?.alignment||0),Math.min(1e7,e[7]+(v?.physicalAccepted?1:0)),r(sampled?Math.min(1,(motion.externalCell||[]).filter(x=>x>0).length/sampled):0),...Array.from({length:4},(_,i)=>envCount[i]?cmInt(Math.round(32+31*clamp(.8*motorQ(e[i+9]??32)+.2*envReward[i]/envCount[i],-1,1)),63):e[i+9]??32)];
+    }
   }
   function locoAffinity(work,g,net,stock,i,role,counts){
     if(!work.active||!work.need||![3,4,6,7].includes(role))return 0;
@@ -2020,5 +2090,5 @@
     const transport=ids.filter(i=>k(g[i])===3),conduits=transport.reduce((a,i)=>a+net.adj[i].filter(j=>j>i&&k(g[j])===3).length,0);
     return {...integration(g,net,o,isolation).metrics,...(p?{architecture:tissueArchitecture(g,net,o,p)}:{}),supportStrain,skeletalLinks,contractileLinks,motorLinks,attachments,conduits,stiffness:r(stiffness),nutrients:r(ids.reduce((a,i)=>a+(o.nut[i]||0),0)/n),waste:r(ids.reduce((a,i)=>a+(o.waste[i]||0),0)/n),excitation:r(ids.reduce((a,i)=>a+(o.exc[i]||0),0)/n),x:o.h[0],y:o.h[1],z:height(o),distance:o.h[2],lastDistance:o.h[3],work:o.h[4],flux:o.h[5],clearance:o.h[6],intake:o.h[7],contraction:o.h[8],load:o.h[9]};
   }
-  root.AriOrganogenesis=Object.freeze({cellMind,collective,genetics,circulation,endocrine,hepatic,renal,apoptosis,cns,cerebellum,rhythm,locomotor,immune,receptors,skin,connective,developmentalStress,developmentalAffinity,principalFiber,tissueArchitecture,effective,legacy,read,pack,integration,prepare,flow,inspect,habitat,move,steer,locomote,patches,patchPositions,obstacles,GAITS});
+  root.AriOrganogenesis=Object.freeze({cellMind,collective,genetics,circulation,endocrine,hepatic,renal,apoptosis,cns,cerebellum,rhythm,locomotor,immune,receptors,skin,connective,developmentalStress,developmentalAffinity,principalFiber,tissueArchitecture,effective,legacy,read,pack,integration,prepare,flow,inspect,habitat,environmentContact,substrateHeight,move,steer,locomote,patches,patchPositions,obstacles,GAITS});
 })(globalThis);
