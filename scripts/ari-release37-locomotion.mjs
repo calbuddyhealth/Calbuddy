@@ -8,10 +8,10 @@ function run(name,mode,scenario,n){
  for(let i=0;i<n;i++){
   if(scenario[i])s=L.challenge(s,scenario[i],s.updatedAt);
   const policy=L.release36Policy(s),eligible=Boolean(policy.structuralRemodel);
-  const flags=mode==="practice"?L.developmentPolicy(s):{...policy,...(mode!=="baseline"&&eligible?{embodiedLocomotion:mode}:{})};
+  const flags=mode==="practice"?L.release37Policy(s):{...policy,...(mode!=="baseline"&&eligible?{embodiedLocomotion:mode}:{})};
   if(flags.embodiedLocomotion)active++;
   const priorDistance=s.live.nav.distance;
-  s=mode==="practice"?L.step(s):L.step(s,{improvements:flags});
+  s=L.step(s,{improvements:flags});
   const f=B.inspect(s.live.body);
   if(flags.embodiedLocomotion){activeDistance+=s.live.nav.distance-priorDistance;activeProgress+=s.live.nav.lastProgress;}
   cost+=s.live.lastCost;need+=Math.max(...L.autonomousNeeds(s));mech+=B.geometry(s.live.body).organ.h[4]>=0?(s.live.body.mech?.m||0):0;

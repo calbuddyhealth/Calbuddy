@@ -224,10 +224,16 @@
     let forceIndex=initial.index||spatial(list,p);
     const tree=org?.embodiedLocomotion&&org.embodiedLocomotion!=="practice"&&motor?contactTree(initial):null;
     const practiceRequested=org?.embodiedLocomotion==="practice"&&motor&&localGrip;
-    let localMotionEvidence=null,practiceTrial=null,practiceReaction=null;
+    let localMotionEvidence=null,practiceTrial=null,practiceReaction=null,practiceExternal=null;
+    const externalMobility=org?.externalMobility,externalReaction=[0,0,0],externalCell=[];
+    function acceptExternal(v,c,f){
+      if(!externalMobility||f<=0)return;
+      for(let a=0;a<3;a++)externalReaction[a]+=v[a]*f;
+      for(const i of list)if(c[i]>0)externalCell[i]=(externalCell[i]||0)+c[i]*f;
+    }
     for(let step=0;step<5;step++){
       fx.fill(0);fy.fill(0);fz.fill(0);
-      const index=forceIndex;let rx=0,ry=0,rz=0,cs=0,cw=0;
+      const index=forceIndex;let rx=0,ry=0,rz=0,cs=0,cw=0;const external=externalMobility?[0,0,0]:null,cellReaction=externalMobility?[]:null;
       for(const i of list)for(const j of index.query(p[i],1.65,i)){
         const dx=p[j][0]-p[i][0],dy=p[j][1]-p[i][1],dz=z(p[j])-z(p[i]),d=Math.hypot(dx,dy,dz);
         if(d>1.65)continue;
@@ -248,6 +254,13 @@
         if(localGrip&&muscle>0&&d<=CONTACT&&(Number.isFinite(localGrip[i])||Number.isFinite(localGrip[j]))){
           const gi=localGrip[i]??.5,gj=localGrip[j]??.5,delta=gj-gi,impulse=muscle*.46;
           rx+=impulse*delta*ux;ry+=impulse*delta*uy;rz+=impulse*delta*uz;cs+=impulse*Math.abs(delta);cw+=impulse;
+          if(externalMobility&&Number.isFinite(externalMobility[i])&&Number.isFinite(externalMobility[j])){
+            // Equal-and-opposite contractile forces under unequal local
+            // fluid/substrate mobility. Uniform mobility cancels exactly.
+            const signed=impulse*(externalMobility[i]-externalMobility[j]);
+            external[0]+=signed*ux;external[1]+=signed*uy;external[2]+=signed*uz;
+            cellReaction[i]=(cellReaction[i]||0)+Math.abs(signed);cellReaction[j]=(cellReaction[j]||0)+Math.abs(signed);
+          }
         }
       }
       const trial=[];
@@ -261,12 +274,12 @@
         const mobility=.32*active*(1-.55*matrix[i])*(1-.67*grip)*(1-.35*(org?.environmentDrag?.[i]||0)),dx=clamp(fx[i]*mobility,-.10,.10),dy=clamp(fy[i]*mobility,-.10,.10);
         trial[i]=[quant(p[i][0]+dx),quant(p[i][1]+dy),quant(Math.max(-8,Math.min(7.75,z(p[i])+clamp(fz[i]*mobility,-.10,.10))))];
       }
-      if(practiceRequested&&!practiceTrial){practiceTrial=trial.map(a=>a.slice());practiceReaction=[rx,ry,rz,cs,cw];}
+      if(practiceRequested&&!practiceTrial){practiceTrial=trial.map(a=>a.slice());practiceReaction=[rx,ry,rz,cs,cw];if(externalMobility)practiceExternal=[external,cellReaction];}
       if(tree){
         const solved=localMotion(list,p,trial,initial.adj,original,localGrip,step),next=solved.p,f=solved.accepted;
         for(const i of list){drift[0]+=(next[i][0]-p[i][0])/list.length;drift[1]+=(next[i][1]-p[i][1])/list.length;drift[2]+=(z(next[i])-z(p[i]))/list.length;}
         if(localGrip&&f>0){reaction[0]+=rx*f;reaction[1]+=ry*f;reaction[2]+=rz*f;contrast+=cs*f;weight+=cw*f;}
-        localMotionEvidence=solved.byCell;p=next;break;
+        acceptExternal(external,cellReaction,f);localMotionEvidence=solved.byCell;p=next;break;
       }
       // Reject disconnected proposals; backtrack until continuous tissue integrity is maintained.
       let accepted=false;
@@ -275,7 +288,7 @@
         if(connectedAll(list,trial,C,trialIndex)){
           if(motor)for(const i of list){drift[0]+=(trial[i][0]-p[i][0])/list.length;drift[1]+=(trial[i][1]-p[i][1])/list.length;drift[2]+=(z(trial[i])-z(p[i]))/list.length;}
           if(localGrip){const f=2**(-k);reaction[0]+=rx*f;reaction[1]+=ry*f;reaction[2]+=rz*f;contrast+=cs*f;weight+=cw*f;}
-          p=trial;forceIndex=trialIndex;accepted=true;break;
+          acceptExternal(external,cellReaction,2**(-k));p=trial;forceIndex=trialIndex;accepted=true;break;
         }
         for(const i of list)trial[i]=[quant((trial[i][0]+p[i][0])/2),quant((trial[i][1]+p[i][1])/2),quant((z(trial[i])+z(p[i]))/2)];
       }
@@ -287,7 +300,7 @@
     const candidate=p.map((a,i)=>{const floor=Math.floor(a[2]*4),q=(floor+(noise(i,229)<a[2]*4-floor?1:0))/4;return [a[0],a[1],quantZ(q)];});
     if(tree)p=candidate; // already on the depth lattice and all tree edges preserved
     else if(connectedAll(list,candidate))p=candidate;
-    else {const rounded=p.map(a=>[a[0],a[1],quantZ(a[2])]);p=connectedAll(list,rounded)?rounded:original;if(p===original){drift.fill(0);reaction.fill(0);contrast=0;}}
+    else {const rounded=p.map(a=>[a[0],a[1],quantZ(a[2])]);p=connectedAll(list,rounded)?rounded:original;if(p===original){drift.fill(0);reaction.fill(0);contrast=0;externalReaction.fill(0);externalCell.length=0;}}
     const cx=list.reduce((v,i)=>v+p[i][0],0)/list.length,cy=list.reduce((v,i)=>v+p[i][1],0)/list.length,cz=list.reduce((v,i)=>v+z(p[i]),0)/list.length;
     const ox=list.reduce((v,i)=>v+original[i][0],0)/list.length,oy=list.reduce((v,i)=>v+original[i][1],0)/list.length,oz=list.reduce((v,i)=>v+z(original[i]),0)/list.length;
     const movement=list.reduce((v,i)=>v+Math.hypot(p[i][0]-original[i][0]-cx+ox,p[i][1]-original[i][1]-cy+oy,z(p[i])-z(original[i])-cz+oz),0)/list.length;
@@ -305,10 +318,11 @@
         localMotionEvidence=solved.byCell;
         practiceDeformation=list.reduce((sum,i)=>sum+(solved.byCell[i]||0),0)/list.length;
         const [rx,ry,rz,cs,cw]=practiceReaction;
-        reaction[0]=rx*f;reaction[1]=ry*f;reaction[2]=rz*f;contrast=cs*f;weight=cw*f;
+        reaction[0]=rx*f;reaction[1]=ry*f;reaction[2]=rz*f;contrast=cs*f;weight=cw*f;if(practiceExternal)acceptExternal(practiceExternal[0],practiceExternal[1],f);
       }
     }
-    return {p,e:matrix,movement,drift,...(tree||practiceDeformation>0?{localConstraint:true,localMotion:localMotionEvidence,practiceDeformation}:{}),...(localGrip?{contactReaction:reaction,contactContrast:weight?contrast/weight:0}:{})};
+    if(externalMobility&&movement<1e-10&&Math.hypot(...drift)<1e-10&&practiceDeformation===0){externalReaction.fill(0);externalCell.length=0;}
+    return {p,e:matrix,movement,drift,...(externalMobility?{externalReaction,externalCell}:{}),...(tree||practiceDeformation>0?{localConstraint:true,localMotion:localMotionEvidence,practiceDeformation}:{}),...(localGrip?{contactReaction:reaction,contactContrast:weight?contrast/weight:0}:{})};
   }
   root.AriMechanogenesis=Object.freeze({CONTACT,spatial,ids,read,pack,graph,connected,connectedAll,relax,dist,radius,radial,quant,quantZ});
 })(globalThis);
