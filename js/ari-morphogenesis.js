@@ -75,6 +75,7 @@
       prepared.environmentDrag=initialNet.ids.reduce((a,i)=>(a[i]=clamp((drag[i]||0)+.35*p.habitat.pressure*(.5+O.rhythm.medium(organ,raw.p[i])),0,.95),a),[]);
     }
     const loco=locomotionAdaptive&&(prepared.work>0||b.loco)?LOCO.plan(g,raw.p,initialNet,organ,prepared,p,action,b.loco,isolation,noise,t,true,genetic?genes.alleles:null):b.loco?{state:LOCO.read(g,b.loco),active:false}:null;
+    if(loco?.active&&p.embodiedLocomotion)prepared.embodiedLocomotion=p.embodiedLocomotion;
     // Mineral deposition requires acquired matter. Do not create support material from nothing.
     if(material<prepared.mineralCost*100){prepared.stiff=organ.stiff.slice();prepared.mineralCost=0;}
     material-=prepared.mineralCost*100;
