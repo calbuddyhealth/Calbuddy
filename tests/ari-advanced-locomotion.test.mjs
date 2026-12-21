@@ -142,3 +142,42 @@ test('environment selection archive samples context without increasing motor wor
  assert.ok(trained.q.selection.pattern.some(Number.isInteger));assert.equal(trained.prepared.work,on.prepared.work);
  const live=L.create("r39-guard",0);assert.deepEqual(L.developmentPolicy(live),L.release38Policy(live));
 });
+
+test('sub-lattice carry can preserve a tiny powered movement without breaking any existing contact',()=>{
+ const p=[[0,0,0],[.875,0,0]],list=[0,1],links=[[1],[0]],grip=[.5],raw=[[.006,0]],trial=[[M.quant(.006),0,0],p[1]];
+ const bio={mode:"research",mask:4,residual:[],flex:[]};
+ const first=M.protectedLocalMotion(list,p,trial,links,p,grip,0,bio,raw);
+ assert.deepEqual(first.p,p);assert.ok(first.biomechanics.residual[0][0]>0);
+ const second=M.protectedLocalMotion(list,p,trial,links,p,grip,0,{...bio,residual:first.biomechanics.residual},raw);
+ assert.equal(second.p[0][0],1/64);assert.ok(second.biomechanics.carryApplications>0);
+ assert.ok(M.dist(second.p[0],second.p[1])<=M.CONTACT);assert.equal(second.p[0][2],0);
+ const reverse=M.protectedLocalMotion(list,p,[[0,0,0],p[1]],links,p,grip,0,{...bio,residual:first.biomechanics.residual},[[-.006,0]]);
+ assert.equal(reverse.biomechanics.carryApplications,0);assert.deepEqual(reverse.p,p);
+});
+test('local compliance widens the bounded proposal without severing contacts or changing depth',()=>{
+ const p=[[0,0,0],[.875,0,0]],list=[0,1],links=[[1],[0]],target=[[-.0625,0,0],p[1]],grip=[.5];
+ const rigid=M.protectedLocalMotion(list,p,target,links,p,grip,0),flex=M.protectedLocalMotion(list,p,target,links,p,grip,0,{mode:"research",mask:2,flex:[.9]});
+ assert.equal(rigid.p[0][0],-1/64);assert.equal(flex.p[0][0],-2/64);
+ assert.equal(flex.biomechanics.flexibleCells,1);assert.ok(M.dist(flex.p[0],flex.p[1])<=M.CONTACT);
+ assert.equal(flex.p[0][2],p[0][2]);
+});
+test('biomechanical observation preserves existing motor charges and compact state; research preserves work ceiling',()=>{
+ const f=fixture(),base={...params,environmentPhysics:"guarded",selectionMask:15,selectionMode:"guarded"},
+ old=cycle(f,undefined,5,true,base),on=cycle(f,undefined,5,true,{...base,biomechMask:15,biomechMode:"guarded"});
+ assert.deepEqual(on.motion.p,old.motion.p);assert.equal(on.prepared.work,old.prepared.work);assert.ok(on.raw.b&&on.raw.r);
+ assert.deepEqual(X.pack(f.g,X.read(f.g,on.raw)),on.raw);
+ const candidate=cycle(f,on.raw,6,true,{...base,biomechMask:15,biomechMode:"research"});
+ assert.equal(candidate.prepared.work,cycle(f,on.raw,6,true,base).prepared.work);
+ assert.ok(candidate.prepared.active.reduce((a,v)=>a+(v||0)*.00035,0)<=candidate.prepared.work+.0001);
+ assert.ok(X.inspect(f.g,candidate.raw).biomechanics.coordinatedGroups>0);
+ const s=L.create("r40-guard",0);assert.deepEqual(L.developmentPolicy(s),L.release39Policy(s));
+});
+
+test('guarded rehearsal can retain a rejected sub-lattice proposal without changing baseline positions or learning inputs',()=>{
+ const p=[[0,0,0],[.875,0,0]],list=[0,1],links=[[1],[0]],grip=[.5],raw=[[.006,0]],trial=[[0,0,0],p[1]];
+ const base=M.protectedLocalMotion(list,p,trial,links,p,grip,0,undefined,raw);
+ const guarded=M.protectedLocalMotion(list,p,trial,links,p,grip,0,{mode:"guarded",mask:15,residual:[[3,0]],flex:[.9],shadowScale:[1]},raw);
+ assert.deepEqual(guarded.p,base.p);assert.deepEqual(guarded.byCell,base.byCell);
+ assert.ok(guarded.biomechanics.shadowProposals>0);assert.ok(guarded.biomechanics.shadowAccepted>0);
+ assert.ok(guarded.biomechanics.carryApplications>0);
+});

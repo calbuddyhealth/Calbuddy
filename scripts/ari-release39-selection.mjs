@@ -7,7 +7,7 @@ function run(name,mode,scenario,n){
  for(let i=0;i<n;i++){
   if(scenario[i])s=L.challenge(s,scenario[i],s.updatedAt);
   const policy=L.selectionExperimentPolicy(s,mode),eligible=!!policy.environmentPhysics,prior=s.live.nav.distance,old=B.inspect(s.live.body).locomotor;
-  s=mode==="guarded"?L.step(s):L.step(s,{improvements:policy});const f=B.inspect(s.live.body),e=f.locomotor?.environment,v=f.locomotor?.selection,prev=old?.selection;
+  s=L.step(s,{improvements:policy});const f=B.inspect(s.live.body),e=f.locomotor?.environment,v=f.locomotor?.selection,prev=old?.selection;
   cost+=s.live.lastCost;harvest+=s.live.lastHarvest;work+=f.locomotor?.allocatedWork||0;progress+=s.live.nav.lastProgress;need+=Math.max(...L.autonomousNeeds(s));forage+=s.live.lastChoice!==4?1:0;
   if(eligible){active++;activeDistance+=s.live.nav.distance-prior;activeProgress+=s.live.nav.lastProgress;harvestActive+=s.live.lastHarvest;costActive+=s.live.lastCost;}
   if((v?.cycles||0)>(prev?.cycles||0)){selectionCycles++;terrainContrast+=v.terrainContrast;gain+=v.lastPotentialGain;reactionCycles+=v.reactionCycles-(prev?.reactionCycles||0);localSamples+=v.participatingSamples-(prev?.participatingSamples||0);physical+=v.physicalTransitions-(prev?.physicalTransitions||0);opportunities+=v.positiveOpportunityCycles-(prev?.positiveOpportunityCycles||0);}

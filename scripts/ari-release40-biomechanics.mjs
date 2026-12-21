@@ -1,0 +1,22 @@
+import fs from 'node:fs';import assert from 'node:assert/strict';
+import '../js/ari-life-engine.js';import '../js/ari-mechanogenesis.js';import '../js/ari-organogenesis.js';import '../js/ari-morphogenesis.js';import '../js/ari-communication.js';import '../js/ari-semiogenesis.js';import '../js/ari-life-runtime.js';
+const L=AriLifeRuntime,B=AriMorphogenesis,M=AriMechanogenesis;
+const source=JSON.parse(fs.readFileSync(process.argv[2],'utf8')).live.state,before=JSON.stringify(source);
+function run(scenario,mode,events,n){
+ let s=structuredClone(source),cost=0,harvest=0,motorWork=0,active=0,dist=0,progress=0,activeProgress=0,eligible=0,cycles=0,samples=0,physical=0,carry=0,local=0,flex=0,sync=0,groups=0,anchors=0,residual=0,shape=0,rehearsal=0,rehearsalAccepted=0,rehearsalDeformation=0,start=performance.now(),need=0;
+ for(let i=0;i<n;i++){
+  if(events[i])s=L.challenge(s,events[i],s.updatedAt);
+  const flags=L.biomechanicsExperimentPolicy(s,mode),before=s.live.nav.distance,old=B.inspect(s.live.body).locomotor;
+  s=L.step(s,{improvements:flags});const f=B.inspect(s.live.body),q=f.locomotor?.biomechanics,prior=old?.biomechanics;
+  cost+=s.live.lastCost;harvest+=s.live.lastHarvest;motorWork+=f.locomotor?.allocatedWork||0;progress+=s.live.nav.lastProgress;need+=Math.max(...L.autonomousNeeds(s));
+  if(flags.environmentPhysics){eligible++;dist+=s.live.nav.distance-before;activeProgress+=s.live.nav.lastProgress;}
+  if((q?.cycles||0)>(prior?.cycles||0)){cycles++;samples+=q.localSamples-(prior?.localSamples||0);physical+=q.physicalTransitions-(prior?.physicalTransitions||0);carry+=q.carryApplications-(prior?.carryApplications||0);local+=q.acceptedLocalCycles-(prior?.acceptedLocalCycles||0);flex+=q.flexibleFraction;sync+=q.muscleSynchronization;groups+=q.coordinatedGroups;anchors+=q.anchorContrast;residual+=q.residualFraction;shape+=q.localDeformation;rehearsal+=(q.rehearsalProposals||0)-(prior?.rehearsalProposals||0);rehearsalAccepted+=(q.rehearsalAccepted||0)-(prior?.rehearsalAccepted||0);rehearsalDeformation+=q.rehearsalDeformation||0;}
+  else if(flags.environmentPhysics)physical+=Math.max(0,(f.locomotor?.environment?.acceptedPhysicalTransitions||0)-(old?.environment?.acceptedPhysicalTransitions||0));
+ }
+ const f=B.inspect(s.live.body),b=B.inspect(source.live.body),q=f.locomotor?.biomechanics;
+ const v={scenario,mode,cycles:n,eligibleCycles:eligible,biomechCycles:cycles,samples,physicalTransitions:physical,localCycles:local,carryApplications:carry,meanFlex:flex/Math.max(1,cycles),meanSynchronization:sync/Math.max(1,cycles),meanGroups:groups/Math.max(1,cycles),meanAnchorContrast:anchors/Math.max(1,cycles),meanResidual:residual/Math.max(1,cycles),meanLocalDeformation:shape/Math.max(1,cycles),rehearsal,rehearsalAccepted,meanRehearsalDeformation:rehearsalDeformation/Math.max(1,cycles),patternValues:q?.patternValues||[],elapsedMs:Math.round(performance.now()-start),cost,harvest,motorWork,energy:s.energy,reserve:s.live.reserve,fatigue:s.live.fatigue,meanNeed:need/n,activeDistance:dist,activeProgress,distance:s.live.nav.distance-source.live.nav.distance,goalProgress:progress,cells:f.n,connected:M.connected(B.geometry(s.live.body).net).size,integratedMuscles:f.integratedMuscle,coverage:f.cns.coverage,nutrients:f.nutrients,waste:f.waste,skin:f.skin.coverage,pressure:f.pressure,oldMotorLearning:f.locomotor.learningUpdates-b.locomotor.learningUpdates,oldStrategies:f.locomotor.acceptedStrategies-b.locomotor.acceptedStrategies,cloudRequests:L.autonomousStatus(s).cloudRequests-L.autonomousStatus(source).cloudRequests,bytes:JSON.stringify(s).length};
+ assert.equal(v.cells,v.connected,'Tissue connectivity failed');assert.equal(v.cloudRequests,0,'Additional cloud requests');assert.equal(before,JSON.stringify(source),'Source mutated');console.log(JSON.stringify(v));return v;
+}
+const scenarios=[['stable',{},36,['baseline','guarded','practice','reactionControl','coordination','flexibility','accumulation','anchoring','combined']],['scarcity',{0:'scarcity'},12,['baseline','guarded']],['shift',{0:'shift'},12,['baseline','guarded']],['transition',{12:'scarcity'},24,['baseline','guarded']],['extended',{},100,['baseline','guarded','reactionControl','combined']]];
+let rows=[];
+for(const [scenario,events,n,modes] of scenarios.filter(x=>!process.argv[4]||x[0]===process.argv[4]))for(const mode of modes.filter(m=>!process.argv[5]||m===process.argv[5])){rows.push(run(scenario,mode,events,n));fs.writeFileSync(process.argv[3],JSON.stringify({tick:source.tick,release:40,rows},null,2));}

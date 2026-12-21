@@ -570,23 +570,25 @@
   // Local, adaptive substrate contacts. Two compact characters per musculoskeletal
   // cell retain learned competence, grip strategy and outcome estimate. No
   // preset feet, limbs, body shape, additional mechanical steps or motor budget.
-  const locoRole=i=>i===6||i===7,selectionQ=v=>clamp((v-128)/127,-1,1),selectionValues=()=>Array(12).fill(128),preciseOpportunity=v=>Math.round(v*1e8)/1e8;
+  const locoRole=i=>i===6||i===7,bioQ=v=>clamp((v-128)/127,-1,1),bioInit=()=>[0,0,0,0,0,0,0,0,0,0,0,0,128,128,128,128,0,0,0],bioResidualDecode=v=>[(v>>3)-4,(v&7)-4],bioResidualEncode=v=>A[(cmInt((v?.[0]||0)+4,7)<<3)|cmInt((v?.[1]||0)+4,7)],selectionQ=v=>clamp((v-128)/127,-1,1),selectionValues=()=>Array(12).fill(128),preciseOpportunity=v=>Math.round(v*1e8)/1e8;
   function locoRead(g,raw){
     const ids=M.ids(g).filter(i=>locoRole(k(g[i]))),level=[],mode=[],value=[],ok=raw?.v===1&&typeof raw.c==="string"&&raw.c.length===2*ids.length&&/^[A-Za-z0-9_-]*$/.test(raw.c);
     for(let h=0;h<ids.length;h++){const i=ids[h],v=ok?A.indexOf(raw.c[h*2]):0;level[i]=v>>2;mode[i]=v&3;value[i]=ok?A.indexOf(raw.c[h*2+1]):32;}
     const a=ok&&Array.isArray(raw.t)&&raw.t.length===17?raw.t:[];
     const e=ok&&Array.isArray(raw.e)&&[9,13].includes(raw.e.length)?raw.e:null;
     const a39=ok&&Array.isArray(raw.s)&&raw.s.length===21?raw.s:null;
+    const a40=ok&&Array.isArray(raw.b)&&[16,19].includes(raw.b.length)?raw.b:null,biomech=a40?[...Array.from({length:5},(_,i)=>cmInt(a40[i])),...Array.from({length:7},(_,i)=>r(finite(a40[5+i],0,1))),...Array.from({length:4},(_,i)=>cmInt(a40[12+i],255)),cmInt(a40[16]),cmInt(a40[17]),r(finite(a40[18],0,1))]:null;
+    const residual=[];if(ok&&typeof raw.r==="string"&&raw.r.length===ids.length&&/^[A-Za-z0-9_-]*$/.test(raw.r))for(let i=0;i<ids.length;i++)residual[ids[i]]=bioResidualDecode(A.indexOf(raw.r[i]));
     const selection=a39?[...Array.from({length:5},(_,i)=>cmInt(a39[i])),r(finite(a39[5],0,1)),preciseOpportunity(finite(a39[6],-.12,.12)),r(finite(a39[7],-1,1)),r(finite(a39[8],0,.12)),...Array.from({length:12},(_,i)=>Number.isFinite(a39[9+i])?cmInt(a39[9+i],255):128)]:null;
-    return {level,mode,value,...(selection?{selection}:{}),...(e?{environment:[cmInt(e[0]),cmInt(e[1]),r(finite(e[2],0,1)),r(finite(e[3],0,1)),r(finite(e[4],0,1)),r(finite(e[5],0,.33)),r(finite(e[6],-1,1)),cmInt(e[7]),r(finite(e[8],0,1)),...Array.from({length:4},(_,i)=>Number.isFinite(e[i+9])?cmInt(e[i+9],63):32)]}:{}),t:[cmInt(a[0],1000),cmInt(a[1],1000),cmInt(a[2],1000),cmInt(a[3],1000),cmInt(a[4]),cmInt(a[5]),cmInt(a[6]),r(finite(a[7],0,1)),r(finite(a[8],0,1)),r(finite(a[9],-.42,.42)),r(finite(a[10],0,.42)),r(finite(a[11],0,.004)),r(finite(a[12],0,.004)),r(finite(a[13],-1,1)),r(finite(a[14],0,1)),r(finite(a[15],0,1)),r(finite(a[16],0,1))]};
+    return {level,mode,value,...(biomech?{biomech,residual}:{}),...(selection?{selection}:{}),...(e?{environment:[cmInt(e[0]),cmInt(e[1]),r(finite(e[2],0,1)),r(finite(e[3],0,1)),r(finite(e[4],0,1)),r(finite(e[5],0,.33)),r(finite(e[6],-1,1)),cmInt(e[7]),r(finite(e[8],0,1)),...Array.from({length:4},(_,i)=>Number.isFinite(e[i+9])?cmInt(e[i+9],63):32)]}:{}),t:[cmInt(a[0],1000),cmInt(a[1],1000),cmInt(a[2],1000),cmInt(a[3],1000),cmInt(a[4]),cmInt(a[5]),cmInt(a[6]),r(finite(a[7],0,1)),r(finite(a[8],0,1)),r(finite(a[9],-.42,.42)),r(finite(a[10],0,.42)),r(finite(a[11],0,.004)),r(finite(a[12],0,.004)),r(finite(a[13],-1,1)),r(finite(a[14],0,1)),r(finite(a[15],0,1)),r(finite(a[16],0,1))]};
   }
-  function locoPack(g,s){return {v:1,c:M.ids(g).filter(i=>locoRole(k(g[i]))).map(i=>A[(cmInt(s.level[i],15)<<2)|cmInt(s.mode[i],3)]+A[Number.isFinite(s.value[i])?cmInt(s.value[i],63):32]).join(""),t:s.t.slice(),...(s.environment?{e:s.environment.slice()}: {}),...(s.selection?{s:s.selection.slice()}: {})};}
-  function locoReset(s,i){if(s){s.level[i]=0;s.mode[i]=0;s.value[i]=32;}}
+  function locoPack(g,s){return {v:1,c:M.ids(g).filter(i=>locoRole(k(g[i]))).map(i=>A[(cmInt(s.level[i],15)<<2)|cmInt(s.mode[i],3)]+A[Number.isFinite(s.value[i])?cmInt(s.value[i],63):32]).join(""),t:s.t.slice(),...(s.environment?{e:s.environment.slice()}: {}),...(s.selection?{s:s.selection.slice()}: {}),...(s.biomech?{b:s.biomech.slice(),r:M.ids(g).filter(i=>locoRole(k(g[i]))).map(i=>bioResidualEncode(s.residual?.[i])).join("")}: {})};}
+  function locoReset(s,i){if(s){s.level[i]=0;s.mode[i]=0;s.value[i]=32;if(s.residual)s.residual[i]=[0,0];}}
   function locoInspect(g,raw){
     const s=locoRead(g,raw),ids=M.ids(g).filter(i=>locoRole(k(g[i]))&&s.level[i]>=2),t=s.t;
     const modes=Array(4).fill(0);for(const i of ids)modes[s.mode[i]]++;
-    const e=s.environment,a=s.selection;
-    return {...(a?{selection:{cycles:a[0],participatingSamples:a[1],reactionCycles:a[2],physicalTransitions:a[3],positiveOpportunityCycles:a[4],terrainContrast:a[5],lastPotentialGain:a[6],lastReward:a[7],lastActualHarvest:a[8],contextValues:a.slice(9).map(selectionQ)}}:{}),...(e?{environment:{sampleCycles:e[0],reactionCycles:e[1],meanTraction:e[2],meanSupport:e[3],meanViscosity:e[4],reactionMagnitude:e[5],reactionAlignment:e[6],acceptedPhysicalTransitions:e[7],localReactionFraction:e[8],strategyValues:e.slice(9,13).map(v=>motorQ(v))}}:{}),competentCells:ids.length,anchorCells:t[0],releasedCells:t[1],workingMuscles:t[2],reallocatedMuscles:t[3],activeCycles:t[4],learningUpdates:t[5],acceptedStrategies:t[6],meanGrip:t[7],contactContrast:t[8],goalProgress:t[9],displacement:t[10],originalWork:t[11],allocatedWork:t[12],reward:t[13],slip:t[14],meanResistance:t[15],reactionAlignment:t[16],strategyCounts:modes,learnedCells:ids.filter(i=>s.value[i]!==32).length};
+    const e=s.environment,a=s.selection,b=s.biomech;
+    return {...(b?{biomechanics:{cycles:b[0],localSamples:b[1],physicalTransitions:b[2],acceptedLocalCycles:b[3],carryApplications:b[4],muscleSynchronization:b[5],coordinatedGroups:b[6]*4,flexibleFraction:b[7],localDeformation:b[8],residualFraction:b[9],anchorContrast:b[10],committedDistance:b[11],patternValues:b.slice(12,16).map(bioQ),rehearsalProposals:b[16],rehearsalAccepted:b[17],rehearsalDeformation:b[18]}}:{}),...(a?{selection:{cycles:a[0],participatingSamples:a[1],reactionCycles:a[2],physicalTransitions:a[3],positiveOpportunityCycles:a[4],terrainContrast:a[5],lastPotentialGain:a[6],lastReward:a[7],lastActualHarvest:a[8],contextValues:a.slice(9).map(selectionQ)}}:{}),...(e?{environment:{sampleCycles:e[0],reactionCycles:e[1],meanTraction:e[2],meanSupport:e[3],meanViscosity:e[4],reactionMagnitude:e[5],reactionAlignment:e[6],acceptedPhysicalTransitions:e[7],localReactionFraction:e[8],strategyValues:e.slice(9,13).map(v=>motorQ(v))}}:{}),competentCells:ids.length,anchorCells:t[0],releasedCells:t[1],workingMuscles:t[2],reallocatedMuscles:t[3],activeCycles:t[4],learningUpdates:t[5],acceptedStrategies:t[6],meanGrip:t[7],contactContrast:t[8],goalProgress:t[9],displacement:t[10],originalWork:t[11],allocatedWork:t[12],reward:t[13],slip:t[14],meanResistance:t[15],reactionAlignment:t[16],strategyCounts:modes,learnedCells:ids.filter(i=>s.value[i]!==32).length};
   }
   function locoPlan(g,pos,net,o,prepared,p,action,raw,isolation,noise,t,enabled=true,alleles=null){
     const state=locoRead(g,raw),prior=state.t.slice(),local=[],grip=[],work={state,local,grip,active:false,need:0,affinity:[]};
@@ -596,6 +598,13 @@
     if(norm<.001)return work;
     const paths=prepared.paths||integration(g,net,o,isolation),integrated=new Set(paths.integrated),muscles=[],costs=[],quality=[],weighted=[],baseActive=prepared.active.slice(),act=prepared.active;
     if(!integrated.size)return work;
+    const bioMask=Number.isInteger(p.biomechMask)?p.biomechMask&15:0,bio=bioMask&&p.environmentPhysics&&action!==4?{mask:bioMask,mode:p.biomechMode,residual:state.residual||[],groups:[],flex:[],phase:[],shadowScale:[],syncSum:0,syncN:0,groupCounts:[0,0,0,0],anchors:0,releases:0,tracked:0}:null,
+      bioArchive=bio?(state.biomech||bioInit()):null;
+    if(bio){
+      bio.pattern=bio.mode==="practice"?0:noise(t,1003)<.2?Math.floor(noise(t,1004)*4):bioArchive.slice(12,16).reduce((best,v,i,a)=>v>a[best]+1?i:best,0);
+      bio.cohort=i=>Math.min(3,Math.max(0,Math.floor(2+2*Math.tanh((pos[i][0]*axis[0]+pos[i][1]*axis[1]+(pos[i][2]||0)*axis[2])*.28))));
+      bio.pulse=group=>bio.pattern===0?(prepared.gripPhase||1):bio.pattern===1?(group%2===0?1:-1)*(prepared.gripPhase||1):bio.pattern===2?Math.sin(t*.85-group*Math.PI/2):(group<2?1:-1)*(prepared.gripPhase||1);
+    }
     const demand=clamp(.44*prepared.stress.demand+.32*clamp((.16-(o.h[3]||0))/.16)+.16*(p.habitat?.pressure||0)+.08*clamp((.75-p.energy)/.4));
     work.need=demand;
     // Quality derives from the local supply/relay/attachment path and actual
@@ -607,7 +616,16 @@
         strength=paths.anchorStrength[i]||0,stock=o.nut[i]||0;
       quality[i]=integrated.has(i)?clamp(.46+.20*strength+.17*aligned+.12*stock+.05*net.exposure[i]-.12*net.pressure[i]):.12+.12*(paths.motor.has(i)?1:0)+.10*(paths.supplied(i)?1:0);
       const learned=p.embodiedLocomotion&&p.embodiedLocomotion!=="practice"&&integrated.has(i)?clamp(motorQ(state.value[i]??32),-.25,.25):0;
-      weighted[i]=act[i]*(.36+1.46*quality[i]+.20*learned);desiredWork+=weighted[i]*unit;
+      let coordination=1;
+      if(bio&&integrated.has(i)){
+        let total=0,count=0;for(const j of net.adj[i])if(integrated.has(j)&&baseActive[j]>0){total+=baseActive[j];count++;}
+        const group=bio.cohort(i),mean=count?total/count:act[i],sync=1-clamp(Math.abs(act[i]-mean)/Math.max(.05,act[i],mean));
+        bio.groups[i]=group;bio.groupCounts[group]++;bio.syncSum+=sync;bio.syncN++;
+        // Research only: coupling of neighbouring active muscles and a
+        // learned phase cohort; never activate previously inactive tissue.
+        if(bio.mode==="research"&&(bioMask&1))coordination=clamp(.72+.28*mean/Math.max(.02,act[i]),.70,1.30)*(.80+.20*bio.pulse(group));
+      }
+      weighted[i]=act[i]*(.36+1.46*quality[i]+.20*learned)*coordination;desiredWork+=weighted[i]*unit;
       if(integrated.has(i))working++;
     }
     if(!working||oldWork<=0||desiredWork<=0)return work;
@@ -651,6 +669,20 @@
         maturity=clamp(state.level[i]/4,.25,1),
         coupling=clamp((.42+.58*exposure)*(.70+.30*resistance)*maturity);
       grip[i]=clamp(base*(1-coupling)+target*coupling);
+      if(bio){
+        const group=bio.groups[i]??bio.cohort(i),pulse=bio.pulse(group),flex=clamp(.55*exposure+.25*(1-(o.stiff[i]||0))+.20*(1-load));
+        bio.groups[i]=group;bio.flex[i]=flex;bio.tracked++;
+        // Reciprocal support/contractile grip; phase is derived from local
+        // activity, not a prescribed foot or limb position.
+        const reciprocal=clamp(.5+.36*pulse*(role===6?1:-1)*(.4+.6*align),.05,.95);
+        bio.phase[i]=reciprocal;
+        const mobilityRatio=(1-.67*grip[i])/Math.max(.1,1-.67*reciprocal);
+        // Rehearse different cooperative phases by throttling already-paid
+        // local motion, never amplifying it. Only research changes actual grip.
+        bio.shadowScale[i]=clamp((bioMask&1)?.86+.14*pulse:1,.65,1)*clamp((bioMask&8)?1/Math.max(1,mobilityRatio):1,.65,1);
+        if(bio.mode==="research"&&(bioMask&8))grip[i]=clamp(.68*grip[i]+.32*reciprocal);
+        bio.anchors+=grip[i]>.55?1:0;bio.releases+=grip[i]<.45?1:0;
+      }
       if(p.environmentPhysics){
         let sample=environmentContact(o,pos[i],exposure,o.stiff[i]||0,grip[i],resistance,!!(select&&(mask&2)));
         if(select){
@@ -664,7 +696,7 @@
               physicalGrip=clamp(base*(1-coupling)+proposed*coupling);
             // Keep the established grip/shape solver and its learning separate.
             // The candidate changes the measured external reaction proxy.
-            sample.mobility=1/(1+sample.viscosity+3*sample.traction*physicalGrip);
+            sample.mobility=1/(1+sample.viscosity+3*sample.traction*(bio?.mode==="research"&&(bioMask&8)?(.65*physicalGrip+.35*grip[i]):physicalGrip));
           }
           select.context[i]=context;select.pattern[i]=chosen;
           select.terrainMin=Math.min(select.terrainMin,texture);select.terrainMax=Math.max(select.terrainMax,texture);
@@ -682,6 +714,7 @@
       prepared.environmentPhysics=p.environmentPhysics;prepared.externalMobility=externalMobility;prepared.externalPreference=clamp(Math.max(0,...(state.environment?.slice(9,13)||[32]).map(motorQ)));
       work.externalContacts=externalContacts;work.environmentSummary=[tractionSum/tracked,supportSum/tracked,viscositySum/tracked];
       if(select){work.selection=select;prepared.selection=select;}
+      if(bio){work.biomech=bio;prepared.biomech=bio;}
     }
     state.t[0]=anchored;state.t[1]=released;state.t[2]=working;state.t[3]=reallocated;state.t[4]=Math.min(1e7,prior[4]+1);state.t[7]=r(sumGrip/tracked);state.t[11]=r(Math.min(prepared.work,oldWork));state.t[12]=r(Math.min(prepared.work,actualWork));state.t[15]=r(meanResistance/tracked);
     return work;
@@ -715,6 +748,19 @@
       work.affinity[i]=clamp(.50*(forceAccepted&&!practice?Math.max(0,reward):0)+.50*d.need);
     }
     t[5]=Math.min(1e7,t[5]+updates);t[6]=Math.min(1e7,t[6]+accepted);t[8]=r(clamp(motion.contactContrast||0));t[9]=r(clamp(locomotion.progress,-.42,.42));t[10]=r(locomotion.movement[3]);t[13]=r(updates?total/updates:0);t[14]=r(slip);t[16]=r(clamp(locomotion.reactionAlignment||0));
+    if(work.biomech){
+      const b=work.biomech,a=state.biomech||bioInit(),committed=!!locomotion.external?.physicalAccepted&&!(motion.practiceDeformation>0)&&locomotion.movement[3]>0,
+        observed=motion.localMotion?.filter(x=>x>0).length||0,local=motion.biomechanics||{},patterns=a.slice(12,16);
+      let forceSamples=0,alignment=0;for(const i of net.ids)if(b.groups[i]!==undefined&&(motion.externalCell?.[i]||0)>0){forceSamples++;alignment+=clamp((motion.externalDirectional?.[i]||0)/motion.externalCell[i],-1,1);}
+      // Actual coordinated force/travel outcome, not a reward based on a
+      // hypothetical activation pattern. Guarded mode observes old mechanics.
+      const rehearsalReward=local.shadowProposals?clamp(local.shadowAccepted/local.shadowProposals*.25-.08,-.25,.25):0,
+        reward=committed?clamp(locomotion.progress/.012,-1,1):b.mode==="guarded"?rehearsalReward:forceSamples?clamp(alignment/forceSamples*.5,-.25,.25):0;
+      if(b.mode==="guarded"?local.shadowProposals>0:forceSamples>0)patterns[b.pattern]=cmInt(Math.round(128+127*clamp(.75*bioQ(patterns[b.pattern])+.25*reward,-1,1)),255);
+      const residual=local.residual||[];if(b.mask&4)state.residual=residual;else state.residual=state.residual||[];
+      state.biomech=[Math.min(1e7,a[0]+1),Math.min(1e7,a[1]+forceSamples),Math.min(1e7,a[2]+(committed?1:0)),Math.min(1e7,a[3]+(observed?1:0)),Math.min(1e7,a[4]+(local.carryApplications||0)),
+        r(b.syncSum/Math.max(1,b.syncN)),r(b.groupCounts.filter(x=>x>0).length/4),r((local.flexibleCells||0)/Math.max(1,b.tracked)),r(clamp(motion.practiceDeformation||motion.movement||0)),r((local.residualCells||0)/Math.max(1,b.tracked)),r(Math.min(1,Math.min(b.anchors,b.releases)*2/Math.max(1,b.tracked))),r(committed?locomotion.movement[3]:0),...patterns,Math.min(1e7,(a[16]||0)+(local.shadowProposals||0)),Math.min(1e7,(a[17]||0)+(local.shadowAccepted||0)),r((local.shadowDistance||0)/Math.max(1,b.tracked))];
+    }
     if(work.selection){
       const q=work.selection,a=state.selection||[0,0,0,0,0,0,0,0,0,...selectionValues()],external=locomotion.external,
         committed=!!external?.physicalAccepted&&!(motion.practiceDeformation>0)&&locomotion.movement[3]>0,
