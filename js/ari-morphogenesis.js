@@ -52,7 +52,7 @@
     const metrics={n,dimension:3,membrane,circulation:O.circulation.read(b.circ),endocrine:E.inspect(g,b.endo),hepatic:H.inspect(g,b.hep),renal:R.inspect(g,b.renal),apoptosis:AP.inspect(g,b.apo),cns:CNS.inspect(g,b.cns),cerebellum:CB.inspect(g,b.cerebellum),rhythm:RH.inspect(g,b.rhythm),immune:IMM.inspect(g,b.imm),receptors:SENSE.inspect(g,b.rec),skin:SKIN.inspect(g,net,organ,b.skin),connective:CT.inspect(g,p,net,organ,b.connective),cellMind:CM.inspect(g,b.cellMind),collective:CS.inspect(g,net,b.collective),genetics:G.inspect(g,net,organ,b.genetics),depthSpan,depthLayers:new Set(depths).size,limit:b.limit||MAX,checks:net.checks,counts,delivery:r(total/n),poor:r(poor/n),tissues,largest,contacts:net.contacts,pressure:r(net.ids.reduce((a,i)=>a+net.pressure[i],0)/n),matrix:r(net.ids.reduce((a,i)=>a+e[i],0)/n),movement,...O.inspect(g,net,organ,b.remaining?b.isolation:0,p),metabolism:f[2],transport:f[3],sensing:f[4],repair:f[5]};memo.set(b,metrics);return metrics;
   }
   const capabilities=inspect;
-  function develop(s,p,cues,env,thinking,t,action=4,gait=1,adaptive=true,learning=true,cooperation=true,genetic=true,developmental=true,circulation=true,endocrine=true,hepatic=true,renal=true,programmed=true,neural=true,immunity=true,sensory=true,integument=true,connective=true,cerebellar=true,spontaneous=true){
+  function develop(s,p,cues,env,thinking,t,action=4,gait=1,adaptive=true,learning=true,cooperation=true,genetic=true,developmental=true,circulation=true,endocrine=true,hepatic=true,renal=true,programmed=true,neural=true,immunity=true,sensory=true,integument=true,connective=true,cerebellar=true,spontaneous=true,bioelectric=true){
     const b=s.live.body,view=geometry(b,adaptive),g=view.g,stats=inspect(b,adaptive),noise=(i,j)=>root.AriLife.noise(s.seed,t+i,j);
     // Matter enters only through resource acquisition. It is distinct from energy.
     const matter=r(clamp(p.ambient*23+p.harvest*12,0,2));
@@ -66,7 +66,7 @@
     const sensePlan=sensory?p.receptorPlan:null,senseState=sensePlan?.state||(b.rec?SENSE.read(g,b.rec):null);
     if(!sensePlan&&senseState){const old=senseState.t.slice();senseState.t.fill(0);for(const i of [15,16,18,19,20,23])senseState.t[i]=old[i];}
     const rhythmWork=RH.plan(g,raw.p,initialNet,organ,p,env,thinking,action,b.rhythm,isolation,noise,t,spontaneous&&neural);
-    const brainPlan=neural?CNS.plan(g,initialNet,organ,{...p,motorPractice:rhythmWork,immuneAlerts:immunity&&!isolation?IMM.alerts(g,initialNet,organ,b.imm,b.apo):null,receptorAlerts:sensePlan?.alerts},action,b.cns,isolation):null;
+    const brainPlan=neural?CNS.plan(g,initialNet,organ,{...p,motorPractice:rhythmWork,immuneAlerts:immunity&&!isolation?IMM.alerts(g,initialNet,organ,b.imm,b.apo):null,receptorAlerts:sensePlan?.alerts},action,b.cns,isolation,bioelectric):null;
     const coordination=CB.plan(g,initialNet,organ,p,action,b.cerebellum,brainPlan,b.rhythm?.t?.[8]===2?{attempt:0,lastProgress:0}:s.live.nav,isolation,noise,t,cerebellar&&neural&&sensory,rhythmWork);
     const plan=CM.plan(g,initialNet,organ,b.cellMind,noise,workEnergy,learning,social,brainPlan);
     const prepared=O.prepare(g,raw.p,initialNet,organ,workEnergy,action,t,cues,isolation,gait,plan.actions,genetic?genes.alleles:null,developmental,brainPlan,coordination.corrections,rhythmWork);
@@ -162,14 +162,14 @@
       const gain=scores[best-2]-(old===1?.35:scores[old-2]+.16+(old===6?.12*(prepared.stiff[i]||0):old===7&&developmental?.10*(prepared.active[i]||0):0));
       if(best!==old&&gain>.10-.05*(hormone?.responses[i]?.[2]||0)+(hepatic?.08*(liver?.units[i]||0)/H.CAP:0)&&(!change||gain>change.gain))change={i,best,gain};
     }
-    if(change&&p.energy>.47&&(activity>=.5||change.best===2||change.best===3)){RH.reset(rhythmWork.state,change.i);CB.reset(coordination.state,change.i);next[change.i]=cell(change.best,signal(next[change.i]));if(change.best===6)local.stiff[change.i]=0;if(change.best!==6)local.stiff[change.i]=0;if(hormone&&![2,4,5].includes(change.best))hormone.state.m[change.i]=0;if(liver&&![2,5].includes(change.best))liver.level[change.i]=0;if(kidney&&![3,5].includes(change.best))kidney.level[change.i]=0;IMM.reset(immuneState,change.i);SENSE.reset(senseState,change.i);if(brain&&change.best!==4){brain.level[change.i]=0;brain.gain[change.i]=32;}specialized++;spent+=.001;}
+    if(change&&p.energy>.47&&(activity>=.5||change.best===2||change.best===3)){CNS.reset(brain,change.i);RH.reset(rhythmWork.state,change.i);CB.reset(coordination.state,change.i);next[change.i]=cell(change.best,signal(next[change.i]));if(change.best===6)local.stiff[change.i]=0;if(change.best!==6)local.stiff[change.i]=0;if(hormone&&![2,4,5].includes(change.best))hormone.state.m[change.i]=0;if(liver&&![2,5].includes(change.best))liver.level[change.i]=0;if(kidney&&![3,5].includes(change.best))kidney.level[change.i]=0;IMM.reset(immuneState,change.i);SENSE.reset(senseState,change.i);if(brain&&change.best!==4){brain.level[change.i]=0;brain.gain[change.i]=32;}specialized++;spent+=.001;}
     // Local damage accumulates after resource and waste regulation. Unresolved,
     // severe injury may trigger one connectivity-checked programmed death.
     // The old whole-body energy-tip deletion is replaced by this local gate.
     const deathPlan=AP.plan(next,net,local,p,b.apo,isolation,C,t,programmed),death=deathPlan.state;
     const removed=AP.execute(deathPlan,local,material);
     if(removed){
-      const i=removed.i;RH.reset(rhythmWork.state,i);CB.reset(coordination.state,i);CT.reset(connectiveWork.state,i);SKIN.reset(covering.state,i);IMM.reset(immuneState,i);SENSE.reset(senseState,i);if(liver)H.retire(liver,i);if(kidney)kidney.level[i]=0;
+      const i=removed.i;CNS.reset(brain,i);RH.reset(rhythmWork.state,i);CB.reset(coordination.state,i);CT.reset(connectiveWork.state,i);SKIN.reset(covering.state,i);IMM.reset(immuneState,i);SENSE.reset(senseState,i);if(liver)H.retire(liver,i);if(kidney)kidney.level[i]=0;
       if(hormone)hormone.state.m[i]=0;next[i]=0;losses++;n--;material+=removed.matter;spent+=removed.cost;
     }
     // Limited, matter-paid renewal at the actual capacity, never a forced
@@ -186,7 +186,7 @@
       if(replacement){const {i,parent}=replacement;
         // Same physical slot stays occupied; the daughter uses the actual local
         // stock and waste rather than magically resetting stressed physiology.
-        next[i]=cell(1,signal(next[i]));local.stiff[i]=0;local.exc[i]=0;if(hormone)hormone.state.m[i]=0;if(liver)H.retire(liver,i);if(kidney)kidney.level[i]=0;if(brain){brain.level[i]=0;brain.gain[i]=32;}death.damage[i]=0;RH.reset(rhythmWork.state,i);CB.reset(coordination.state,i);CT.reset(connectiveWork.state,i);SKIN.reset(covering.state,i);IMM.reset(immuneState,i);SENSE.reset(senseState,i);
+        next[i]=cell(1,signal(next[i]));local.stiff[i]=0;local.exc[i]=0;if(hormone)hormone.state.m[i]=0;if(liver)H.retire(liver,i);if(kidney)kidney.level[i]=0;if(brain){CNS.reset(brain,i);brain.level[i]=0;brain.gain[i]=32;}death.damage[i]=0;RH.reset(rhythmWork.state,i);CB.reset(coordination.state,i);CT.reset(connectiveWork.state,i);SKIN.reset(covering.state,i);IMM.reset(immuneState,i);SENSE.reset(senseState,i);
         if(learning)CM.inherit(learned.state,i,parent);else delete learned.state.memory[i];
         delete collective.state.memory[i];G.inherit(genes,i,parent,noise,true);
         material-=1;births++;losses++;spent+=.005;
@@ -213,7 +213,7 @@
           if(!best||value>best.value)best={candidate,q,value,parent:i};
         }
       }
-      if(best&&free>=0){if(hormone)hormone.state.m[free]=0;if(liver){liver.level[free]=0;liver.units[free]=0;}if(kidney)kidney.level[free]=0;if(brain){brain.level[free]=0;brain.gain[free]=32;}death.damage[free]=0;RH.reset(rhythmWork.state,free);CB.reset(coordination.state,free);CT.reset(connectiveWork.state,free);SKIN.reset(covering.state,free);IMM.reset(immuneState,free);SENSE.reset(senseState,free);next[free]=cell(1,best.q*.81);pos[free]=best.candidate;matrix[free]=0;local.nut[free]=best.q*.5;local.waste[free]=0;local.exc[free]=0;local.stiff[free]=0;if(learning)CM.inherit(learned.state,free,best.parent);else delete learned.state.memory[free];delete collective.state.memory[free];if(genetic)G.inherit(genes,free,best.parent,noise);else genes.alleles[free]=genes.alleles[best.parent]||0;material-=1;births++;grew=1;spent+=.005;}
+      if(best&&free>=0){if(hormone)hormone.state.m[free]=0;if(liver){liver.level[free]=0;liver.units[free]=0;}if(kidney)kidney.level[free]=0;if(brain){CNS.reset(brain,free);brain.level[free]=0;brain.gain[free]=32;}death.damage[free]=0;RH.reset(rhythmWork.state,free);CB.reset(coordination.state,free);CT.reset(connectiveWork.state,free);SKIN.reset(covering.state,free);IMM.reset(immuneState,free);SENSE.reset(senseState,free);next[free]=cell(1,best.q*.81);pos[free]=best.candidate;matrix[free]=0;local.nut[free]=best.q*.5;local.waste[free]=0;local.exc[free]=0;local.stiff[free]=0;if(learning)CM.inherit(learned.state,free,best.parent);else delete learned.state.memory[free];delete collective.state.memory[free];if(genetic)G.inherit(genes,free,best.parent,noise);else genes.alleles[free]=genes.alleles[best.parent]||0;material-=1;births++;grew=1;spent+=.005;}
 
     }
     const remaining=Math.max(0,b.remaining-1);

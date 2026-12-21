@@ -865,27 +865,134 @@
   // Reversible neural coordinator competence and learned local gain. Two
   // characters per cell, no all-to-all connection matrix or designated brain.
   const CNS_COST=.0012;
+  // Event-driven excitable tissue. Two characters per sensory cell (potential,
+  // threshold, insulation, refractory countdown); no per-edge matrices or timers.
+  // Pulses share the already-paid CNS envelope. A bounded six-slot queue delivers
+  // along real contacts only; one firing per cell per developmental cycle.
+  const BIO_SLOTS=6,BIO_SPIKES=64,BIO_EDGES=256,BIO_DEFAULT=16;
+  function bioRead(g,raw){
+    const ids=M.ids(g).filter(i=>k(g[i])===4),ok=raw?.v===1&&typeof raw.c==="string"&&raw.c.length===ids.length*2&&/^[A-Za-z0-9_-]*$/.test(raw.c),voltage=[],conf=[];
+    for(let h=0;h<ids.length;h++){voltage[ids[h]]=ok?A.indexOf(raw.c[2*h]):0;conf[ids[h]]=ok?A.indexOf(raw.c[2*h+1]):BIO_DEFAULT;}
+    const a=ok&&Array.isArray(raw.t)&&raw.t.length===13?raw.t:[];
+    return {voltage,conf,t:[cmInt(a[0],BIO_SPIKES),cmInt(a[1],BIO_EDGES),cmInt(a[2],BIO_EDGES),cmInt(a[3],BIO_EDGES),cmInt(a[4],1000),r(finite(a[5],0,BIO_SLOTS)),cmInt(a[6],BIO_EDGES),cmInt(a[7]),cmInt(a[8]),cmInt(a[9]),r(finite(a[10],-1,1)),cmInt(a[11],1000),Math.round(finite(a[12],0,CNS_COST)*1e6)/1e6]};
+  }
+  function bioPack(g,s){return {v:1,c:M.ids(g).filter(i=>k(g[i])===4).map(i=>A[cmInt(s.voltage[i],63)]+A[Number.isFinite(s.conf[i])?cmInt(s.conf[i],63):BIO_DEFAULT]).join(""),t:s.t.slice()};}
+  function bioReset(s,i){if(s){s.voltage[i]=0;s.conf[i]=BIO_DEFAULT;}}
+  function bioInspect(g,raw,decoded){
+    const s=decoded||bioRead(g,raw),ids=M.ids(g).filter(i=>k(g[i])===4),t=s.t;
+    return {excitableCells:t[11],spikes:t[0],relayDeliveries:t[1],endpointDeliveries:t[2],motorDeliveries:t[3],refractoryCells:t[4],meanDelaySlots:t[5],edgeChecks:t[6],lifetimeSpikes:t[7],adaptations:t[8],activeCycles:t[9],reward:t[10],budgetShare:t[12],adaptedThresholds:ids.filter(i=>(s.conf[i]>>4)!==1).length,insulatedCells:ids.filter(i=>((s.conf[i]>>2)&3)>0).length,meanInsulation:r(ids.reduce((n,i)=>n+((s.conf[i]>>2)&3),0)/Math.max(1,ids.length)),maxSpikes:BIO_SPIKES,maxEdgeChecks:BIO_EDGES};
+  }
+  function bioPlan(g,net,o,local,brain,p,isolation,raw){
+    const state=brain.state.bio||bioRead(g,raw),prior=state.t.slice(),queue=Array.from({length:BIO_SLOTS},()=>[]),fired=new Set(),sent=[],credit=[],arrivals=[],active=[],inhibited=new Set();
+    let spikes=0,checks=0,relays=0,endpoints=0,motors=0,delayTotal=0;
+    const viable=i=>k(g[i])===4&&brain.state.level[i]>=4&&!!brain.directives[i]&&o.nut[i]>.25&&o.waste[i]<.65&&isolation!==4;
+    function threshold(i){return 17+5*(state.conf[i]>>4);}
+    const cap=Math.min(BIO_SPIKES,Math.floor(brain.cost/CNS_COST*BIO_SPIKES));
+    const edgeCap=Math.min(BIO_EDGES,cap*4);
+    // Keep the existing graded CNS available under scarcity or sparse activity.
+    // Only local physiological inputs can initiate spikes (no global broadcast).
+    const seeds=[];
+    for(const i of net.ids){
+      if(k(g[i])!==4)continue;
+      let conf=state.conf[i]??BIO_DEFAULT,cd=conf&3;
+      if(cd){inhibited.add(i);conf=(conf&60)|(cd-1);}
+      state.conf[i]=conf;state.voltage[i]=Math.floor((state.voltage[i]||0)*.55);
+      if(!viable(i)||!cap)continue;
+      active.push(i);
+      if(inhibited.has(i))continue;
+      let value=brain.localMax[i],channel=brain.localChannel[i];
+      for(const j of net.adj[i])if(k(g[j])!==4&&k(g[j])!==isolation){
+        const v=brain.localMax[j]*.88;
+        if(v>value){value=v;channel=brain.localChannel[j];}
+      }
+      if(value>.10){state.voltage[i]=Math.min(63,state.voltage[i]+Math.round(value*52));if(state.voltage[i]>=threshold(i))seeds.push({i,channel,value});}
+    }
+    // Highest measured need first; ties use stable cell identities.
+    seeds.sort((a,b)=>b.value-a.value||a.i-b.i);
+    function fire(i,channel,slot,source=-1){
+      if(spikes>=cap||fired.has(i)||inhibited.has(i)||!viable(i)||state.voltage[i]<threshold(i))return;
+      if((brain.directives[i]?.[channel]||0)<.035)return;
+      fired.add(i);spikes++;state.voltage[i]=0;
+      const conf=state.conf[i],insulation=(conf>>2)&3;
+      // Longer recovery under low stock, high waste, or high excitability.
+      const recovery=o.nut[i]<.50||o.waste[i]>.24?2:(conf>>4)===0?2:1;
+      state.conf[i]=(conf&60)|recovery;
+      // Digital myelination schedules actual earlier relay deliveries, not a
+      // display animation. Distance is always one real cell contact per event.
+      const delay=Math.max(1,3-insulation);
+      for(const j of net.adj[i]){
+        if(checks>=edgeCap)break;checks++;
+        if(j===source||!brain.directives[j]||k(g[j])===isolation||(k(g[j])===4&&(!viable(j)||fired.has(j)||inhibited.has(j))))continue;
+        if(slot+delay>=BIO_SLOTS)continue;
+        queue[slot+delay].push({from:i,to:j,channel,delay});
+      }
+    }
+    for(const x of seeds)fire(x.i,x.channel,0);
+    for(let slot=1;slot<BIO_SLOTS;slot++)for(const e of queue[slot]){
+      const {from,to,channel,delay}=e;
+      if(k(g[to])===4){
+        if(fired.has(to)||inhibited.has(to)||!viable(to))continue;
+        relays++;delayTotal+=delay;sent[from]=(sent[from]||0)+1;
+        state.voltage[to]=Math.min(63,state.voltage[to]+18+((state.conf[from]>>2)&3)*3);
+        fire(to,channel,slot,from);
+      }else{
+        // Endpoints are real tissue with a matching measured need. Retain
+        // graded signaling; a pulse can only reinforce an existing directive.
+        const v=brain.directives[to],need=local[to][channel];
+        if(!v||v[channel]<.035||need<.06)continue;
+        const key=to*3+channel;
+        if(arrivals[key])continue;arrivals[key]=true;endpoints++;delayTotal+=delay;
+        if(channel===2&&k(g[to])===7)motors++;
+        const gain=.06+.03*((state.conf[from]>>2)&3);
+        v[channel]=clamp(v[channel]*(1+gain));
+        (credit[from]??=[]).push([to,channel,channel===0?clamp((.70-o.nut[to])/.70):channel===1?clamp((o.waste[to]-.055)/.40):0]);sent[from]=(sent[from]||0)+1;
+      }
+    }
+    state.t=[spikes,relays,endpoints,motors,inhibited.size,r(delayTotal/Math.max(1,relays+endpoints)),checks,Math.min(1e7,prior[7]+spikes),prior[8],Math.min(1e7,prior[9]+(spikes?1:0)),0,active.length,spikes?Math.round(brain.cost*Math.min(.25,checks/Math.max(1,edgeCap)*.25)*1e6)/1e6:0];
+    return {state,fired,credit,sent};
+  }
+  function bioLearn(g,brain,after,locomotion){
+    const work=brain.bio;if(!work)return;
+    const {state,fired,credit,sent}=work;let total=0,adapted=0;
+    for(const i of fired){
+      const conf=state.conf[i],threshold=conf>>4,insulation=(conf>>2)&3,recovery=conf&3;
+      const endpoints=credit[i]||[];let reward=0;
+      for(const [j,ch,before] of endpoints){
+        reward+=ch===0?clamp(4*(before-clamp((.70-after.nut[j])/.70)),-1,1):ch===1?clamp(4*(before-clamp((after.waste[j]-.055)/.40)),-1,1):clamp((locomotion?.progress||0)*5,-1,1);
+      }
+      // Relays without a terminal delivery receive only the observed domain
+      // outcome, discounted; unsuccessful activity does not gain insulation.
+      reward=endpoints.length?reward/endpoints.length:sent[i]?brain.state.t[12]*.45:0;
+      reward=clamp(reward-.025,-1,1);total+=reward;
+      let th=threshold,ins=insulation;
+      if(reward>.06){th=Math.max(0,th-1);if(sent[i])ins=Math.min(3,ins+1);}
+      else if(reward<-.03){th=Math.min(3,th+1);ins=Math.max(0,ins-1);}
+      if(th!==threshold||ins!==insulation)adapted++;
+      state.conf[i]=(th<<4)|(ins<<2)|recovery;
+    }
+    state.t[8]=Math.min(1e7,state.t[8]+adapted);state.t[10]=r(total/Math.max(1,fired.size));
+  }
   function cnsRead(g,raw){
     const ids=M.ids(g),level=[],gain=[],ok=raw?.v===1&&typeof raw.c==="string"&&raw.c.length===ids.length*2&&/^[A-Za-z0-9_-]+$/.test(raw.c);
     ids.forEach((i,j)=>{level[i]=ok?Math.min(15,A.indexOf(raw.c[j*2])):0;gain[i]=ok?A.indexOf(raw.c[j*2+1]):32;});
     const a=ok&&Array.isArray(raw.t)&&raw.t.length===18?raw.t:[];
-    return {level,gain,t:[...Array.from({length:4},(_,i)=>cmInt(a[i],1000)),...Array.from({length:3},(_,i)=>r(finite(a[4+i],0,1))),r(finite(a[7],0,CNS_COST)),cmInt(a[8],1000),cmInt(a[9],1000),cmInt(a[10],3),cmInt(a[11]),r(finite(a[12],-1,1)),cmInt(a[13]),cmInt(a[14],1000),cmInt(a[15]),cmInt(a[16]),cmInt(a[17],1)]};
+    return {level,gain,...(raw?.bio?{bio:bioRead(g,raw.bio)}:{}),t:[...Array.from({length:4},(_,i)=>cmInt(a[i],1000)),...Array.from({length:3},(_,i)=>r(finite(a[4+i],0,1))),r(finite(a[7],0,CNS_COST)),cmInt(a[8],1000),cmInt(a[9],1000),cmInt(a[10],3),cmInt(a[11]),r(finite(a[12],-1,1)),cmInt(a[13]),cmInt(a[14],1000),cmInt(a[15]),cmInt(a[16]),cmInt(a[17],1)]};
   }
-  function cnsPack(g,s){return {v:1,c:M.ids(g).map(i=>A[cmInt(s.level[i],15)]+A[Number.isFinite(s.gain[i])?cmInt(s.gain[i],63):32]).join(""),t:s.t.slice()};}
+  function cnsPack(g,s){return {v:1,c:M.ids(g).map(i=>A[cmInt(s.level[i],15)]+A[Number.isFinite(s.gain[i])?cmInt(s.gain[i],63):32]).join(""),t:s.t.slice(),...(s.bio?{bio:bioPack(g,s.bio)}:{})};}
   function cnsInspect(g,raw){
     const s=cnsRead(g,raw),t=s.t,ids=M.ids(g),competentCells=ids.filter(i=>k(g[i])===4&&s.level[i]>=4).length;
-    return {competentCells,learnedCells:ids.filter(i=>k(g[i])===4&&s.gain[i]!==32).length,candidateCenters:t[0],activeCenters:t[1],largestCenter:t[2],reachedCells:t[3],coverage:r(clamp(t[3]/Math.max(1,ids.length))),needs:t.slice(4,7),cost:t[7],changedCellActions:t[8],motorRecipients:t[9],cognitiveGoal:t[10],cognitiveGoalCycles:t[11],reward:t[12],activeCycles:t[13],coordinatedCells:t[14],lifetimeChangedActions:t[15],externalGoalCycles:t[16],externalGoalRouted:!!t[17]};
+    return {competentCells,learnedCells:ids.filter(i=>k(g[i])===4&&s.gain[i]!==32).length,candidateCenters:t[0],activeCenters:t[1],largestCenter:t[2],reachedCells:t[3],coverage:r(clamp(t[3]/Math.max(1,ids.length))),needs:t.slice(4,7),cost:t[7],changedCellActions:t[8],motorRecipients:t[9],cognitiveGoal:t[10],cognitiveGoalCycles:t[11],reward:t[12],activeCycles:t[13],coordinatedCells:t[14],lifetimeChangedActions:t[15],externalGoalCycles:t[16],externalGoalRouted:!!t[17],...(raw?.bio?{bioelectric:bioInspect(g,raw.bio,s.bio)}:{})};
   }
-  function cnsPlan(g,net,o,p,action,raw,isolation){
-    const state=cnsRead(g,raw),prior=state.t.slice(),ids=net.ids,n=Math.max(1,ids.length),directives=[],domains=[],local=[],affinity=[],owner=[],seen=new Set();
+  function cnsPlan(g,net,o,p,action,raw,isolation,bioelectric=true){
+    const state=cnsRead(g,raw),prior=state.t.slice(),ids=net.ids,n=Math.max(1,ids.length),directives=[],domains=[],local=[],affinity=[],owner=[],seen=new Set(),localMax=[],localChannel=[];
     const activity=p.metabolicActivity??1,budget=Math.max(0,Math.min(CNS_COST,(p.energy-.20)*.009*(.45+.55*activity))),cog=p.cognitive||{},workload=clamp((cog.work||0)+.5*(cog.gap||0)+.4*(cog.integration||0));
     const practicing=!!p.motorPractice?.spontaneous,moving=action!==4||practicing,goal=Number.isInteger(p.neuralGoal)&&p.neuralGoal>=1&&p.neuralGoal<=3?p.neuralGoal:0,eligible=i=>k(g[i])===4&&isolation!==4;
-    for(const i of ids){local[i]=[Math.max(clamp((.70-o.nut[i])/.70),p.receptorAlerts?.[i]?.[0]||0),Math.max(clamp((o.waste[i]-.055)/.40),p.immuneAlerts?.[i]||0,p.receptorAlerts?.[i]?.[1]||0),!moving?0:Math.max(clamp((net.pressure[i]||0)*.55+(k(g[i])===7?.28:0)),p.receptorAlerts?.[i]?.[2]||0,p.motorPractice?.motors[i]||0,p.motorPractice?.neural[i]||0)];}
+    for(const i of ids){local[i]=[Math.max(clamp((.70-o.nut[i])/.70),p.receptorAlerts?.[i]?.[0]||0),Math.max(clamp((o.waste[i]-.055)/.40),p.immuneAlerts?.[i]||0,p.receptorAlerts?.[i]?.[1]||0),!moving?0:Math.max(clamp((net.pressure[i]||0)*.55+(k(g[i])===7?.28:0)),p.receptorAlerts?.[i]?.[2]||0,p.motorPractice?.motors[i]||0,p.motorPractice?.neural[i]||0)];localMax[i]=Math.max(...local[i]);localChannel[i]=local[i].indexOf(localMax[i]);}
     for(const i of ids){
       if(k(g[i])!==4){state.level[i]=0;state.gain[i]=32;continue;}
       if(!eligible(i))continue;
-      const ns=net.adj[i],d=Math.max(...local[i],...ns.map(j=>Math.max(...local[j])*.75),workload*.42);
-      state.level[i]=n>=4&&budget>.00005&&o.nut[i]>.25&&d>.10&&ns.some(j=>eligible(j))?Math.min(15,state.level[i]+1):Math.max(0,state.level[i]-1);
+      const ns=net.adj[i];let d=Math.max(localMax[i],workload*.42),hasPeer=false;for(const j of ns){d=Math.max(d,localMax[j]*.75);if(eligible(j))hasPeer=true;}
+      state.level[i]=n>=4&&budget>.00005&&o.nut[i]>.25&&d>.10&&hasPeer?Math.min(15,state.level[i]+1):Math.max(0,state.level[i]-1);
     }
     let candidates=0,largest=0;
     for(const i of ids){
@@ -935,7 +1042,9 @@
     }
     const cost=r(Math.min(budget,unscaled));
     state.t=[candidates,used.size,largest,reached.length,...readout.map(r),cost,0,motor,goalRouted,Math.min(1e7,prior[11]+(goalRouted?1:0)),0,Math.min(1e7,prior[13]+(used.size?1:0)),0,prior[15],Math.min(1e7,prior[16]+(goalRouted&&p.neuralExternal?1:0)),goalRouted&&p.neuralExternal?1:0];
-    return {state,directives,domains,owner,used,cost,affinity,local};
+    const result={state,directives,domains,owner,used,cost,affinity,local,localMax,localChannel};
+    if(bioelectric&&(cost>0||raw?.bio)){result.bio=bioPlan(g,net,o,local,result,p,isolation,raw?.bio);state.bio=result.bio.state;}
+    return result;
   }
   function cnsLearn(g,net,cns,plan,after,locomotion){
     if(!cns)return null;
@@ -951,9 +1060,10 @@
       reward+=result;
     }
     t[8]=changed;t[12]=r(reward/Math.max(1,cns.used.size));t[14]=coordinated;t[15]=Math.min(1e7,t[15]+changed);
+    bioLearn(g,cns,after,locomotion);
     return cns;
   }
-  const cns=Object.freeze({read:cnsRead,pack:cnsPack,inspect:cnsInspect,plan:cnsPlan,learn:cnsLearn});
+  const cns=Object.freeze({read:cnsRead,pack:cnsPack,inspect:cnsInspect,plan:cnsPlan,learn:cnsLearn,reset:(s,i)=>{if(s)bioReset(s.bio,i);}});
   // Motor calibration emerges in connected sensory clusters. Each sensory cell
   // retains five sampled correction forecasts (neutral, early, late, dampen,
   // strengthen) and evidence counts. No predefined limbs or animations.
