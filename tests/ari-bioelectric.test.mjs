@@ -57,7 +57,7 @@ test('integrates with real shared body dynamics, persists only compact state and
  assert.deepEqual(B.hydrate(f1.body),f1.body);
  const full={...s,live:{...s.live,body:f1.body}};
  assert.deepEqual(publicProjection(full).live.body.cns.bio,f1.body.cns.bio);
- assert.equal(AriLabReport.liveReport(full,'fixture').releaseRevision,38);
+ assert.equal(AriLabReport.liveReport(full,'fixture').releaseRevision,39);
  assert.equal(AriLabReport.liveReport(full,'fixture').bioelectric.spikes,b.cns.bioelectric.spikes);
  assert.deepEqual(L.step(full,{dormant:true}).live.body,full.live.body);
  const corrupt={...f1.body,cns:{...f1.body.cns,bio:{v:1,c:'bad',t:[99999]}}};

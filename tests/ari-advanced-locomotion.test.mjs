@@ -115,3 +115,30 @@ test('environmental learning keeps motor work and state compatible; reaction-onl
  assert.equal(practice.movement[3],0);
  const live=L.create("r38-fixture",0);assert.deepEqual(L.developmentPolicy(live),L.release37Policy(live));
 });
+
+test('selection pressure is spatial, bounded, and immature organisms retain the diffuse resource envelope',()=>{
+ const f=fixture(),o=f.o,near=O.patchPositions[0];o.h[0]=near[0];o.h[1]=near[1];o.h[10]=near[2];
+ const at=O.habitat(o,0,905,true),baseAt=O.habitat(o,0,905);
+ assert.equal(at.access,baseAt.access);
+ o.h[0]=-near[0];const far=O.habitat(o,0,905,true),baseFar=O.habitat(o,0,905);
+ assert.ok(far.access<baseFar.access&&far.access>0);assert.equal(O.habitat(o,0,1,true).access,O.habitat(o,0,1).access);
+ const sampleA=O.environmentContact(o,[0,0,0],1,.8,.8,.3,true),sampleB=O.environmentContact(o,[12,5,0],1,.8,.8,.3,true);
+ assert.notEqual(sampleA.texture,sampleB.texture);assert.ok(sampleA.mobility>=0&&sampleA.mobility<=1);
+});
+test('environment selection archive samples context without increasing motor work; practice cannot earn harvest or travel credit',()=>{
+ const f=fixture(),old=cycle(f,undefined,5,true,{...params,environmentPhysics:"guarded"}),
+ p={...params,environmentPhysics:"guarded",selectionMask:15,selectionMode:"guarded",harvest:.025,captureRate:.04},
+ on=cycle(f,undefined,5,true,p);
+ assert.ok(on.q.active);assert.equal(on.prepared.work,old.prepared.work);assert.deepEqual(on.motion.p,old.motion.p);
+ assert.ok(on.raw.s);assert.deepEqual(X.pack(f.g,X.read(f.g,on.raw)),on.raw);
+ const state=X.inspect(f.g,on.raw).selection;
+ assert.equal(state.cycles,1);assert.equal(state.contextValues.length,12);assert.equal(state.lastActualHarvest,.025);
+ const work=on.q;
+ X.learn(work,f.g,f.net,on.prepared,{...on.motion,practiceDeformation:1}, {...on.locomotion,external:{physicalAccepted:true,alignment:1},movement:[1,0,1,.1,0]},on.flow);
+ const next=X.inspect(f.g,X.pack(f.g,work.state)).selection;
+ assert.equal(next.physicalTransitions,state.physicalTransitions);assert.equal(next.lastPotentialGain,0);
+ // Learned external phase preferences are isolated from old grip learning.
+ const prior={...on.raw,s:on.raw.s.map((v,i)=>i>=9?(i%4===0?255:0):v)},trained=cycle(f,prior,6,true,p);
+ assert.ok(trained.q.selection.pattern.some(Number.isInteger));assert.equal(trained.prepared.work,on.prepared.work);
+ const live=L.create("r39-guard",0);assert.deepEqual(L.developmentPolicy(live),L.release38Policy(live));
+});

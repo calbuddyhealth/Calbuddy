@@ -8,10 +8,10 @@ function run(name,mode,scenario,n){
  for(let i=0;i<n;i++){
   if(scenario[i])s=L.challenge(s,scenario[i],s.updatedAt);
   const policy=(L.release37Policy||L.developmentPolicy)(s),eligible=Boolean(policy.embodiedLocomotion==="practice");
-  const flags=mode==="guarded"?L.developmentPolicy(s):{...policy,...(mode==="contactControl"&&eligible?{embodiedLocomotion:"contact"}:mode!=="baseline"&&eligible?{environmentPhysics:mode,...(mode==="reaction"?{embodiedLocomotion:"adaptive"}:{})}:{})};
+  const flags=mode==="guarded"?L.release38Policy(s):{...policy,...(mode==="contactControl"&&eligible?{embodiedLocomotion:"contact"}:mode!=="baseline"&&eligible?{environmentPhysics:mode,...(mode==="reaction"?{embodiedLocomotion:"adaptive"}:{})}:{})};
   if(flags.environmentPhysics||mode==="contactControl"&&eligible)active++;
   const priorDistance=s.live.nav.distance;
-  s=mode==="guarded"?L.step(s):L.step(s,{improvements:flags});
+  s=L.step(s,{improvements:flags});
   const f=B.inspect(s.live.body);
   if(flags.environmentPhysics||mode==="contactControl"&&eligible){activeDistance+=s.live.nav.distance-priorDistance;activeProgress+=s.live.nav.lastProgress;const e=f.locomotor?.environment;if(e){reactionSum+=e.reactionMagnitude;tractionSum+=e.meanTraction;supportSum+=e.meanSupport;}}
   cost+=s.live.lastCost;need+=Math.max(...L.autonomousNeeds(s));mech+=B.geometry(s.live.body).organ.h[4]>=0?(s.live.body.mech?.m||0):0;
