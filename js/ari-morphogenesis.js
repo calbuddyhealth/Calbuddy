@@ -161,10 +161,21 @@
     let change=null;
     for(let i=0;i<g.length;i++)if(g[i]&&i!==C){
       const old=kind(g[i]),localNeighbors=neighborhood(i),scores=Array.from({length:6},(_,j)=>score(i,j+2,localNeighbors));let best=2;for(let k=3;k<=7;k++)if(scores[k-2]>scores[best-2])best=k;
+      // Reuse the existing one-specialization-per-cycle budget. An underused
+      // support cell may become a sensory bridge when supplied, locally redundant
+      // and adjacent to both sensory and motor neighbors. No target anatomy.
+      const supplied=(p.targetedNeural||p.structuralRemodel)&&(flow.nut[i]||0)>.72, redundant=supplied&&old===6&&localNeighbors.counts[6]>=3&&(net.pressure[i]||0)<.50&&(mechanical?.load[i]??prepared.load[i]??1)<.75&&net.adj[i].every(j=>kind(g[j])!==7||net.adj[j].some(h=>h!==i&&kind(g[h])===6));
+      const bridge=!!(p.targetedNeural&&neural&&redundant&&supplied&&localNeighbors.counts[4]>0&&localNeighbors.counts[7]>0);
+      const remodel=!!(p.structuralRemodel&&developmental&&redundant&&supplied&&stats.counts[6]>n*.45);
+      if(bridge)scores[2]+=.42;
+      if(remodel){scores[4]-=.32; if(localNeighbors.counts[7]>0&&localNeighbors.counts[4]>0)scores[2]+=.15;}
+      if(bridge||remodel){best=2;for(let k=3;k<=7;k++)if(scores[k-2]>scores[best-2])best=k;}
+      const conservationSafe=(remodel||bridge)&&best!==6&&[2,3,4,5].includes(best)&&p.energy>.65&&p.reserve>.08;
       const gain=scores[best-2]-(old===1?.35:scores[old-2]+.16+(old===6?.12*(prepared.stiff[i]||0):old===7&&developmental?.10*(prepared.active[i]||0):0));
-      if(best!==old&&gain>.10-.05*(hormone?.responses[i]?.[2]||0)+(hepatic?.08*(liver?.units[i]||0)/H.CAP:0)&&(!change||gain>change.gain))change={i,best,gain};
+      const allowed=!(p.structuralRemodel||p.targetedNeural)||activity>=.5||[2,3].includes(best)||conservationSafe;
+      if(allowed&&best!==old&&gain>.10-.05*(hormone?.responses[i]?.[2]||0)+(hepatic?.08*(liver?.units[i]||0)/H.CAP:0)&&(!change||gain>change.gain))change={i,best,gain,conservationSafe};
     }
-    if(change&&p.energy>.47&&(activity>=.5||change.best===2||change.best===3)){CNS.reset(brain,change.i);RH.reset(rhythmWork.state,change.i);LOCO.reset(loco?.state,change.i);CB.reset(coordination.state,change.i);next[change.i]=cell(change.best,signal(next[change.i]));if(change.best===6)local.stiff[change.i]=0;if(change.best!==6)local.stiff[change.i]=0;if(hormone&&![2,4,5].includes(change.best))hormone.state.m[change.i]=0;if(liver&&![2,5].includes(change.best))liver.level[change.i]=0;if(kidney&&![3,5].includes(change.best))kidney.level[change.i]=0;IMM.reset(immuneState,change.i);SENSE.reset(senseState,change.i);if(brain&&change.best!==4){brain.level[change.i]=0;brain.gain[change.i]=32;}specialized++;spent+=.001;}
+    if(change&&p.energy>.47&&(activity>=.5||change.best===2||change.best===3||change.conservationSafe)){CNS.reset(brain,change.i);RH.reset(rhythmWork.state,change.i);LOCO.reset(loco?.state,change.i);CB.reset(coordination.state,change.i);next[change.i]=cell(change.best,signal(next[change.i]));if(change.best===6)local.stiff[change.i]=0;if(change.best!==6)local.stiff[change.i]=0;if(hormone&&![2,4,5].includes(change.best))hormone.state.m[change.i]=0;if(liver&&![2,5].includes(change.best))liver.level[change.i]=0;if(kidney&&![3,5].includes(change.best))kidney.level[change.i]=0;IMM.reset(immuneState,change.i);SENSE.reset(senseState,change.i);if(brain&&change.best!==4){brain.level[change.i]=0;brain.gain[change.i]=32;}specialized++;spent+=.001;}
     // Local damage accumulates after resource and waste regulation. Unresolved,
     // severe injury may trigger one connectivity-checked programmed death.
     // The old whole-body energy-tip deletion is replaced by this local gate.

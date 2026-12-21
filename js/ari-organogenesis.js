@@ -660,6 +660,15 @@
   // immutable and shared; the public expression function still returns a fresh object.
   const GENE_EXPRESSIONS=Array.from({length:16},(_,a)=>Object.freeze(geneExpression(a)));
   const geneExpressionCached=(a=0)=>GENE_EXPRESSIONS[a&15];
+  // Reversible expression of inherited pathways, not a change to the genome.
+  // Suppress expenditure only when the existing local stock indicates low demand.
+  function regulateGene(a,stock,net,i){
+    if(!a)return 0;
+    if(stock.nut[i]>.88&&net.exposure[i]<.55)a&=~1;
+    if(stock.waste[i]<.045)a&=~2;
+    // Keep exchange/conservation expression and all movement alleles intact.
+    return a;
+  }
   // Parent fitness is measured resource retention and waste, with local mechanical
   // fitness. No allele has a hard-coded reproductive score.
   function geneFitness(stock,net,i){return clamp(.78*(stock.nut[i]||0)-.30*(stock.waste[i]||0)-.18*(net.pressure[i]||0),-.5,1);}
@@ -1145,6 +1154,12 @@
       const d=domains.length;domains.push(domain);
       for(const j of targets){
         const own=local[j],v=[needs[0]*strength,needs[1]*strength,needs[2]*strength];
+        // Spend the same graded signal budget on the need actually observed at
+        // each endpoint. Do not attenuate motor signals or emergency reflexes.
+        if(p.targetedNeural&&own[1]>.10&&own[0]<.10){
+          const transfer=Math.min(v[0]*.20,Math.max(0,strength-v[1]));
+          v[0]-=transfer;v[1]+=transfer;
+        }
         // A model suggestion can amplify a matching measured request, not
         // fabricate a need, bypass local physiology or directly command motion.
         if(goal&&needs[goal-1]>.10){v[goal-1]=clamp(v[goal-1]*1.24);domain.goal=goal;}
@@ -1926,7 +1941,7 @@
   function flow(g,net,o,energy,p,cues,env,isolation,policy=null,social=null,alleles=null,circulationOptions=null,hormones=null,hepaticOptions=null,renalOptions=null,surface=null){
     const activity=p.metabolicActivity??1,ids=net.ids,nut=o.nut.slice(),waste=o.waste.slice(),n=ids.length,effort=[],assistance=[],exchangeWork=[];let intake=0,flux=0,clearance=0,coordinatedFlux=0,coordinatedClearance=0,coordinatedUtility=0,endocrineClearance=0,maintenanceSaved=0,skinRestrictedIntake=0,skinRestrictedClearance=0,environmentalWear=0;
     // Local carrier stock is a separate normalized delivery pool, not additional global energy.
-    const expression=[];for(const i of ids)expression[i]=geneExpressionCached(alleles?.[i]);
+    const expression=[];for(const i of ids)expression[i]=geneExpressionCached(p.regulatoryExpression?regulateGene(alleles?.[i]||0,o,net,i):alleles?.[i]);
     const weights=ids.map(i=>net.exposure[i]*(k(g[i])===2&&isolation!==2?2.4:1)*expression[i].capture);
     const total=weights.reduce((a,x)=>a+x,0),incoming=(p.ambient+p.harvest)*n*.9;
     for(let j=0;j<n;j++){
