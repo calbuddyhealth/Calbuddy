@@ -52,6 +52,174 @@
     const metrics={n,dimension:3,membrane,circulation:O.circulation.read(b.circ),endocrine:E.inspect(g,b.endo),hepatic:H.inspect(g,b.hep),renal:R.inspect(g,b.renal),apoptosis:AP.inspect(g,b.apo),cns:CNS.inspect(g,b.cns),cerebellum:CB.inspect(g,b.cerebellum),rhythm:RH.inspect(g,b.rhythm),...(b.loco?{locomotor:LOCO.inspect(g,b.loco)}:{}),immune:IMM.inspect(g,b.imm),receptors:SENSE.inspect(g,b.rec),skin:SKIN.inspect(g,net,organ,b.skin),connective:CT.inspect(g,p,net,organ,b.connective),cellMind:CM.inspect(g,b.cellMind),collective:CS.inspect(g,net,b.collective),genetics:G.inspect(g,net,organ,b.genetics),depthSpan,depthLayers:new Set(depths).size,limit:b.limit||MAX,checks:net.checks,counts,delivery:r(total/n),poor:r(poor/n),tissues,largest,contacts:net.contacts,pressure:r(net.ids.reduce((a,i)=>a+net.pressure[i],0)/n),matrix:r(net.ids.reduce((a,i)=>a+e[i],0)/n),movement,...O.inspect(g,net,organ,b.remaining?b.isolation:0,p),metabolism:f[2],transport:f[3],sensing:f[4],repair:f[5]};memo.set(b,metrics);return metrics;
   }
   const capabilities=inspect;
+  // R43: prospective developmental clearances, not prebuilt limbs. The
+  // reserved volume is a short open passage beside an actual reinforced
+  // support contact; its direction is derived from a threatened birth.
+  // No existing cell, matrix, specialization or force is changed here.
+  const CORRIDOR_RADIUS=.72,CORRIDOR_MIN=.62,CORRIDOR_LEVELS=[0,.04,.085],CORRIDOR_LIMIT=32;
+  const sub=(a,b)=>a.map((v,d)=>v-b[d]), dot=(a,b)=>a.reduce((s,v,d)=>s+v*b[d],0),
+    scale=(a,x)=>a.map(v=>v*x), plus=(a,b)=>a.map((v,d)=>v+b[d]),
+    unitVector=a=>{const d=Math.hypot(...a);return d>.001?scale(a,1/d):null;},
+    cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+  function passageDistance(point,start,end){
+    const axis=sub(end,start),n=dot(axis,axis),t=n?clamp(dot(sub(point,start),axis)/n):0;
+    return M.dist(point,plus(start,scale(axis,t)));
+  }
+  function corridorFrame(g,p,net,e){
+    if(!e||![e.i,e.j,e.a,e.b].every(i=>Number.isInteger(i)&&i>=0&&(e.type==="frontier"?!!g[i]:[6,7].includes(kind(g[i]))))||!net.adj[e.i]?.includes(e.j)||!net.adj[e.i]?.includes(e.a)||!net.adj[e.j]?.includes(e.b))return null;
+    if(e.type!=="frontier"&&e.roles&&[e.i,e.j,e.a,e.b].some((id,k)=>kind(g[id])!==e.roles[k]))return null;
+    const axis=unitVector(sub(p[e.j],p[e.i]));if(!axis)return null;
+    const ref=sub(p[e.a],p[e.i]),v=unitVector(sub(ref,scale(axis,dot(ref,axis))));if(!v)return null;
+    const w=cross(axis,v),mid=scale(plus(p[e.i],p[e.j]),.5);
+    return {axis,v,w,mid};
+  }
+  function corridorPose(g,p,net,e,links){
+    const frame=corridorFrame(g,p,net,e);
+    const link=links?.get(CT.key(e?.i,e?.j));
+    if(!frame||(e.type!=="frontier"&&(!link||(e.type==="tendon"?!link.values[1]:!link.values[0]||!link.values[2])))||!Number.isFinite(e.u)||!Number.isFinite(e.v))return null;
+    const rad=unitVector(plus(scale(frame.v,e.u),scale(frame.w,e.v)));if(!rad)return null;
+    const start=plus(frame.mid,scale(rad,.76)),end=plus(frame.mid,scale(rad,1.46)),center=scale(plus(start,end),.5);
+    if([...start,...end].some((x,d)=>Math.abs(x)>29)||end[2]<-8||end[2]>7.75)return null;
+    // Actual continuous segment clearance, not sparse samples or an empty
+    // storage identity. The outer end is open to the surrounding medium.
+    const near=net.index.query(center,.35+CORRIDOR_RADIUS+.5);
+    const clearance=Math.min(1.20,...near.map(i=>passageDistance(p[i],start,end)));
+    const endClear=Math.min(1.20,...net.index.query(end,1.2).map(i=>M.dist(end,p[i])));
+    const angle=(a,i,j)=>{const u=sub(p[a],p[i]),v=sub(p[j],p[i]),m=Math.hypot(...u)*Math.hypot(...v);return m>.001?Math.acos(clamp(dot(u,v)/m,-1,1)):0;};
+    // Adapt passage radius to actual unoccupied space, but never re-label
+    // an already blocked passage as open. Tracked radius stays fixed.
+    const radius=Number.isFinite(e.radius)?clamp(e.radius,CORRIDOR_MIN,CORRIDOR_RADIUS):Math.min(CORRIDOR_RADIUS,Math.floor(clearance*100)/100,Math.floor((endClear-.16)*100)/100);
+    const outer=radius+.16;
+    return {start,end,clearance,endClear,radius,outer,open:radius>=CORRIDOR_MIN&&clearance>=radius&&endClear>=outer,angles:[angle(e.a,e.i,e.j),angle(e.b,e.j,e.i)]};
+  }
+  function blocksPassage(point,pose){return passageDistance(point,pose.start,pose.end)<pose.radius||M.dist(point,pose.end)<pose.outer;}
+  function corridorMonitor(g,p,net,links,prior){
+    if(!prior)return null;
+    const pose=corridorPose(g,p,net,prior,links);
+    return {key:prior.key,type:prior.type,retained:!!pose,open:!!pose?.open,clearance:pose?r(pose.clearance):0,
+      bend:pose&&Array.isArray(prior.angles)?r((Math.abs(pose.angles[0]-prior.angles[0])+Math.abs(pose.angles[1]-prior.angles[1]))/2):0,pose};
+  }
+  function corridorCandidates(list,candidate){
+    // Retain only a bounded bank of the highest existing viable candidates;
+    // no second growth traversal or alternative physics simulation.
+    if(list.length>=CORRIDOR_LIMIT&&candidate.value<=list[list.length-1].value)return;
+    const same=list.findIndex(x=>M.dist(x.candidate,candidate.candidate)<.18);
+    if(same>=0){if(candidate.value<=list[same].value)return;list.splice(same,1);}
+    const at=list.findIndex(x=>candidate.value>x.value);
+    if(at<0)list.push(candidate);else list.splice(at,0,candidate);
+    if(list.length>CORRIDOR_LIMIT)list.pop();
+  }
+  function corridorProposal(g,p,net,prepared,flow,links,base,need,prior){
+    if(!base||!links||need<.08||!prepared.work)return null;
+    const integrated=new Set(prepared.paths.integrated);
+    const supplied=i=>(flow.nut[i]||0)>=.70&&(flow.waste[i]||0)<.18;
+    const supportCell=i=>supplied(i)&&kind(g[i])===6&&(prepared.stiff[i]||0)>=3/7;
+    const motorCell=i=>supplied(i)&&kind(g[i])===7&&integrated.has(i);
+    const active=i=>motorCell(i)&&(prepared.active[i]||0)>.005;
+    const motor=i=>active(i)||net.adj[i].some(active);
+    const support=i=>net.adj[i].filter(supportCell);
+    const tissue=i=>net.adj[i].filter(j=>supportCell(j)||motorCell(j));
+    // Early growth-front contacts can be protected before they mineralize.
+    // They are not called joints: a developing stem must be within two
+    // actual contact hops of an active motor and a mineralized support.
+    const frontierCell=i=>supplied(i)&&[1,6,7].includes(kind(g[i]));
+    const motorNearby=i=>motor(i)||net.adj[i].some(motor);
+    const supportNearby=i=>supportCell(i)||support(i).length>0||net.adj[i].some(j=>support(j).length>0);
+    const quality=e=>{
+      if(!net.adj[e.i]?.includes(e.j)||!supplied(e.i)||!supplied(e.j))return 0;
+      if(e.type==="frontier"){
+        if(!frontierCell(e.i)||!frontierCell(e.j)||![e.i,e.j].some(i=>kind(g[i])===1)||!(motorNearby(e.i)||motorNearby(e.j))||!(supportNearby(e.i)||supportNearby(e.j)))return 0;
+        return .72*need*Math.max(.12,prepared.load[e.i]||0,prepared.load[e.j]||0)*(.25+.75*Math.max(net.exposure[e.i],net.exposure[e.j]));
+      }
+      if(!(motor(e.i)||motor(e.j)))return 0;
+      const hinge=supportCell(e.i)&&supportCell(e.j),tendon=supportCell(e.i)&&active(e.j)||supportCell(e.j)&&active(e.i);
+      if(!hinge&&!tendon)return 0;
+      if(hinge&&(support(e.i).length<2||support(e.j).length<2))return 0;
+      if(tendon&&(tissue(e.i).length<2||tissue(e.j).length<2))return 0;
+      return need*Math.max(prepared.load[e.i]||0,prepared.load[e.j]||0)*(.25+.75*Math.max(net.exposure[e.i],net.exposure[e.j]));
+    };
+    // Keep an established moving-frame corridor if the next normal birth
+    // threatens it and the same live support/active motor path still exists.
+    const priorPose=prior&&quality(prior)>.015?corridorPose(g,p,net,prior,links):null;
+    if(priorPose?.open&&blocksPassage(base.candidate,priorPose))return {track:prior,pose:priorPose};
+    const near=net.index.query(base.candidate,1.8).filter(frontierCell).sort((i,j)=>M.dist(p[i],base.candidate)-M.dist(p[j],base.candidate)||i-j).slice(0,12);
+    const evaluated=new Set();let best=null;
+    for(const i of near)for(const j of net.adj[i].filter(frontierCell)){
+      const key=CT.key(i,j);if(evaluated.has(key))continue;evaluated.add(key);
+      if(evaluated.size>48)break;
+      const link=links.get(key),e=link||{i:Math.min(i,j),j:Math.max(i,j),key};
+      const type=supportCell(e.i)&&supportCell(e.j)&&link?.values[0]&&link.values[2]?"hinge":link?.values[1]&&[e.i,e.j].some(supportCell)&&[e.i,e.j].some(active)?"tendon":"frontier";
+      const q=quality({...e,type});if(q<=.015)continue;
+      // Different reference struts at each end allow a genuine relative
+      // angular measurement. Common braces cannot be mislabeled hinges.
+      const pick=(x,y)=>(type==="hinge"?support(x):type==="tendon"?tissue(x):net.adj[x].filter(supplied)).filter(h=>h!==y&&!net.adj[y].includes(h)).sort((a,b)=>a-b)[0];
+      const a=pick(e.i,e.j),b=pick(e.j,e.i);
+      if(a===undefined||b===undefined||a===b)continue;
+      const track={key,i:e.i,j:e.j,a,b,type,roles:[e.i,e.j,a,b].map(i=>kind(g[i]))},f=corridorFrame(g,p,net,track);if(!f)continue;
+      const d=sub(base.candidate,f.mid),u=dot(d,f.v),v=dot(d,f.w),rad=Math.hypot(u,v);
+      if(rad<.65||rad>2.15||Math.abs(dot(d,f.axis))>.85)continue;
+      track.u=r(u/rad);track.v=r(v/rad);
+      const pose=corridorPose(g,p,net,track,links);
+      if(!pose?.open||!blocksPassage(base.candidate,pose))continue;
+      track.radius=pose.radius;const score=q*(.65+.35*clamp((pose.clearance-CORRIDOR_MIN)/.3));
+      if(!best||score>best.score)best={track,pose,score};
+    }
+    return best;
+  }
+  function corridorLevel(mode,old,feasible){
+    if(mode==="observe")return 0;
+    if(mode==="fixed"||mode==="protected")return 2;
+    const n=[0,1,2].map(i=>Math.min(255,Math.max(0,Number(old?.trials?.[i])||0))),q=[0,1,2].map(i=>clamp(Number(old?.q?.[i])||0,-1,1));
+    const unexplored=[1,2,0].find(i=>feasible.includes(i)&&n[i]===0);if(unexplored!==undefined)return unexplored;
+    const total=n.reduce((a,b)=>a+b,0),scores=q.map((x,i)=>feasible.includes(i)?x+.08*Math.sqrt(Math.log(total+2)/(n[i]+1)):-Infinity);
+    return scores.indexOf(Math.max(...scores));
+  }
+  function corridorChoose(g,p,net,prepared,flow,links,base,bank,need,mode,prior){
+    const proposal=corridorProposal(g,p,net,prepared,flow,links,base,need,prior?.track);
+    if(!proposal)return {best:base,trial:null};
+    const {track,pose}=proposal;
+    // Same already-paid birth, supply signal, contact redundancy and parent
+    // role. Only redirect within a bounded margin of the standard score.
+    const protect=mode==="protected"||mode==="protectedAdaptive";
+    const roleCounts=x=>{const counts=Array(8).fill(0);for(const j of x.parents||[])counts[kind(g[j])]++;return counts;};
+    const baselineRoles=protect?roleCounts(base):null;
+    const localPreserved=x=>!protect||(x.parent===base.parent&&M.dist(x.candidate,base.candidate)<=1.15&&roleCounts(x).slice(2).every((v,i)=>v>=baselineRoles[i+2]));
+    const find=level=>bank.find(x=>x.q>=base.q&&x.contacts>=base.contacts&&kind(g[x.parent])===kind(g[base.parent])&&localPreserved(x)
+      &&(flow.nut[x.parent]||0)>=(flow.nut[base.parent]||0)-.035
+      &&base.value-x.value<=CORRIDOR_LEVELS[level]+1e-9&&!blocksPassage(x.candidate,pose));
+    const adaptive=mode==="adaptive"||mode==="protectedAdaptive",alternatives=mode==="observe"?[null,null,null]:[null,adaptive?find(1):null,find(2)];
+    const feasible=[0,...[1,2].filter(i=>alternatives[i])],level=corridorLevel(mode,prior,feasible),alternate=alternatives[level];
+    const best=alternate||base,clearance=Math.min(pose.clearance,passageDistance(best.candidate,pose.start,pose.end));
+    return {best,trial:{track:{...track,angles:pose.angles.map(r)},level,explored:adaptive&&feasible.length>1,redirected:!!alternate,clearance:r(clearance),
+      open:clearance>=pose.radius&&Math.min(pose.endClear,M.dist(best.candidate,pose.end))>=pose.outer,
+      before:r(pose.clearance),scoreLoss:r(Math.max(0,base.value-best.value)),q:best.q,baseQ:base.q,
+      contacts:best.contacts,baseContacts:base.contacts}};
+  }
+  function corridorOutcome(old,mode,evidence,t,action,netReturn,stock){
+    const prior=old?.mode===mode?old:{},trials=[0,1,2].map(i=>Math.min(255,Math.max(0,Number(prior.trials?.[i])||0))),q=[0,1,2].map(i=>clamp(Number(prior.q?.[i])||0,-1,1));
+    const monitor=evidence?.monitor,trial=evidence?.trial,pending=prior.pending,adaptive=mode==="adaptive"||mode==="protectedAdaptive";
+    let credit=0,updated=0;
+    // One-cycle same-resource observational feedback, not causal attribution;
+    // geometry alone cannot earn intrinsic reward. Do not use predicted harvest.
+    if(adaptive&&pending?.tick===t-1&&pending.action===action&&action!==4&&monitor?.key===pending.key&&Number.isInteger(pending.level)&&pending.level>=0&&pending.level<=2){
+      const delta=netReturn-pending.netReturn;
+      credit=r(clamp(!monitor.retained?-.16:delta<=0?8*delta:monitor.open&&monitor.bend>.002&&stock>=-.002?8*delta:0,-1,1));
+      q[pending.level]=r(.8*q[pending.level]+.2*credit);updated=1;
+    }
+    if(trial&&(!adaptive||trial.explored||trial.redirected))trials[trial.level]=Math.min(255,trials[trial.level]+1);
+    const add=(k,v)=>Math.min(1e9,(prior[k]||0)+v);
+    // Track only one small local passage for six eligible time steps. The
+    // passage follows its reference struts; it is not frozen in world space.
+    const repeat=prior.track?.key===trial?.track.key,track=trial?{...trial.track,until:repeat?prior.track.until:t+6}:
+      monitor?.retained&&monitor.open&&prior.track?.until>t?{...prior.track,angles:monitor.pose.angles.map(r)}:null;
+    return {v:1,mode,q,trials,track:track&&track.until>t?track:null,cycles:add("cycles",1),growth:add("growth",evidence?.growth?1:0),
+      threats:add("threats",trial?1:0),frontierThreats:add("frontierThreats",trial?.track.type==="frontier"?1:0),frontierRedirects:add("frontierRedirects",trial?.track.type==="frontier"&&trial.redirected?1:0),redirected:add("redirected",trial?.redirected?1:0),preserved:add("preserved",trial?.open?1:0),fallback:add("fallback",trial&&!trial.redirected?1:0),
+      samples:add("samples",monitor?1:0),openSamples:add("openSamples",monitor?.open?1:0),lost:add("lost",monitor&&!monitor.retained?1:0),
+      bends:add("bends",monitor?.retained&&monitor.bend>.002?1:0),openBends:add("openBends",monitor?.open&&monitor.bend>.002?1:0),jointOpenBends:add("jointOpenBends",monitor?.type!=="frontier"&&monitor?.open&&monitor.bend>.002?1:0),
+      bendTotal:r(add("bendTotal",monitor?.bend||0)),scoreLoss:r(add("scoreLoss",trial?.scoreLoss||0)),creditUpdates:add("creditUpdates",updated),positive:add("positive",credit>0?1:0),negative:add("negative",credit<0?1:0),lastTrial:trial?{...trial,track:undefined}:null,
+      pending:adaptive&&trial?.redirected?{tick:t,action,key:trial.track.key,level:trial.level,netReturn}:null};
+  }
+  const corridors=Object.freeze({pose:corridorPose,proposal:corridorProposal,choose:corridorChoose,monitor:corridorMonitor,outcome:corridorOutcome,record:corridorCandidates,distance:passageDistance});
   function develop(s,p,cues,env,thinking,t,action=4,gait=1,adaptive=true,learning=true,cooperation=true,genetic=true,developmental=true,circulation=true,endocrine=true,hepatic=true,renal=true,programmed=true,neural=true,immunity=true,sensory=true,integument=true,connective=true,cerebellar=true,spontaneous=true,bioelectric=true,locomotionAdaptive=true){
     const b=s.live.body,view=geometry(b,adaptive),g=view.g,stats=inspect(b,adaptive),noise=(i,j)=>root.AriLife.noise(s.seed,t+i,j);
     // Matter enters only through resource acquisition. It is distinct from energy.
@@ -87,6 +255,10 @@
     const jointPlan=p.jointMode&&developmental&&connectiveWork.enabled&&!isolation?O.joints.plan(g,raw.p,initialNet,organ,prepared,p,connectiveWork.links,s.live.jointLab,p.jointMode,action,t,p.jointNeed):null;
     const motion=M.relax(g,raw.p,raw.e,noise,cues,workEnergy,isolation===5,{...prepared,isolateSupport:isolation===6,skinSeal:covering.gates?.seal,connectiveLinks:connectiveWork.links,...(jointPlan?.contact?{jointContact:jointPlan.contact}:{})},adaptive,initialNet),pos=motion.p,matrix=motion.e,net=M.graph(g,pos,true,adaptive);
     const jointEvidence=jointPlan?O.joints.finish(g,pos,net,jointPlan,motion):null;
+    const corridorEnabled=p.corridorMode&&developmental&&connectiveWork.enabled&&!isolation&&action!==4&&p.energy>.60&&p.reserve>=.085&&p.fatigue<.36;
+    const corridorPrior=corridorEnabled&&s.live.corridorLab?.mode===p.corridorMode?s.live.corridorLab:null;
+    const corridorTrack=corridorPrior?.track?.until>=t?corridorPrior.track:null;
+    const corridorEvidence=corridorEnabled?{growth:false,trial:null,monitor:corridorMonitor(g,pos,net,connectiveWork.links,corridorTrack)}:null;
     const locomotion=O.locomote(g,raw.p,initialNet,organ,prepared,motion,action,isolation),movement=locomotion.movement;
     const hormone=endocrine?E.plan(g,net,organ,p,b.limit||MAX,material,b.endo,isolation):null;
     const flow=O.flow(g,net,organ,p.energy,p,cues,env,isolation,plan.actions,social,genetic?genes.alleles:null,circulation?{tick:t,prior:b.circ}:null,hormone,hepatic?{prior:b.hep}:null,renal?{prior:b.renal}:null,covering.enabled?SKIN.gates(g,net,organ,covering.state):null);
@@ -230,13 +402,13 @@
     }
     // Growth competes with homeostasis. New tissue must have matter, energy and a local supply path.
     else if(activity>=.75&&n<Math.min(MAX,b.limit||MAX)&&material>=1&&p.energy>.60&&p.energy+p.reserve>.74&&Math.max(...needs)>.19){
-      let best=null,baseBest=null;
+      let best=null,baseBest=null,bestParentBank=null;const corridorBank=corridorEnabled?[]:null,keepParent=corridorEnabled&&["protected","protectedAdaptive"].includes(p.corridorMode);
       // Identity slots are unrelated to physical placement. A daughter buds from a viable surface.
       let free=next.findIndex((v,i)=>!v&&i!==C);
       if(free<0&&next.length<MAX){free=next.length;while(next.length<MAX)next.push(0);}
       const greatestNeed=Math.max(...needs);
       for(const i of net.ids)if(signal(next[i])>=.28&&net.pressure[i]<.62&&(hormone?.responses[i]?.[0]||0)<.4){
-        const rotation=noise(i,92)*Math.PI*2,fitness=genetic?.24*localFitness(i):0;
+        const rotation=noise(i,92)*Math.PI*2,fitness=genetic?.24*localFitness(i):0,parentBank=keepParent?[]:null;
         for(let a=0;a<18;a++){
           const [vertical,angle,radial]=BUD_DIRECTIONS[a],azimuth=angle+rotation;
           const rawZ=(pos[i][2]||0)+.92*vertical;if(rawZ<-8||rawZ>7.75)continue;
@@ -246,6 +418,10 @@
           const q=Math.max(...parents.map(j=>signal(next[j])));
           if(!parents.length||q<.28)continue;
           const value=.43*q+.28*cues[sector(candidate)]+.22*Math.max(...parents.map(j=>kind(next[j])>=2?needs[kind(next[j])-2]:greatestNeed))+.20*noise(i,a+94)+.14*Math.min(3,parents.length)-.12*net.pressure[i]+fitness+.28*(hormone?.responses[i]?.[2]||0)-.22*(hormone?.responses[i]?.[0]||0);
+          if(corridorBank){
+            const record={candidate,q,value,parent:i,contacts:Math.min(3,parents.length),parents};
+            corridorCandidates(corridorBank,record);if(parentBank)parentBank.push(record);
+          }
           if(p.intrinsicAnatomy>.12&&action!==4){
             if(!baseBest||value>baseBest.value)baseBest={candidate,value,parent:i};
             // Same eighteen directions and existing matter-paid birth slot.
@@ -255,16 +431,22 @@
             const direction=candidate.map((v,d)=>v-pos[i][d]),alignment=Math.max(0,direction.reduce((a,v,d)=>a+v*(prepared.axis[d]||0),0)/.92);
             const bonus=.22*p.intrinsicAnatomy*net.exposure[i]*alignment*(localMotor&&localSupport?1:.25)*cues[sector(candidate)];
             if(!best||value+bonus>best.value)best={candidate,q,value:value+bonus,parent:i};
-          }else if(!best||value>best.value)best={candidate,q,value,parent:i};
+          }else if(!best||value>best.value)best={candidate,q,value,parent:i,...(corridorBank?{contacts:Math.min(3,parents.length),parents}:{})};
         }
+        if(parentBank&&best?.parent===i)bestParentBank=parentBank;
+      }
+      if(best&&free>=0&&corridorBank){
+        corridorEvidence.growth=true;
+        const result=corridorChoose(next,pos,net,prepared,flow,connectiveWork.links,best,bestParentBank?bestParentBank.sort((a,b)=>b.value-a.value):corridorBank,p.corridorNeed,p.corridorMode,corridorPrior);
+        best=result.best;corridorEvidence.trial=result.trial;
       }
       if(best&&free>=0){intrinsicGrowthChanges=baseBest&&best.candidate.some((v,i)=>v!==baseBest.candidate[i])?1:0;if(hormone)hormone.state.m[free]=0;if(liver){liver.level[free]=0;liver.units[free]=0;}if(kidney)kidney.level[free]=0;if(brain){CNS.reset(brain,free);brain.level[free]=0;brain.gain[free]=32;}death.damage[free]=0;RH.reset(rhythmWork.state,free);LOCO.reset(loco?.state,free);CB.reset(coordination.state,free);CT.reset(connectiveWork.state,free);SKIN.reset(covering.state,free);IMM.reset(immuneState,free);SENSE.reset(senseState,free);next[free]=cell(1,best.q*.81);pos[free]=best.candidate;matrix[free]=0;local.nut[free]=best.q*.5;local.waste[free]=0;local.exc[free]=0;local.stiff[free]=0;if(learning)CM.inherit(learned.state,free,best.parent);else delete learned.state.memory[free];delete collective.state.memory[free];if(genetic)G.inherit(genes,free,best.parent,noise);else genes.alleles[free]=genes.alleles[best.parent]||0;material-=1;births++;grew=1;spent+=.005;}
 
     }
     const remaining=Math.max(0,b.remaining-1);
-    return {locomotion,...(jointEvidence?{jointEvidence}:{}),...(p.intrinsicAnatomy>0?{intrinsic:{jointChanges:prepared.intrinsicJointChanges||0,growthChanges:intrinsicGrowthChanges,roleChanges:intrinsicRoleChanges}}:{}),environmentalWear:flow.environmentalWear||0,savings:flow.maintenanceSaved,body:{...b,...(loco&&(b.loco||loco.active)?{loco:LOCO.pack(next,loco.state)}:{}),...(b.rhythm||rhythmWork.state.level.some(v=>v>0)||rhythmWork.state.t[3]?{rhythm:RH.pack(next,rhythmWork.state)}:{}),...(b.cerebellum||coordination.state.level.some(v=>v>0)||coordination.state.t[6]?{cerebellum:CB.pack(next,coordination.state)}:{}),...(b.connective||connectiveWork.state.level.some(a=>a.some(v=>v>0))||connectiveWork.state.t[4]?{connective:CT.pack(next,connectiveWork.state)}:{}),...(b.skin||covering.state.level.some(x=>x>0)||covering.state.t[10]?{skin:SKIN.pack(next,covering.state)}:{}),...(senseState&&(b.rec||senseState.level.some(x=>x>0)||senseState.t[15])?{rec:SENSE.pack(next,senseState)}:{}),...(immuneState&&(b.imm||immuneState.level.some(x=>x>0)||immuneState.t[7])?{imm:IMM.pack(next,immuneState)}:{}),...(brain&&(b.cns||brain.level.some(x=>x>0)||brain.t[13])?{cns:CNS.pack(next,brain)}:{}),...(kidney&&(b.renal||kidney.level.some(x=>x>0))?{renal:R.pack(next,kidney)}:{}),...(death&&(b.apo||death.damage.some(x=>x>0)||death.t[1])?{apo:AP.pack(next,death)}:{}),...(liver&&(b.hep||liver.level.some(x=>x>0)||liver.units.some(x=>x>0))?{hep:H.pack(next,liver)}:{}),...(hormone&&(b.endo||hormone.state.m.some(x=>x>0))?{endo:E.pack(next,hormone.state)}:{}),...(circ&&(circ.candidateGroups||circ.pulseCycles||b.circ)?{circ:O.circulation.pack(circ)}:{}),grid:encode(next),mech:M.pack(next,pos,matrix,motion.movement),org:O.pack(next,local),cellMind:CM.pack(next,learned.state),collective:CS.pack(next,collective.state),genetics:G.pack(next,genes),material:r(material),births,losses,specialized,needs:needs.map(r),lastMatter:matter,lastGrowth:grew,lastEnergy:r(spent),isolation:remaining?b.isolation:0,remaining},cost:r(spent)};
+    return {locomotion,...(corridorEvidence?{corridorEvidence}:{}),...(jointEvidence?{jointEvidence}:{}),...(p.intrinsicAnatomy>0?{intrinsic:{jointChanges:prepared.intrinsicJointChanges||0,growthChanges:intrinsicGrowthChanges,roleChanges:intrinsicRoleChanges}}:{}),environmentalWear:flow.environmentalWear||0,savings:flow.maintenanceSaved,body:{...b,...(loco&&(b.loco||loco.active)?{loco:LOCO.pack(next,loco.state)}:{}),...(b.rhythm||rhythmWork.state.level.some(v=>v>0)||rhythmWork.state.t[3]?{rhythm:RH.pack(next,rhythmWork.state)}:{}),...(b.cerebellum||coordination.state.level.some(v=>v>0)||coordination.state.t[6]?{cerebellum:CB.pack(next,coordination.state)}:{}),...(b.connective||connectiveWork.state.level.some(a=>a.some(v=>v>0))||connectiveWork.state.t[4]?{connective:CT.pack(next,connectiveWork.state)}:{}),...(b.skin||covering.state.level.some(x=>x>0)||covering.state.t[10]?{skin:SKIN.pack(next,covering.state)}:{}),...(senseState&&(b.rec||senseState.level.some(x=>x>0)||senseState.t[15])?{rec:SENSE.pack(next,senseState)}:{}),...(immuneState&&(b.imm||immuneState.level.some(x=>x>0)||immuneState.t[7])?{imm:IMM.pack(next,immuneState)}:{}),...(brain&&(b.cns||brain.level.some(x=>x>0)||brain.t[13])?{cns:CNS.pack(next,brain)}:{}),...(kidney&&(b.renal||kidney.level.some(x=>x>0))?{renal:R.pack(next,kidney)}:{}),...(death&&(b.apo||death.damage.some(x=>x>0)||death.t[1])?{apo:AP.pack(next,death)}:{}),...(liver&&(b.hep||liver.level.some(x=>x>0)||liver.units.some(x=>x>0))?{hep:H.pack(next,liver)}:{}),...(hormone&&(b.endo||hormone.state.m.some(x=>x>0))?{endo:E.pack(next,hormone.state)}:{}),...(circ&&(circ.candidateGroups||circ.pulseCycles||b.circ)?{circ:O.circulation.pack(circ)}:{}),grid:encode(next),mech:M.pack(next,pos,matrix,motion.movement),org:O.pack(next,local),cellMind:CM.pack(next,learned.state),collective:CS.pack(next,collective.state),genetics:G.pack(next,genes),material:r(material),births,losses,specialized,needs:needs.map(r),lastMatter:matter,lastGrowth:grew,lastEnergy:r(spent),isolation:remaining?b.isolation:0,remaining},cost:r(spent)};
   }
   function setLimit(b,limit){return LIMITS.includes(limit)?{...b,limit}:b;}
   function isolate(b,k){return [2,3,4,5,6,7].includes(k)?{...b,isolation:k,remaining:12}:{...b,isolation:0,remaining:0};}
-  root.AriMorphogenesis=Object.freeze({W,MAX,LIMITS,setLimit,names,adj,decode,kind,signal,seed,hydrate,geometry,inspect,capabilities,develop,isolate});
+  root.AriMorphogenesis=Object.freeze({W,MAX,LIMITS,setLimit,names,adj,decode,kind,signal,seed,hydrate,geometry,inspect,capabilities,develop,isolate,corridors});
 })(globalThis);

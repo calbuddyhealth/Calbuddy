@@ -614,13 +614,29 @@
     const need=clamp(.35*clamp((.82-s.energy)/.30)+.25*clamp((.22-s.live.reserve)/.22)+.40*clamp(1-Math.max(0,s.live.nav.lastProgress)/.12));
     return {mode:flags.jointMode,need};
   }
+  // R43 remains an explicit disposable-clone arm. No live default,
+  // hydration, persistence, scheduled step, or provider call changes.
+  function corridorExperimentPolicy(s,mode){
+    if(!["baseline","observe","fixed","adaptive","protected","protectedAdaptive","jointOnly","combined"].includes(mode))throw Error("Unknown corridor experiment "+String(mode));
+    const prior=developmentPolicy(s);
+    if(mode==="baseline")return prior;
+    if(mode==="jointOnly")return {...prior,jointMode:"protectedAdaptive"};
+    return {...prior,corridorMode:mode==="combined"?"adaptive":mode,...(mode==="combined"?{jointMode:"protectedAdaptive"}:{})};
+  }
+  function corridorPlan(s,flags,dormant,thinking,env){
+    if(!["observe","fixed","adaptive","protected","protectedAdaptive"].includes(flags.corridorMode)||dormant||thinking||env!=="stable"||s.energy<.65||s.live.reserve<.085||s.live.fatigue>.30||s.live.body.remaining||!s.live.body.connective)return null;
+    const f=body.capabilities(s.live.body);
+    if(f.n<100||f.nutrients<.78||f.waste>.13||f.integratedMuscle<8||f.integratedMuscleFraction<.4)return null;
+    const need=clamp(.35*clamp((.82-s.energy)/.30)+.25*clamp((.22-s.live.reserve)/.22)+.40*clamp(1-Math.max(0,s.live.nav.lastProgress)/.12));
+    return {mode:flags.corridorMode,need};
+  }
   function step(s,{now=s.live.lastCycleAt+STEP_MS,dormant=false,thinking=false,signalAvailable=true,developmental=true,metabolic=true,circulation=true,endocrine=true,hepatic=true,renal=true,programmed=true,neural=true,immunity=true,sensory=true,integument=true,connective=true,cerebellar=true,spontaneous=true,bioelectric=true,locomotionAdaptive=true,improvements=null}={}){
     const l=s.live,t=s.tick+1,env=l.remaining>0?l.challenge:"stable",environment=dormant?"stable":env;
     // Explicit improvement flags are experimental arms; omitted flags select
     // the live guard. This preserves true Release 35 matched controls.
     improvements=improvements??developmentPolicy(s,{dormant,thinking,environment:env});
     const selectionMask=!dormant&&!thinking&&env==="stable"&&Number.isInteger(improvements.selectionMask)?improvements.selectionMask&15:0,
-      intrinsic=intrinsicPlan(s,improvements,dormant,thinking,env),joint=jointPlan(s,improvements,dormant,thinking,env),locality=!!intrinsic?.pressure||(!!(selectionMask&1)&&improvements.selectionMode==="research");
+      intrinsic=intrinsicPlan(s,improvements,dormant,thinking,env),joint=jointPlan(s,improvements,dormant,thinking,env),corridor=corridorPlan(s,improvements,dormant,thinking,env),locality=!!intrinsic?.pressure||(!!(selectionMask&1)&&improvements.selectionMode==="research");
     const plan=autonomousPlan(s,!dormant&&!thinking,neural);
     const cognitive=hydrateCx(l.cx),b=cognitive.b.slice();
     if(plan.goal){b[0]=plan.goal;b[1]=1;b[2]=integer(b[2]+1);}
@@ -643,7 +659,7 @@
     const comm=communication.step(s,t,{dormant,thinking:thinking||!signalAvailable});
     if(comm.cost){if(metPlan)p=settleEnergy(s,p,p.cost+comm.cost);else{p.energy=round(clamp(p.energy-comm.cost));p.cost=round(p.cost+comm.cost);}}
     const acceptedGoal=choice.embodied?.eligible&&((b[0]===2&&rest)||([1,3].includes(b[0])&&!rest))?b[0]:0;
-    const gait=selectGait(s,t),development=dormant?null:body.develop(s,{...p,regulatoryExpression:improvements.regulatoryExpression===true,structuralRemodel:improvements.structuralRemodel===true,targetedNeural:improvements.targetedNeural===true,embodiedLocomotion:improvements.embodiedLocomotion,environmentPhysics:improvements.environmentPhysics,selectionMask,selectionMode:improvements.selectionMode,biomechMask:selectionMask?improvements.biomechMask:0,biomechMode:improvements.biomechMode,intrinsicAnatomy:intrinsic?.anatomy&&p.energy>.60&&p.reserve>=.085&&p.fatigue<.36?intrinsic.drive:0,jointMode:joint?.mode,jointNeed:joint?.need,neuralGoal:acceptedGoal,neuralExternal:!!acceptedGoal&&!plan.goal,receptorPlan:sensed.receptors},sensed.cues,environment,thinking,t,a,gait,true,true,true,true,developmental,circulation,endocrine,hepatic,renal,programmed,neural,immunity,sensory,integument,connective,cerebellar,spontaneous,bioelectric,locomotionAdaptive);
+    const gait=selectGait(s,t),development=dormant?null:body.develop(s,{...p,regulatoryExpression:improvements.regulatoryExpression===true,structuralRemodel:improvements.structuralRemodel===true,targetedNeural:improvements.targetedNeural===true,embodiedLocomotion:improvements.embodiedLocomotion,environmentPhysics:improvements.environmentPhysics,selectionMask,selectionMode:improvements.selectionMode,biomechMask:selectionMask?improvements.biomechMask:0,biomechMode:improvements.biomechMode,intrinsicAnatomy:intrinsic?.anatomy&&p.energy>.60&&p.reserve>=.085&&p.fatigue<.36?intrinsic.drive:0,jointMode:joint?.mode,jointNeed:joint?.need,corridorMode:corridor?.mode,corridorNeed:corridor?.need,neuralGoal:acceptedGoal,neuralExternal:!!acceptedGoal&&!plan.goal,receptorPlan:sensed.receptors},sensed.cues,environment,thinking,t,a,gait,true,true,true,true,developmental,circulation,endocrine,hepatic,renal,programmed,neural,immunity,sensory,integument,connective,cerebellar,spontaneous,bioelectric,locomotionAdaptive);
     if(development){if(development.locomotion.spontaneous)p.fatigue=round(clamp(p.fatigue+Math.min(.018,development.locomotion.motorCost*5)));const netCost=development.cost-(development.savings||0);if(metPlan)p=settleEnergy(s,p,p.cost+netCost);else{p.energy=round(clamp(p.energy-netCost));p.cost=round(p.cost+netCost);}}
     const before=drive(s.energy,l.reserve,l.fatigue),after=drive(p.energy,p.reserve,p.fatigue);
     const memory=s.memory.slice(),visits=s.visits.slice(),pred=l.pred.map(x=>x.slice());
@@ -663,6 +679,9 @@
       reward:round(actual),predictionError:error,stability:round(clamp(1-after)),curiosity:round(clamp(s.curiosity+(rest?.006:-.005))),
       growth:round(clamp(s.growth+(rest?0:actual*.0007)))};
     if(intrinsic)live.intrinsic=intrinsicOutcome(s,next,intrinsic,choice,p,development);
+    if(corridor&&development?.corridorEvidence){
+      live.corridorLab=body.corridors.outcome(l.corridorLab,corridor.mode,development.corridorEvidence,t,a,p.harvest-p.cost,next.energy+live.reserve-s.energy-l.reserve);
+    }
     if(joint){
       const evidence=development?.jointEvidence;
       live.jointLab=root.AriOrganogenesis.joints.outcome(l.jointLab,joint.mode,evidence,t,a,p.harvest-p.cost,
@@ -824,5 +843,5 @@
     }
     return rows;
   }
-  root.AriLifeRuntime=Object.freeze({DEVELOPMENT_RELEASE,developmentPolicy,release36Policy,release37Policy,release38Policy,release39Policy,selectionExperimentPolicy,biomechanicsExperimentPolicy,intrinsicExperimentPolicy,jointExperimentPolicy,habitatStatus,habitatFor,setHabitat,metabolicStatus,autonomousNeeds,autonomousPlan,autonomousStatus,beginAutonomousReview,finishAutonomousReview,conversationEvidence,recordConversation,cognitiveSummary,cognitiveDemand,setCapacity,organProbe,field,ecology,advanceEcology,selectGait,region,receiveSign,revealSign,respond,communicationTrial,suspendCommunication,isolate,VERSION,STEP_MS,RESERVE_MAX,create,hydrate,step,catchUp,touch,thinkingSignal,challenge,drive,senses,physiology,act});
+  root.AriLifeRuntime=Object.freeze({DEVELOPMENT_RELEASE,developmentPolicy,release36Policy,release37Policy,release38Policy,release39Policy,selectionExperimentPolicy,biomechanicsExperimentPolicy,intrinsicExperimentPolicy,jointExperimentPolicy,corridorExperimentPolicy,habitatStatus,habitatFor,setHabitat,metabolicStatus,autonomousNeeds,autonomousPlan,autonomousStatus,beginAutonomousReview,finishAutonomousReview,conversationEvidence,recordConversation,cognitiveSummary,cognitiveDemand,setCapacity,organProbe,field,ecology,advanceEcology,selectGait,region,receiveSign,revealSign,respond,communicationTrial,suspendCommunication,isolate,VERSION,STEP_MS,RESERVE_MAX,create,hydrate,step,catchUp,touch,thinkingSignal,challenge,drive,senses,physiology,act});
 })(globalThis);
