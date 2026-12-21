@@ -239,6 +239,32 @@
     }
     return {p:result,byCell,accepted:attempt?Math.min(1,moved/attempt):0,...(bio?{biomechanics:{residual,flexibleCells,residualCells,carryApplications,shadowProposals,shadowAccepted,shadowDistance}}:{})};
   }
+  // Paired flex from a precomputed, paid force projection. Carry is only
+  // sub-lattice rounding remainder, never momentum or stored work. Both
+  // ends move equally and oppositely, so no habitat displacement is generated.
+  function jointPairFlex(p,net,i,j,raw,previous=[0,0]){
+    const zero=[0,0],ideal=raw.map((x,d)=>clamp(x+(x*previous[d]>0?clamp(previous[d],-.5/Q,.5/Q):0),-1/Q,1/Q)),delta=ideal.map(quant);
+    const residual=(v)=>ideal.map((x,d)=>clamp(x-v[d],-.5/Q,.5/Q));
+    if(!delta.some(Boolean))return {p,accepted:false,proposed:false,residual:residual(zero)};
+    const variants=[delta,...(delta.every(Boolean)?[[delta[0],0],[0,delta[1]]]:[])];
+    for(const v of variants){
+      const a=[p[i][0]-v[0],p[i][1]-v[1],p[i][2]],b=[p[j][0]+v[0],p[j][1]+v[1],p[j][2]],next=p.slice();next[i]=a;next[j]=b;
+      if([a,b].some(q=>Math.abs(q[0])>30||Math.abs(q[1])>30))continue;
+      // Full local contact retention, no larger compression than one
+      // lattice unit. Check both ends together, not two independent moves.
+      const valid=[i,j].every(h=>net.adj[h].every(k=>{const before=dist(p[h],p[k]),after=dist(next[h],next[k]);return after<=CONTACT+1e-9&&after>=Math.max(0,before-1/Q)-1e-9;}));
+      if(valid)return {p:next,proposed:true,accepted:true,residual:residual(v)};
+    }
+    return {p,proposed:true,accepted:false,residual:zero};
+  }
+  // Check only the selected ends' established neighbors using existing
+  // candidate poses. Reference struts are included in these neighbors.
+  // Allow at most one lattice unit of additional compression relative to
+  // original geometry, and do not allow any of these contacts to separate.
+  function protectedJointPose(original,trial,net,joint){
+    if(!joint?.protected||!joint.compliance)return true;
+    return [joint.i,joint.j].every(i=>net.adj[i].every(j=>{const old=dist(original[i],original[j]),next=dist(trial[i],trial[j]);return next<=CONTACT+1e-9&&next>=Math.max(0,old-1/Q)-1e-9;}));
+  }
   function relax(g,p,e,noise,cues,energy,isolateRepair,org=null,adaptive=true,initialGraph=null){
     const list=ids(g);p=p.map(a=>[a[0],a[1],z(a)]);const original=p.map(a=>a.slice()),initial=initialGraph||graph(g,p,true,adaptive);
     // Local matrix production/decay. Matrix increases adhesion and limits motion.
@@ -253,7 +279,7 @@
     let forceIndex=initial.index||spatial(list,p);
     const tree=org?.embodiedLocomotion&&org.embodiedLocomotion!=="practice"&&motor?contactTree(initial):null;
     const practiceRequested=org?.embodiedLocomotion==="practice"&&motor&&localGrip;
-    let localMotionEvidence=null,practiceTrial=null,practiceReaction=null,practiceExternal=null,practiceContinuous=null,biomechanics=null;const bio=org?.biomech;
+    let localMotionEvidence=null,practiceTrial=null,practiceReaction=null,practiceExternal=null,practiceContinuous=null,biomechanics=null;const bio=org?.biomech,joint=org?.jointContact;let jointForceSamples=0,jointForceDelta=0;const jointImpulse=[0,0];let jointFlex=null;
     const externalMobility=org?.externalMobility,externalReaction=[0,0,0],externalCell=[],selection=org?.selection,externalDirectional=selection?[]:null;
     function acceptExternal(v,c,f,dir=null){
       if(!externalMobility||f<=0)return;
@@ -262,7 +288,7 @@
     }
     for(let step=0;step<5;step++){
       fx.fill(0);fy.fill(0);fz.fill(0);
-      const index=forceIndex;let rx=0,ry=0,rz=0,cs=0,cw=0;const external=externalMobility?[0,0,0]:null,cellReaction=externalMobility?[]:null,cellDirectional=selection?[]:null;
+      const index=forceIndex;let rx=0,ry=0,rz=0,cs=0,cw=0;const jointMotor=joint?.flex?[[0,0],[0,0]]:null,jointDelta=joint?.flex?[null,null]:null;const external=externalMobility?[0,0,0]:null,cellReaction=externalMobility?[]:null,cellDirectional=selection?[]:null;
       for(const i of list)for(const j of index.query(p[i],1.65,i)){
         const dx=p[j][0]-p[i][0],dy=p[j][1]-p[i][1],dz=z(p[j])-z(p[i]),d=Math.hypot(dx,dy,dz);
         if(d>1.65)continue;
@@ -271,7 +297,14 @@
         // Elastic center-spacing response, bounded against collapse or artificial inflation.
         const target=clamp(.6*base+.4*directional,.88*base,1.10*base);
         const same=kind(g[i])===kind(g[j]),scaffold=(matrix[i]+matrix[j])/2;
-        const rigid=org?.isolateSupport?0:Math.max(org?.stiff?.[i]||0,org?.stiff?.[j]||0);
+        let rigid=org?.isolateSupport?0:Math.max(org?.stiff?.[i]||0,org?.stiff?.[j]||0);
+        // Explicit clone-only contact anisotropy. Preserve the base repulsion,
+        // cartilage compression, ligament/tendon and all active muscle forces.
+        // Deep compression always keeps the full original mineral resistance.
+        if(joint&&joint.compliance>0&&i===joint.i&&j===joint.j&&kind(g[i])===6&&kind(g[j])===6&&d<=CONTACT&&!org.isolateSupport&&org.connectiveLinks?.get(i*1024+j)?.values[0]>0&&org.connectiveLinks.get(i*1024+j).values[2]>0){
+          const reduction=rigid*clamp(joint.compliance,0,.35)*(d>=target?1:d>=.90*target?.35:0);
+          rigid-=reduction;if(reduction>0){jointForceSamples++;jointForceDelta+=Math.abs(d-target)*reduction*(d<target?3:1.5*Math.max(0,(1.65-d)/.65));}
+        }
         const muscle=Math.max((org?.active?.[i]||0)*fiberProjection(org?.fiber?.[i],dx,dy,dz,d),(org?.active?.[j]||0)*fiberProjection(org?.fiber?.[j],dx,dy,dz,d));
         // Stiffened contacts resist deformation; powered muscle changes tensile force.
         const junction=org?.skinSeal&&initial.adj[i].includes(j)?Math.min(org.skinSeal[i]||0,org.skinSeal[j]||0):0;
@@ -280,6 +313,12 @@
         const force=(d<target?-(target-d)*(4.2+rigid*3+.30*junction+1.8*cartilage):(d-target)*(.18+(same?.18:0)+.14*scaffold+rigid*1.5+.45*junction+1.6*ligament+1.35*tendon)*Math.max(0,(1.65-d)/.65))+(d<=CONTACT?muscle*.46:0);
         const ux=d>.001?dx/d:Math.cos(noise(i,j)*Math.PI*2),uy=d>.001?dy/d:Math.sin(noise(i,j)*Math.PI*2);
         const uz=d>.001?dz/d:0;fx[i]+=force*ux;fy[i]+=force*uy;fz[i]+=force*uz;fx[j]-=force*ux;fy[j]-=force*uy;fz[j]-=force*uz;
+        if(jointMotor&&muscle>0&&d<=CONTACT){
+          // Only actual active muscle forces already included above; do not
+          // inject a torque, extra contraction, or external reaction force.
+          const ends=[joint.i,joint.j];
+          for(let h=0;h<2;h++){const id=ends[h],sign=i===id?1:j===id?-1:0;if(sign){jointMotor[h][0]+=sign*muscle*.46*ux;jointMotor[h][1]+=sign*muscle*.46*uy;}}
+        }
         if(localGrip&&muscle>0&&d<=CONTACT&&(Number.isFinite(localGrip[i])||Number.isFinite(localGrip[j]))){
           const gi=localGrip[i]??.5,gj=localGrip[j]??.5,delta=gj-gi,impulse=muscle*.46;
           rx+=impulse*delta*ux;ry+=impulse*delta*uy;rz+=impulse*delta*uz;cs+=impulse*Math.abs(delta);cw+=impulse;
@@ -302,8 +341,20 @@
         if(org?.drag?.[i]){fx[i]+=org.drag[i][0];fy[i]+=org.drag[i][1];fz[i]+=org.drag[i][2];}
         const grip=motor?(localGrip?.[i]??clamp(.5+.48*org.gripPhase*Math.tanh((p[i][0]*org.axis[0]+p[i][1]*org.axis[1]+z(p[i])*(org.axis[2]||0))*.65))):0;
         const mobility=.32*active*(1-.55*matrix[i])*(1-.67*grip)*(1-.35*(org?.environmentDrag?.[i]||0)),dx=clamp(fx[i]*mobility,-.10,.10),dy=clamp(fy[i]*mobility,-.10,.10);
+        if(jointDelta&&(i===joint.i||i===joint.j))jointDelta[i===joint.i?0:1]=[dx,dy];
         if(continuous&&Number.isFinite(localGrip?.[i]))continuous[i]=[p[i][0]+dx,p[i][1]+dy];
         trial[i]=[quant(p[i][0]+dx),quant(p[i][1]+dy),quant(Math.max(-8,Math.min(7.75,z(p[i])+clamp(fz[i]*mobility,-.10,.10))))];
+      }
+      if(jointDelta&&jointDelta.every(Boolean)&&jointForceSamples){
+        const a=p[joint.i],b=p[joint.j],u=[b[0]-a[0],b[1]-a[1]],len=Math.hypot(...u);
+        if(len>.2){
+          const tangent=[-u[1]/len,u[0]/len],relative=(jointDelta[1][0]-jointDelta[0][0])*tangent[0]+(jointDelta[1][1]-jointDelta[0][1])*tangent[1],
+            motor=(jointMotor[1][0]-jointMotor[0][0])*tangent[0]+(jointMotor[1][1]-jointMotor[0][1])*tangent[1];
+          // Bound by both computed net motion and active-muscle projection.
+          // Static rounding remainder is limited to half a lattice unit.
+          if(relative*motor>0){const amount=Math.sign(relative)*Math.min(Math.abs(relative)/2,.16*Math.abs(motor),1/Q);
+            for(let d=0;d<2;d++)jointImpulse[d]=clamp(jointImpulse[d]+amount*tangent[d],-1/Q,1/Q);}
+        }
       }
       if(practiceRequested&&!practiceTrial){practiceTrial=trial.map(a=>a.slice());practiceContinuous=continuous;practiceReaction=[rx,ry,rz,cs,cw];if(externalMobility)practiceExternal=[external,cellReaction,cellDirectional];}
       if(tree){
@@ -316,7 +367,7 @@
       let accepted=false;
       for(let k=0;k<5;k++){
         const trialIndex=spatial(list,trial);
-        if(connectedAll(list,trial,C,trialIndex)){
+        if(protectedJointPose(original,trial,initial,joint)&&connectedAll(list,trial,C,trialIndex)){
           if(motor)for(const i of list){drift[0]+=(trial[i][0]-p[i][0])/list.length;drift[1]+=(trial[i][1]-p[i][1])/list.length;drift[2]+=(z(trial[i])-z(p[i]))/list.length;}
           if(localGrip){const f=2**(-k);reaction[0]+=rx*f;reaction[1]+=ry*f;reaction[2]+=rz*f;contrast+=cs*f;weight+=cw*f;}
           acceptExternal(external,cellReaction,2**(-k),cellDirectional);p=trial;forceIndex=trialIndex;accepted=true;break;
@@ -325,13 +376,21 @@
       }
       if(!accepted)break;
     }
+    // The regular five-step solver has absolute precedence. Only a stalled
+    // pose may attempt a single bounded paired bend from existing forces.
+    // Reject any lost contact or excess compression. Its body deformation
+    // is real and accounted for, but generates no new world travel credit.
+    if(joint?.flex&&jointForceSamples&&list.every(i=>dist(p[i],original[i])<1e-10)&&jointImpulse.some(Boolean)){
+      jointFlex=jointPairFlex(p,initial,joint.i,joint.j,jointImpulse,joint.residual);
+      if(jointFlex.accepted)p=jointFlex.p;
+    }
     // Track deformation, not translation of the entire body.
     // Resolve the compact depth lattice after continuous mechanics; stochastic rounding
     // retains weak vertical movement, and the entire persisted graph must stay connected.
     const candidate=p.map((a,i)=>{const floor=Math.floor(a[2]*4),q=(floor+(noise(i,229)<a[2]*4-floor?1:0))/4;return [a[0],a[1],quantZ(q)];});
-    if(tree)p=candidate; // already on the depth lattice and all tree edges preserved
-    else if(connectedAll(list,candidate))p=candidate;
-    else {const rounded=p.map(a=>[a[0],a[1],quantZ(a[2])]);p=connectedAll(list,rounded)?rounded:original;if(p===original){drift.fill(0);reaction.fill(0);contrast=0;externalReaction.fill(0);externalCell.length=0;if(externalDirectional)externalDirectional.length=0;}}
+    if(tree&&!joint?.protected)p=candidate; // already on the depth lattice and all tree edges preserved
+    else if(protectedJointPose(original,candidate,initial,joint)&&connectedAll(list,candidate))p=candidate;
+    else {const rounded=p.map(a=>[a[0],a[1],quantZ(a[2])]);p=protectedJointPose(original,rounded,initial,joint)&&connectedAll(list,rounded)?rounded:original;if(p===original){drift.fill(0);reaction.fill(0);contrast=0;externalReaction.fill(0);externalCell.length=0;if(externalDirectional)externalDirectional.length=0;}}
     const cx=list.reduce((v,i)=>v+p[i][0],0)/list.length,cy=list.reduce((v,i)=>v+p[i][1],0)/list.length,cz=list.reduce((v,i)=>v+z(p[i]),0)/list.length;
     const ox=list.reduce((v,i)=>v+original[i][0],0)/list.length,oy=list.reduce((v,i)=>v+original[i][1],0)/list.length,oz=list.reduce((v,i)=>v+z(original[i]),0)/list.length;
     const movement=list.reduce((v,i)=>v+Math.hypot(p[i][0]-original[i][0]-cx+ox,p[i][1]-original[i][1]-cy+oy,z(p[i])-z(original[i])-cz+oz),0)/list.length;
@@ -353,7 +412,7 @@
       }
     }
     if(externalMobility&&movement<1e-10&&Math.hypot(...drift)<1e-10&&practiceDeformation===0){externalReaction.fill(0);externalCell.length=0;if(externalDirectional)externalDirectional.length=0;}
-    return {p,e:matrix,movement,drift,...(biomechanics?{biomechanics}:{}),...(externalMobility?{externalReaction,externalCell,...(selection?{externalDirectional}:{})}:{}),...(tree||practiceDeformation>0?{localConstraint:true,localMotion:localMotionEvidence,practiceDeformation}:{}),...(localGrip?{contactReaction:reaction,contactContrast:weight?contrast/weight:0}:{})};
+    return {p,e:matrix,movement,drift,...(joint?{jointForceSamples,jointForceDelta,...(jointFlex?{jointFlex:{accepted:jointFlex.accepted,proposed:jointFlex.proposed,residual:jointFlex.residual}}:{})}:{}),...(biomechanics?{biomechanics}:{}),...(externalMobility?{externalReaction,externalCell,...(selection?{externalDirectional}:{})}:{}),...(tree||practiceDeformation>0?{localConstraint:true,localMotion:localMotionEvidence,practiceDeformation}:{}),...(localGrip?{contactReaction:reaction,contactContrast:weight?contrast/weight:0}:{})};
   }
-  root.AriMechanogenesis=Object.freeze({CONTACT,spatial,ids,read,pack,graph,connected,connectedAll,relax,protectedLocalMotion:localMotion,dist,radius,radial,quant,quantZ});
+  root.AriMechanogenesis=Object.freeze({CONTACT,spatial,ids,read,pack,graph,connected,connectedAll,relax,protectedLocalMotion:localMotion,jointPairFlex,protectedJointPose,dist,radius,radial,quant,quantZ});
 })(globalThis);

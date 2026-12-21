@@ -2136,6 +2136,108 @@
     return {labels:CONNECTIVE_LABELS.slice(),cells,competent,candidateLinks:candidate,links:counts,meanDensity:mean.map((v,h)=>r(v/Math.max(1,counts[h]))),meanStrain:load.map((v,h)=>r(v/Math.max(1,counts[h]))),deposited:s.t[0],shed:s.t[1],matterUsed:s.t[2],cost:s.t[3],activeCycles:s.t[4],lifetimeDeposits:s.t[5],lostLinks:s.t[6],beforeStrain:s.t.slice(7,10),afterStrain:s.t.slice(10,13)};
   }
   const connective=Object.freeze({read:connectiveRead,pack:connectivePack,reset:connectiveReset,plan:connectivePlan,finish:connectiveFinish,inspect:connectiveInspect,links:connectiveLinks,key:connectiveKey});
+  // R42 clone-only adaptive joint contacts. Existing paid ligament/cartilage
+  // material stays intact; one real support-support interface may become
+  // directionally compliant without altering either cell's mineral stock.
+  const JOINT_LEVELS=[0,.18,.35],JOINT_MAX=16;
+  function jointArchive(raw){
+    if(!Array.isArray(raw))return [];
+    return raw.slice(0,JOINT_MAX).filter(e=>Array.isArray(e)&&(e.length===8||e.length===10)&&Number.isInteger(e[0])&&e[0]>=0&&e[0]<1024*1024&&e.every(Number.isFinite))
+      .map(e=>[e[0],...e.slice(1,4).map(v=>r(clamp(v,-1,1))),...e.slice(4,7).map(v=>cmInt(v,255)),cmInt(e[7],1e9),r(finite(e[8],-1/128,1/128,0)),r(finite(e[9],-1/128,1/128,0))]);
+  }
+  function jointAngle(p,a,i,j){
+    const u=p[a].map((v,d)=>v-p[i][d]),v=p[j].map((x,d)=>x-p[i][d]),den=Math.hypot(...u)*Math.hypot(...v);
+    return den>.001?Math.acos(clamp(u.reduce((sum,x,d)=>sum+x*v[d],0)/den,-1,1)):0;
+  }
+  function jointRetained(g,net,e){
+    return [e.i,e.j,e.a,e.b].every(i=>k(g[i])===6)&&net.adj[e.i]?.includes(e.j)&&net.adj[e.i]?.includes(e.a)&&net.adj[e.j]?.includes(e.b);
+  }
+  function jointPlan(g,p,net,o,prepared,phys,links,prior,mode,action,t,need){
+    if(!["observe","fixed","adaptive","flex","protected","protectedAdaptive"].includes(mode)||action===4||!prepared.work||need<.08||phys.energy<.60||phys.reserve<.085||phys.fatigue>.36||!links?.size)return null;
+    const archive=jointArchive(prior?.archive),memory=new Map(archive.map(e=>[e[0],e])),valid=[],sup=[],motor=[],maxActive=[];
+    // Read each neighborhood once. Contact eligibility is based on paid
+    // tissue, real support structure, supplied active muscle and relative load.
+    for(const i of net.ids)if(k(g[i])===6&&(prepared.stiff[i]||0)>=5/7&&(o.nut[i]||0)>=.8&&(o.waste[i]||0)<.16){
+      const ns=net.adj[i],supports=ns.filter(j=>k(g[j])===6&&(prepared.stiff[j]||0)>=5/7),muscles=ns.filter(j=>k(g[j])===7&&(prepared.active[j]||0)>.01&&prepared.paths.integrated.includes(j));
+      // Keep two other mineralized anchors for every muscle served by an end.
+      if(supports.length<3||muscles.some(j=>net.adj[j].filter(h=>h!==i&&k(g[h])===6&&(prepared.stiff[h]||0)>=5/7).length<2))continue;
+      valid[i]=true;sup[i]=supports;motor[i]=muscles;maxActive[i]=Math.max(0,...muscles.map(j=>prepared.active[j]));
+    }
+    const best=[];
+    for(const e of links.values()){
+      const {i,j}=e;
+      if(!valid[i]||!valid[j]||e.values[0]<=0||e.values[2]<=0||!(maxActive[i]+maxActive[j])||Math.max(net.exposure[i],net.exposure[j])<.04||e.compressionFraction>.35||e.tensionFraction>.20)continue;
+      // No useful joint if both ends are braced by exactly the same supports.
+      if(sup[i].length<3||sup[j].length<3)continue;
+      const relative=Math.abs(maxActive[i]-maxActive[j]),load=1-.5*((prepared.load[i]||0)+(prepared.load[j]||0)),exposure=Math.max(net.exposure[i],net.exposure[j]);
+      const learned=["adaptive","protectedAdaptive"].includes(mode)?Math.max(0,...(memory.get(e.key)?.slice(1,4)||[])):0;
+      const score=need*(.65*relative+.35*Math.max(maxActive[i],maxActive[j]))*(.3+.7*exposure)*(.4+.6*load)+.025*learned;
+      // Keep only eight candidates for more expensive angle/reference checks.
+      if(best.length<8||score>best[best.length-1].score){best.push({e,score});best.sort((a,b)=>b.score-a.score||a.e.key-b.e.key);if(best.length>8)best.pop();}
+    }
+    let chosen=null;
+    for(const {e} of best){
+      // Choose different rigid reference neighbors, physically attached to
+      // opposite ends. A real bend is angle change relative to these struts,
+      // not translation or whole-body rotation.
+      const {i,j}=e;
+      const pick=(x,y)=>{let best=-1,quality=0;for(const h of sup[x])if(h!==y&&!net.adj[y].includes(h)){
+        const angle=jointAngle(p,h,x,y),q=Math.sin(angle);if(q>.35&&q>quality){quality=q;best=h;}
+      }return best;};
+      const a=pick(i,j),b=pick(j,i);if(a<0||b<0||a===b)continue;
+      chosen={i,j,a,b,key:e.key,rest:e.rest,angleA:jointAngle(p,a,i,j),angleB:jointAngle(p,b,j,i),
+        strain:r(Math.abs(M.dist(p[i],p[j])-e.rest)/e.rest)};break;
+    }
+    if(!chosen)return {archive,contact:null,candidates:best.length};
+    const row=memory.get(chosen.key)||[chosen.key,0,0,0,0,0,0,t];
+    let level=["fixed","flex","protected"].includes(mode)?2:0;
+    if(["adaptive","protectedAdaptive"].includes(mode)){
+      // Explore the least-sampled safe level; prefer actual delayed-return
+      // estimates once all levels have observations. A level of zero is the
+      // local rigid control, not an additional solver invocation.
+      const n=row.slice(4,7),q=row.slice(1,4),total=n.reduce((a,b)=>a+b,0);
+      const scores=JOINT_LEVELS.map((_,h)=>q[h]+.09*Math.sqrt(Math.log(total+2)/(1+n[h])));
+      level=total<3?[1,2,0].find(h=>n[h]===0)??scores.indexOf(Math.max(...scores)):scores.indexOf(Math.max(...scores));
+    }
+    return {archive,candidates:best.length,contact:{...chosen,level,compliance:JOINT_LEVELS[level],...(mode==="flex"?{flex:true,residual:t-row[7]<=3?row.slice(8,10):[0,0]}:{}),...(["protected","protectedAdaptive"].includes(mode)?{protected:true}:{})}};
+  }
+  function jointFinish(g,p,net,plan,motion){
+    if(!plan?.contact)return {archive:plan?.archive||[],candidates:plan?.candidates||0,contact:null};
+    const e=plan.contact,retained=jointRetained(g,net,e),bend=retained?(Math.abs(jointAngle(p,e.a,e.i,e.j)-e.angleA)+Math.abs(jointAngle(p,e.b,e.j,e.i)-e.angleB))/2:0,
+      strain=retained?Math.abs(M.dist(p[e.i],p[e.j])-e.rest)/e.rest:1;
+    return {archive:plan.archive,candidates:plan.candidates,contact:{...e,retained,bend:r(bend),strainAfter:r(strain),
+      forceSamples:motion.jointForceSamples||0,forceDelta:r(motion.jointForceDelta||0),flexProposed:!!motion.jointFlex?.proposed,flexAccepted:!!motion.jointFlex?.accepted,nextResidual:motion.jointFlex?.residual||[0,0]}};
+  }
+  function jointOutcome(prior,mode,evidence,now,action,netReturn,stockChange,bodyView){
+    const old=prior?.mode===mode?prior:{},archive=jointArchive(old.archive),p=old.pending,e=evidence?.contact;
+    let updates=0,positive=0,negative=0,credit=0;
+    // Harvest is received before movement. Train only on the next actual
+    // same-resource action after a retained contact trial; never pay for
+    // travel, angle or predicted resource gain. This is observational credit,
+    // not an isolated causal effect. Discard unmatched or stale outcomes.
+    if(["adaptive","protectedAdaptive"].includes(mode)&&p&&p.tick===now-1&&p.action===action&&action!==4&&Number.isInteger(p.level)&&p.level>=0&&p.level<3&&Number.isFinite(p.netReturn)){
+      const retained=p.retained&&jointRetained(bodyView.g,bodyView.net,p),delta=netReturn-p.netReturn;
+      credit=r(clamp(!retained?-.25:delta<=0?delta*8:p.bend>.002&&p.strainAfter<=p.strain+.02&&stockChange>=-.002?delta*8:0,-1,1));
+      let row=archive.find(a=>a[0]===p.key);
+      if(!row){row=[p.key,0,0,0,0,0,0,now,0,0];archive.push(row);}
+      const h=p.level;row[h+1]=r(.75*row[h+1]+.25*credit);row[h+4]=Math.min(255,row[h+4]+1);row[7]=now;
+      updates=1;positive=credit>0?1:0;negative=credit<0?1:0;
+    }
+    if(mode==="flex"&&e){
+      let row=archive.find(a=>a[0]===e.key);
+      if(!row){row=[e.key,0,0,0,0,0,0,now,0,0];archive.push(row);}
+      row[7]=now;row[8]=r(e.nextResidual[0]);row[9]=r(e.nextResidual[1]);
+    }
+    archive.sort((a,b)=>b[7]-a[7]||a[0]-b[0]);archive.length=Math.min(archive.length,JOINT_MAX);
+    const add=(name,x)=>cmInt((old[name]||0)+x,1e9);
+    return {v:1,mode,archive,cycles:add("cycles",1),candidates:add("candidates",evidence?.candidates||0),selected:add("selected",e?1:0),
+      applied:add("applied",e?.compliance&&e.forceSamples?1:0),forceSamples:add("forceSamples",e?.forceSamples||0),
+      flexProposed:add("flexProposed",e?.flexProposed?1:0),flexAccepted:add("flexAccepted",e?.flexAccepted?1:0),bends:add("bends",e?.retained&&e.bend>.002?1:0),appliedBends:add("appliedBends",e?.compliance&&e.retained&&e.bend>.002?1:0),
+      lost:add("lost",e&&!e.retained?1:0),creditUpdates:add("creditUpdates",updates),positive:add("positive",positive),negative:add("negative",negative),
+      bendTotal:r(Math.min(1e9,(old.bendTotal||0)+(e?.bend||0))),lastCredit:credit,lastContact:e?{key:e.key,level:e.level,bend:e.bend,strain:e.strainAfter,forceDelta:e.forceDelta}:null,
+      pending:e?{...e,action,tick:now,netReturn}:null};
+  }
+  const joints=Object.freeze({plan:jointPlan,finish:jointFinish,outcome:jointOutcome,retained:jointRetained,levels:JOINT_LEVELS.slice()});
   function flow(g,net,o,energy,p,cues,env,isolation,policy=null,social=null,alleles=null,circulationOptions=null,hormones=null,hepaticOptions=null,renalOptions=null,surface=null){
     const activity=p.metabolicActivity??1,ids=net.ids,nut=o.nut.slice(),waste=o.waste.slice(),n=ids.length,effort=[],assistance=[],exchangeWork=[];let intake=0,flux=0,clearance=0,coordinatedFlux=0,coordinatedClearance=0,coordinatedUtility=0,endocrineClearance=0,maintenanceSaved=0,skinRestrictedIntake=0,skinRestrictedClearance=0,environmentalWear=0;
     // Local carrier stock is a separate normalized delivery pool, not additional global energy.
@@ -2208,5 +2310,5 @@
     const transport=ids.filter(i=>k(g[i])===3),conduits=transport.reduce((a,i)=>a+net.adj[i].filter(j=>j>i&&k(g[j])===3).length,0);
     return {...integration(g,net,o,isolation).metrics,...(p?{architecture:tissueArchitecture(g,net,o,p)}:{}),supportStrain,skeletalLinks,contractileLinks,motorLinks,attachments,conduits,stiffness:r(stiffness),nutrients:r(ids.reduce((a,i)=>a+(o.nut[i]||0),0)/n),waste:r(ids.reduce((a,i)=>a+(o.waste[i]||0),0)/n),excitation:r(ids.reduce((a,i)=>a+(o.exc[i]||0),0)/n),x:o.h[0],y:o.h[1],z:height(o),distance:o.h[2],lastDistance:o.h[3],work:o.h[4],flux:o.h[5],clearance:o.h[6],intake:o.h[7],contraction:o.h[8],load:o.h[9]};
   }
-  root.AriOrganogenesis=Object.freeze({cellMind,collective,genetics,circulation,endocrine,hepatic,renal,apoptosis,cns,cerebellum,rhythm,locomotor,immune,receptors,skin,connective,developmentalStress,developmentalAffinity,principalFiber,tissueArchitecture,effective,legacy,read,pack,integration,prepare,flow,inspect,habitat,environmentContact,substrateHeight,move,steer,locomote,patches,patchPositions,obstacles,GAITS});
+  root.AriOrganogenesis=Object.freeze({cellMind,collective,genetics,circulation,endocrine,hepatic,renal,apoptosis,cns,cerebellum,rhythm,locomotor,immune,receptors,skin,connective,joints,developmentalStress,developmentalAffinity,principalFiber,tissueArchitecture,effective,legacy,read,pack,integration,prepare,flow,inspect,habitat,environmentContact,substrateHeight,move,steer,locomote,patches,patchPositions,obstacles,GAITS});
 })(globalThis);
