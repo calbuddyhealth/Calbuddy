@@ -188,27 +188,56 @@
     }}
     return seen.size===net.ids.length?links:null;
   }
-  function localMotion(list,p,trial,links,original,grip,step){
-    let moved=0,attempt=0;const result=p.slice(),byCell=[];
+  function localMotion(list,p,trial,links,original,grip,step,bio=null,continuous=null){
+    let moved=0,attempt=0,flexibleCells=0,residualCells=0,carryApplications=0,shadowProposals=0,shadowAccepted=0,shadowDistance=0;const result=p.slice(),byCell=[],residual=[];
     // Keep every baseline contact (not simply a spanning tree), and bound
     // motion to one compact XY lattice unit per cycle. Preserve depth, skin,
     // and fragile muscle/relay/carrier contacts during this small trial.
     for(let k=0;k<list.length;k++){
       const i=list[step%2?list.length-1-k:k],old=p[i],target=trial[i],base=original[i];
       if(!Number.isFinite(grip?.[i]))continue;
-      const proposal=[quant(clamp(target[0],base[0]-1/Q,base[0]+1/Q)),quant(clamp(target[1],base[1]-1/Q,base[1]+1/Q)),old[2]];
-      if(proposal[0]===old[0]&&proposal[1]===old[1])continue;
+      const research=bio?.mode==="research"||bio?.mode==="practice",flexible=research&&(bio.mask&2)&&bio.flex[i]>.35,limit=(flexible?2:1)/Q;
+      if(flexible)flexibleCells++;
+      let candidate=target,raw=continuous?.[i];
+      if(research&&(bio.mask&4)&&raw){
+        candidate=raw.slice();const previous=bio.residual[i]||[0,0];
+        for(let a=0;a<2;a++){const carry=(previous[a]||0)/(8*Q),d=raw[a]-old[a];if(d*carry>0){candidate[a]+=carry;carryApplications++;}}
+      }
+      const proposal=[quant(clamp(candidate[0],base[0]-limit,base[0]+limit)),quant(clamp(candidate[1],base[1]-limit,base[1]+limit)),old[2]];
+      const remember=()=>{
+        if(!(bio?.mask&4)||!raw)return;
+        const r=[0,1].map(a=>{const ideal=research?candidate[a]:raw[a];const remainder=ideal-proposal[a];return Math.abs(remainder)<=.5/Q+1e-9?Math.round(clamp(remainder*8*Q,-4,3)):0;});
+        if(r.some(Boolean)){residual[i]=r;residualCells++;}
+      };
+      // A bounded side-channel evaluates only previously unproductive local
+      // practice proposals, reusing current paid forces. It cannot alter the
+      // original practice pose, contact weight, or the established learner.
+      const rehearsal=()=>{
+        if(bio?.mode!=="guarded"||!raw)return false;
+        const flex=(bio.mask&2)&&bio.flex[i]>.35,cap=(flex?2:1)/Q,
+          scale=bio.shadowScale?.[i]??1,prior=bio.residual[i]||[0,0],ideal=[0,1].map(a=>{
+            const d=(raw[a]-old[a])*scale,carry=(bio.mask&4)?(prior[a]||0)/(8*Q):0;
+            if(d*carry>0){carryApplications++;return old[a]+d+carry;}return old[a]+d;
+          }),next=[quant(clamp(ideal[0],base[0]-cap,base[0]+cap)),quant(clamp(ideal[1],base[1]-cap,base[1]+cap)),old[2]];
+        if(flex)flexibleCells++;
+        const rememberShadow=()=>{if(!(bio.mask&4))return;const r=[0,1].map(a=>{const e=ideal[a]-next[a];return Math.abs(e)<=.5/Q+1e-9?Math.round(clamp(e*8*Q,-4,3)):0;});if(r.some(Boolean)){residual[i]=r;residualCells++;}};
+        if(next[0]===old[0]&&next[1]===old[1]){rememberShadow();return true;}
+        shadowProposals++;
+        const valid=links[i].every(j=>{const d=(next[0]-result[j][0])**2+(next[1]-result[j][1])**2+(next[2]-result[j][2])**2,lower=Math.max(0,dist(base,original[j])-cap);return d<=CONTACT*CONTACT&&d>=lower*lower;});
+        if(valid){shadowAccepted++;shadowDistance+=dist(old,next);rememberShadow();}return true;
+      };
+      if(proposal[0]===old[0]&&proposal[1]===old[1]){if(!rehearsal())remember();continue;}
       const valid=v=>links[i].every(j=>{
         const d=(v[0]-result[j][0])**2+(v[1]-result[j][1])**2+(v[2]-result[j][2])**2;
         // Existing near-neighbor distances may not compress by over one
         // lattice unit, and the original contact cannot separate.
-        const lower=Math.max(0,dist(base,original[j])-1/Q);
+        const lower=Math.max(0,dist(base,original[j])-limit);
         return d<=CONTACT*CONTACT&&d>=lower*lower;
       });
       attempt+=dist(old,proposal);
-      if(valid(proposal)){result[i]=proposal;byCell[i]=dist(old,proposal);moved+=byCell[i];}
+      if(valid(proposal)){result[i]=proposal;byCell[i]=dist(old,proposal);moved+=byCell[i];remember();}else rehearsal();
     }
-    return {p:result,byCell,accepted:attempt?Math.min(1,moved/attempt):0};
+    return {p:result,byCell,accepted:attempt?Math.min(1,moved/attempt):0,...(bio?{biomechanics:{residual,flexibleCells,residualCells,carryApplications,shadowProposals,shadowAccepted,shadowDistance}}:{})};
   }
   function relax(g,p,e,noise,cues,energy,isolateRepair,org=null,adaptive=true,initialGraph=null){
     const list=ids(g);p=p.map(a=>[a[0],a[1],z(a)]);const original=p.map(a=>a.slice()),initial=initialGraph||graph(g,p,true,adaptive);
@@ -224,7 +253,7 @@
     let forceIndex=initial.index||spatial(list,p);
     const tree=org?.embodiedLocomotion&&org.embodiedLocomotion!=="practice"&&motor?contactTree(initial):null;
     const practiceRequested=org?.embodiedLocomotion==="practice"&&motor&&localGrip;
-    let localMotionEvidence=null,practiceTrial=null,practiceReaction=null,practiceExternal=null;
+    let localMotionEvidence=null,practiceTrial=null,practiceReaction=null,practiceExternal=null,practiceContinuous=null,biomechanics=null;const bio=org?.biomech;
     const externalMobility=org?.externalMobility,externalReaction=[0,0,0],externalCell=[],selection=org?.selection,externalDirectional=selection?[]:null;
     function acceptExternal(v,c,f,dir=null){
       if(!externalMobility||f<=0)return;
@@ -264,7 +293,7 @@
           }
         }
       }
-      const trial=[];
+      const trial=[],continuous=bio&&step===0?[]:null;
       for(const i of list){
         const two=kind(g[i])===2||kind(g[i])===4, motility=two?.045:.022,ang=noise(i,step+33)*Math.PI*2;
         fx[i]+=motility*(cues[0]-cues[2])+Math.cos(ang)*.055;
@@ -273,14 +302,15 @@
         if(org?.drag?.[i]){fx[i]+=org.drag[i][0];fy[i]+=org.drag[i][1];fz[i]+=org.drag[i][2];}
         const grip=motor?(localGrip?.[i]??clamp(.5+.48*org.gripPhase*Math.tanh((p[i][0]*org.axis[0]+p[i][1]*org.axis[1]+z(p[i])*(org.axis[2]||0))*.65))):0;
         const mobility=.32*active*(1-.55*matrix[i])*(1-.67*grip)*(1-.35*(org?.environmentDrag?.[i]||0)),dx=clamp(fx[i]*mobility,-.10,.10),dy=clamp(fy[i]*mobility,-.10,.10);
+        if(continuous&&Number.isFinite(localGrip?.[i]))continuous[i]=[p[i][0]+dx,p[i][1]+dy];
         trial[i]=[quant(p[i][0]+dx),quant(p[i][1]+dy),quant(Math.max(-8,Math.min(7.75,z(p[i])+clamp(fz[i]*mobility,-.10,.10))))];
       }
-      if(practiceRequested&&!practiceTrial){practiceTrial=trial.map(a=>a.slice());practiceReaction=[rx,ry,rz,cs,cw];if(externalMobility)practiceExternal=[external,cellReaction,cellDirectional];}
+      if(practiceRequested&&!practiceTrial){practiceTrial=trial.map(a=>a.slice());practiceContinuous=continuous;practiceReaction=[rx,ry,rz,cs,cw];if(externalMobility)practiceExternal=[external,cellReaction,cellDirectional];}
       if(tree){
-        const solved=localMotion(list,p,trial,initial.adj,original,localGrip,step),next=solved.p,f=solved.accepted;
+        const solved=localMotion(list,p,trial,initial.adj,original,localGrip,step,bio,continuous),next=solved.p,f=solved.accepted;
         for(const i of list){drift[0]+=(next[i][0]-p[i][0])/list.length;drift[1]+=(next[i][1]-p[i][1])/list.length;drift[2]+=(z(next[i])-z(p[i]))/list.length;}
         if(localGrip&&f>0){reaction[0]+=rx*f;reaction[1]+=ry*f;reaction[2]+=rz*f;contrast+=cs*f;weight+=cw*f;}
-        acceptExternal(external,cellReaction,f,cellDirectional);localMotionEvidence=solved.byCell;p=next;break;
+        acceptExternal(external,cellReaction,f,cellDirectional);localMotionEvidence=solved.byCell;biomechanics=solved.biomechanics;p=next;break;
       }
       // Reject disconnected proposals; backtrack until continuous tissue integrity is maintained.
       let accepted=false;
@@ -314,7 +344,7 @@
     // Transient coordinates are never committed or credited as travel.
     let practiceDeformation=0;
     if(practiceTrial&&movement<1e-10&&!weight&&practiceReaction[4]>0){
-      const solved=localMotion(list,original,practiceTrial,initial.adj,original,localGrip,0),f=solved.accepted;
+      const solved=localMotion(list,original,practiceTrial,initial.adj,original,localGrip,0,bio,practiceContinuous),f=solved.accepted;biomechanics=solved.biomechanics;
       if(f>0){
         localMotionEvidence=solved.byCell;
         practiceDeformation=list.reduce((sum,i)=>sum+(solved.byCell[i]||0),0)/list.length;
@@ -323,7 +353,7 @@
       }
     }
     if(externalMobility&&movement<1e-10&&Math.hypot(...drift)<1e-10&&practiceDeformation===0){externalReaction.fill(0);externalCell.length=0;if(externalDirectional)externalDirectional.length=0;}
-    return {p,e:matrix,movement,drift,...(externalMobility?{externalReaction,externalCell,...(selection?{externalDirectional}:{})}:{}),...(tree||practiceDeformation>0?{localConstraint:true,localMotion:localMotionEvidence,practiceDeformation}:{}),...(localGrip?{contactReaction:reaction,contactContrast:weight?contrast/weight:0}:{})};
+    return {p,e:matrix,movement,drift,...(biomechanics?{biomechanics}:{}),...(externalMobility?{externalReaction,externalCell,...(selection?{externalDirectional}:{})}:{}),...(tree||practiceDeformation>0?{localConstraint:true,localMotion:localMotionEvidence,practiceDeformation}:{}),...(localGrip?{contactReaction:reaction,contactContrast:weight?contrast/weight:0}:{})};
   }
-  root.AriMechanogenesis=Object.freeze({CONTACT,spatial,ids,read,pack,graph,connected,connectedAll,relax,dist,radius,radial,quant,quantZ});
+  root.AriMechanogenesis=Object.freeze({CONTACT,spatial,ids,read,pack,graph,connected,connectedAll,relax,protectedLocalMotion:localMotion,dist,radius,radial,quant,quantZ});
 })(globalThis);
