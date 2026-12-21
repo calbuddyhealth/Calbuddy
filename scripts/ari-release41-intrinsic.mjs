@@ -29,7 +29,7 @@ function run(scenario,mode,n){
   console.log(JSON.stringify(row));return row;
 }
 const rows=[];
-for(const scenario of ['stable','stress'])for(const mode of (scenario==='stable'?['baseline','pressure','motivation','anatomy','combined','softMotivation','softAnatomy','softCombined']:['baseline','pressure','combined','softCombined']).filter(m=>!process.argv[5]||process.argv[5].split(',').includes(m))){
+for(const scenario of ['stable','stress'].filter(x=>!process.argv[6]||x===process.argv[6]))for(const mode of (scenario==='stable'?['baseline','pressure','motivation','anatomy','combined','softMotivation','softAnatomy','softCombined']:['baseline','pressure','combined','softCombined']).filter(m=>!process.argv[5]||process.argv[5].split(',').includes(m))){
   rows.push(run(scenario,mode,scenario==='stress'?Math.min(24,duration):duration));
   fs.writeFileSync(process.argv[3],JSON.stringify({tick:source.tick,releaseCandidate:41,rows},null,2));
 }

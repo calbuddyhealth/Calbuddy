@@ -94,3 +94,37 @@ connectivity, actual locomotion and cost. Rework motivation to reward net
 benefit rather than directional opportunity when it competes with mature
 motor or sensory function. Keep all candidates isolated until safety and
 benefit are established.
+
+## Sequential-snapshot replication
+
+A subsequent 192-cycle experiment compared anatomy-only against baseline on
+two earlier exports from the same organism (not independent subjects).
+Four 48-cycle matched arms, no mutation of the exports, all connected, zero
+additional cloud requests.
+
+| Starting size | Arm | Cost | Harvest | Energy | Distance | Integrated muscles | Neural coverage | Stiffness changes | Changed bud placements |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 905 | R40 | 2.0123 | 1.0397 | .7347 | 2.4499 | 68 | .1370 | 0 | 0 |
+| 905 | Soft anatomy | 2.0307 | 1.0454 | .7220 | 2.4343 | 67 | .1392 | 35 | 0 |
+| 887 | R40 | 2.0220 | 1.0610 | .7330 | 2.2778 | 70 | .0992 | 0 | 0 |
+| 887 | Soft anatomy | 2.0255 | 1.0590 | .7275 | 2.2622 | 69 | .0923 | 34 | 1 |
+
+Anatomical plasticity replicated (69 local stiffness reductions total, some
+may repeat on the same cell) and one resource/geometry-conditioned existing
+birth chose a different placement. Neither earlier snapshot matched all
+baseline expense and functional endpoints; both had slightly higher model
+energy expenditure, lower displacement, and one fewer integrated muscle.
+The younger snapshot ended at 888 cells versus 887 in its baseline, but
+neural coverage and sensory-cell count were lower. **Do not promote
+anatomy-only yet.** Local stiffening changes in the current solver are not
+necessarily effective articulations: the solver uses the higher stiffness
+of the two cells at a contact. A single flexible cell next to a rigid
+support may therefore change muscle attachment compliance without meaningfully
+softening a support-support contact. Next candidate should test
+contact-specific compliance feedback with actual deformation and net resource
+return, and protect existing functions before promotion.
+
+Reproduction with another private owner report:
+```sh
+node scripts/ari-release41-intrinsic.mjs /private/path/earlier-report.json /tmp/replication.json 48 baseline,softAnatomy stable
+```
