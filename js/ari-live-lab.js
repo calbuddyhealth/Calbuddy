@@ -208,16 +208,16 @@
         return {cost,meanNeed:need/6,coverage:b.cns.coverage,stock:b.nutrients,waste:b.waste,energy:s.energy,support:b.counts[6],sensory:b.counts[4],muscle:b.integratedMuscle,distance:s.live.nav.distance-source.live.nav.distance,cellCount:b.n,reliability:s.live.cx.b[6],cloud:R.autonomousStatus(s).cloudRequests-R.autonomousStatus(source).cloudRequests};
       };
       const baseline=await run({},"Baseline"),rows=[];
-      for(const key of [...keys,"all"]){
-        const on=await run(key==="all"?all:{[key]:true},key);
+      for(const key of [...keys,"all","guarded release 36"]){
+        const on=await run(key==="guarded release 36"?null:key==="all"?all:{[key]:true},key);
         for(const metric of Object.keys(baseline))rows.push({label:key+" · "+metric,available:true,enabled:on[metric],suppressed:baseline[metric]});
       }
       if(session!==owner)return;
       target.replaceChildren();
       for(const {label,enabled,suppressed} of rows){const row=document.createElement("tr");for(const value of [label,enabled.toFixed(4),suppressed.toFixed(4)]){const cell=document.createElement("td");cell.textContent=value;row.append(cell);}target.append(row);}
-      probeHistory=[{at:Date.now(),tick:at,modelRevision:16,experiment:"release36-candidate",rows},...probeHistory].slice(0,20);
+      probeHistory=[{at:Date.now(),tick:at,modelRevision:16,experiment:"release36-guarded-and-candidates",rows},...probeHistory].slice(0,20);
       try{localStorage.setItem("arixp.owner.life.probes.v1:"+owner.id,JSON.stringify(probeHistory));}catch{}
-      status.textContent="Six-cycle candidate arms compared with unchanged Release 35 from tick "+at+". Local only; not a live release.";
+      status.textContent="Six-cycle candidate and guarded Release 36 arms compared with unchanged Release 35 from tick "+at+". Local experiment only; shared organism untouched.";
     }catch(e){if(session===owner)status.textContent="Candidate experiment stopped: "+e.message;}
     finally{improvementBusy=false;if(session===owner){button.disabled=false;el("liveOrganProbe").disabled=false;}}
   });
