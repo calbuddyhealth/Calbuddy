@@ -527,7 +527,7 @@
     return {support,muscle,mineralized,meanFiberCoherence:r(coherence),resourceAccess:access.map(r),spatialDependence:r(habitat(o,0,net.ids.length).dependence||0)};
   }
   // Local sensory/contractile excitation and load-dependent mineral deposition.
-  function prepare(g,p,net,o,energy,action,t,cues,isolation,gait=1,policy=null,alleles=null,developmental=true,neural=null,motorCalibration=null,rhythmPlan=null){
+  function prepare(g,p,net,o,energy,action,t,cues,isolation,gait=1,policy=null,alleles=null,developmental=true,neural=null,motorCalibration=null,rhythmPlan=null,intrinsicAnatomy=0){
     const pattern=GAITS[gait]||GAITS[1],stiff=o.stiff.slice(),exc=o.exc.slice(),active=[],load=[],axis=rhythmPlan?.spontaneous?rhythmPlan.axis:steer(o,action),practice=!!rhythmPlan?.spontaneous,moving=action!==4||practice;
     const ids=net.ids,paths=integration(g,net,o,isolation),stress=developmental?developmentalStress(g,p,net,o,action):null,deposits=[];let mineralCost=0,work=0,contraction=0;
     for(const i of ids){
@@ -558,6 +558,25 @@
         work+=active[i]*.00035*(developmental?expression.motorCost:1);contraction+=active[i];
       }else active[i]=0;
     }
+    // Clone-only candidate for a compliant joint: relative local loading,
+    // repeated motor need, exposed tissue and redundant structural contacts.
+    // One quantized step per cycle; no matter credit and no role deletion.
+    let intrinsicJointChanges=0;
+    if(developmental&&intrinsicAnatomy>.12&&action!==4&&!isolation&&energy>.34){
+      let bestJoint=null;
+      for(const i of ids){
+        if(k(g[i])!==6||(o.stiff[i]||0)<5/7||load[i]>.82||net.exposure[i]<.06||(o.nut[i]||0)<.8)continue;
+        const ns=net.adj[i],supports=ns.filter(j=>k(g[j])===6&&(o.stiff[j]||0)>=5/7),muscles=ns.filter(j=>k(g[j])===7&&active[j]>.02);
+        if(supports.length<3||!muscles.length||!muscles.every(j=>net.adj[j].filter(h=>h!==i&&k(g[h])===6&&(o.stiff[h]||0)>=5/7).length>=2))continue;
+        // Avoid core load paths: flex only where neighboring supports bear
+        // greater load. Active neighboring contraction provides local demand.
+        const neighborLoad=supports.reduce((a,j)=>a+load[j],0)/supports.length;
+        if(neighborLoad<=load[i]+.015)continue;
+        const value=intrinsicAnatomy*(neighborLoad-load[i])*net.exposure[i]*muscles.reduce((a,j)=>a+active[j],0);
+        if(!bestJoint||value>bestJoint.value)bestJoint={i,value};
+      }
+      if(bestJoint){const i=bestJoint.i;stiff[i]=Math.round((o.stiff[i]-1/7)*7)/7;const at=deposits.findIndex(d=>d.i===i);if(at>=0)deposits.splice(at,1);intrinsicJointChanges=1;}
+    }
     // Allocate the actual bounded mineral budget by measured supplied load,
     // not cell index; unbudgeted deposits never appear.
     for(const d of deposits.sort((a,b)=>b.priority-a.priority||a.i-b.i)){
@@ -565,7 +584,7 @@
     }
     // Hard energy ceiling prevents contraction from draining an organism in one cycle.
     const ceiling=practice?.0012:.004,scale=work>ceiling?ceiling/work:1;if(scale<1)for(const i of ids)active[i]*=scale;
-    return {stiff,exc,active,load,stress,paths,pathIsolation:isolation,fiber:stress?.fiber,drag:stress?.drag,work:work>0?Math.max(.0001,r(Math.min(work,ceiling))):0,mineralCost:r(Math.min(.002,mineralCost)),contraction:r(contraction*scale/Math.max(1,ids.filter(i=>k(g[i])===7).length)),axis,gripPhase:practice?rhythmPlan.gripPhase:Math.sin(t*pattern.frequency)>0?1:-1,spontaneous:practice,environmentDrag:rhythmPlan?.active?rhythmPlan.drag:null};
+    return {stiff,exc,active,load,stress,paths,...(intrinsicAnatomy>0?{intrinsicJointChanges}:{}),pathIsolation:isolation,fiber:stress?.fiber,drag:stress?.drag,work:work>0?Math.max(.0001,r(Math.min(work,ceiling))):0,mineralCost:r(Math.min(.002,mineralCost)),contraction:r(contraction*scale/Math.max(1,ids.filter(i=>k(g[i])===7).length)),axis,gripPhase:practice?rhythmPlan.gripPhase:Math.sin(t*pattern.frequency)>0?1:-1,spontaneous:practice,environmentDrag:rhythmPlan?.active?rhythmPlan.drag:null};
   }
   // Local, adaptive substrate contacts. Two compact characters per musculoskeletal
   // cell retain learned competence, grip strategy and outcome estimate. No
