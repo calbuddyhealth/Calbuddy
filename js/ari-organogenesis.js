@@ -302,7 +302,7 @@
     const access=diffuse*(1-dependence)+localized*dependence;
     // Research: replace part of the long-range floor with a near-field capture
     // envelope. Young bodies still receive their original diffuse protection.
-    const proximity=clamp(1-(d-1.25)/6),capture=locality?access*(1-.55*dependence*(1-proximity)):access;
+    const proximity=clamp(1-(d-1.25)/6),capture=locality?access*((1-dependence)+dependence*(.08+.92*proximity**2)):access;
     return {access:capture,dependence,distance:d,proximity,traction:1-.35*Math.max(0,...obstacles.map(([a,b,c])=>clamp(1-(Math.hypot(x-a,y-b,z)-c)/2)))};
   }
   // Reduced-order overdamped habitat: viscosity and porous substrate contact
@@ -425,6 +425,17 @@
       // When no usable external reaction exists, do not silently substitute
       // the target-directed motor force in this research arm.
       const mag=Math.hypot(...drift),q=mag>.42?drift.map(x=>x*.42/mag):drift;[dx,dy,dz]=q;movement=move(o,...q);
+    }
+    // Research-only reduced-order gravity: spatially varying downward load.
+    // Apply after the motor proposal; passive settling is not credited as thrust.
+    if(prepared.selection?.mode==="research"&&(prepared.selection.mask&2)){
+      const gravity=.5+.5*Math.sin(.47*o.h[0]+.31*o.h[1]);
+      const floor=substrateHeight(movement[0],movement[1]);
+      const drop=Math.min(.035*(.5+gravity),Math.max(0,movement[4]-floor));
+      if(drop>0){
+        const settled=move({h:[movement[0],movement[1],movement[2],0,0,0,0,0,0,0,movement[4]]},0,0,-drop);
+        movement=[settled[0],settled[1],movement[2],movement[3],settled[4]];
+      }
     }
     const progress=goalProgress(movement);
     return {movement,attempted:r(Math.hypot(dx,dy,dz)),progress:r(progress),thrust:r(contactOnly||prepared.environmentPhysics==="reaction"?physicalThrust:thrust),...(prepared.environmentPhysics?{external:{reactionMagnitude,alignment:reactionNorm?clamp(rawReaction.reduce((a,x,i)=>a+x*axis[i],0)/reactionNorm,-1,1):0,physicalAccepted,physicalThrust}}:{}),...(prepared.locomotorGrip?{reactionAlignment:r(reactionAlignment)}:{}),motorCost:r(prepared.work+.003*movement[3])};
