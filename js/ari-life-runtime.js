@@ -323,7 +323,7 @@
   // with recovery periods and reduced pressure when reserves become critically low.
   // Enabled on the canonical shared body; no real-world data or extra scheduled work.
   function hydrateHabitat(raw){
-    return {v:1,enabled:raw?.enabled!==false,cycles:integer(raw?.cycles),pressureCycles:integer(raw?.pressureCycles),recoveryCycles:integer(raw?.recoveryCycles),lastPressure:unit(raw?.lastPressure),meanPressure:unit(raw?.meanPressure),lastAmbientScale:bounded(raw?.lastAmbientScale,.70,1,1),lastResourceScale:bounded(raw?.lastResourceScale,.55,1,1),lastCost:bounded(raw?.lastCost,0,.004,0),lastWear:bounded(raw?.lastWear,0,12,0)};
+    return {v:1,enabled:raw?.enabled!==false,cycles:integer(raw?.cycles),pressureCycles:integer(raw?.pressureCycles),recoveryCycles:integer(raw?.recoveryCycles),lastPressure:unit(raw?.lastPressure),meanPressure:unit(raw?.meanPressure),lastAmbientScale:bounded(raw?.lastAmbientScale,.70,1,1),lastResourceScale:bounded(raw?.lastResourceScale,.55,1,1),lastCost:bounded(raw?.lastCost,0,.004,0),lastWear:bounded(raw?.lastWear,0,12,0),pollution:Array.from({length:4},(_,i)=>unit(raw?.pollution?.[i]))};
   }
   function setHabitat(s,enabled=true){return {...s,live:{...s.live,hab:{...hydrateHabitat(s.live.hab),enabled:!!enabled}}};}
   function habitatFor(s,t=s.tick,environment=s.live.remaining?s.live.challenge:"stable",sector=4){
@@ -340,10 +340,10 @@
     const h=hydrateHabitat(s.live.hab),current=habitatFor(s,s.tick),patches=Array.from({length:4},(_,i)=>habitatFor(s,s.tick,undefined,i));
     return {...h,enabled:!!s.live.hab?.enabled,season:s.live.hab?.enabled?current.season:"calm",currentPressure:current.pressure,patchPressure:patches.map(v=>v.pressure)};
   }
-  function recordHabitat(s,p,development,dormant){
+  function recordHabitat(s,p,development,dormant,action=4,locality=false){
     if(!s.live.hab)return undefined;
     const h=hydrateHabitat(s.live.hab);if(dormant||!h.enabled||!p.habitat)return h;
-    const f=p.habitat;h.cycles=integer(h.cycles+1);h.pressureCycles=integer(h.pressureCycles+(f.pressure>.15?1:0));h.recoveryCycles=integer(h.recoveryCycles+(f.recovery?1:0));h.meanPressure=round(h.meanPressure+(f.pressure-h.meanPressure)/Math.max(1,h.cycles));h.lastPressure=f.pressure;h.lastAmbientScale=f.ambientScale;h.lastResourceScale=f.resourceScale;h.lastCost=f.cost;h.lastWear=round(development?.environmentalWear||0);return h;
+    const f=p.habitat;h.cycles=integer(h.cycles+1);h.pressureCycles=integer(h.pressureCycles+(f.pressure>.15?1:0));h.recoveryCycles=integer(h.recoveryCycles+(f.recovery?1:0));h.meanPressure=round(h.meanPressure+(f.pressure-h.meanPressure)/Math.max(1,h.cycles));h.lastPressure=f.pressure;h.lastAmbientScale=f.ambientScale;h.lastResourceScale=f.resourceScale;h.lastCost=f.cost;h.lastWear=round(development?.environmentalWear||0);if(locality){const f=body.capabilities(s.live.body);const nearest=root.AriOrganogenesis.patchPositions.map(v=>Math.hypot(f.x-v[0],f.y-v[1],f.z-v[2])).reduce((best,d,i,a)=>d<a[best]?i:best,0);h.pollution=h.pollution.map((v,i)=>round(clamp(v*.98+(i===nearest?.025*f.waste:0))));}return h;
   }
   function field(s,t,environment,sector){
     const eco=ecology(s),patch=eco.patches[sector],epoch=Math.floor(t/(environment==="shift"?12:eco.period)),favored=(s.seed+epoch)%4;
@@ -395,7 +395,8 @@
     const ecoPressure=locality&&stress?stress.pressure:0;
     const ambient=(.019+.007*base.noise(s.seed,t,31))*ecology(s).ambientScale*(scarcity?.32:1)*(stress?.ambientScale??1)*(1-.35*ecoPressure);
     const activity=mode===null?1:MET_ACTIVITY[mode];
-    const harvest=(rest?0:resource*(.077+(l.traits[0]-.5)*.01)*(1+.30*f.metabolism)*habitat.access)*(.68+.32*activity);
+    const pollution=locality&&!rest?unit(l.hab?.pollution?.[action]):0;
+    const harvest=(rest?0:resource*(.077+(l.traits[0]-.5)*.01)*(1+.30*f.metabolism)*habitat.access)*(.68+.32*activity)*(1-.45*pollution);
     const cognitive=cognitiveDemand(s,cognitiveActive);
     const cost=(rest?.010*(.55+.45*activity):.010+.024*activity+.006*l.fatigue*activity)+(thinking?.009:0)+.000045*f.n*(.20+.80*activity)+.003*f.waste+cognitive.cost+(stress?.cost||0);
     let energy=clamp(s.energy+ambient+harvest-cost),reserve=l.reserve;
@@ -425,7 +426,8 @@
       const pending=l.semi.p, event=pending?.[1]===0&&pending[4]>=70?pending[3]:-1;
       const safe=s.energy>.65&&s.energy+l.reserve>.85;
       const prepare=safe&&a===4&&event===2?.035*pending[4]/100:safe&&a===4&&event===3?.04*pending[4]/100:0;
-      const baseline=4*reduction + (a===4?0:.032*forecasts[a])+novelty+.025*clamp(neural.q[a],-1,1);
+      const searchNeed=locality&&a!==4?clamp((.85-s.energy-l.reserve)/.45)*.035*forecasts[a]*(1-unit(l.hab?.pollution?.[a])):0;
+      const baseline=4*reduction + (a===4?0:.032*forecasts[a])+novelty+.025*clamp(neural.q[a],-1,1)+searchNeed;
       // Routed physical signals bias the existing safety-constrained policy;
       // no movement command, free harvest, or override of emergency metabolism.
       const sensed=sens.receptors,perceptual=sensed?.hasInfluence?(a===4?.018*sensed.distress-.003*sensed.strain:-.030*sensed.risk[a]-.006*sensed.strain):0;
@@ -591,7 +593,7 @@
       pred[a][1]=round(clamp(pred[a][1]+.045*e,-.5,.5));
       memory[a]=round(clamp(memory[a]+.24*(actual-memory[a])));discoveries+=visits[a]===0?1:0;visits[a]++;
     }
-    const live={...l,met:metPlan?learnMet(s,metPlan,p,choice.predictedNet):l.met,eco:advanceEcology(s,a,p.harvest,dormant,environment,locality),...(l.hab?{hab:recordHabitat(s,p,development,dormant)}:{}),cx:advanceCx(working.live.cx,p.cognitive,dormant,choice.embodied,after),nav:development?updateNav(s,development,gait,a,p.harvest):l.nav,body:development?.body??l.body,comm:comm.comm,languageEffects:choice.languageEligible?[Math.min(1e7,l.languageEffects[0]+1),Math.min(1e7,l.languageEffects[1]+(choice.languageChanged?1:0))]:l.languageEffects,semi:signs.step(l.semi,s.seed,t,{dormant,available:signalAvailable&&!thinking}),lastCycleAt:now,reserve:p.reserve,fatigue:p.fatigue,drive:round(after),forecastError:error,
+    const live={...l,met:metPlan?learnMet(s,metPlan,p,choice.predictedNet):l.met,eco:advanceEcology(s,a,p.harvest,dormant,environment,locality),...(l.hab?{hab:recordHabitat(s,p,development,dormant,a,locality)}:{}),cx:advanceCx(working.live.cx,p.cognitive,dormant,choice.embodied,after),nav:development?updateNav(s,development,gait,a,p.harvest):l.nav,body:development?.body??l.body,comm:comm.comm,languageEffects:choice.languageEligible?[Math.min(1e7,l.languageEffects[0]+1),Math.min(1e7,l.languageEffects[1]+(choice.languageChanged?1:0))]:l.languageEffects,semi:signs.step(l.semi,s.seed,t,{dormant,available:signalAvailable&&!thinking}),lastCycleAt:now,reserve:p.reserve,fatigue:p.fatigue,drive:round(after),forecastError:error,
       activation:choice.activation,pred,lastChoice:a,lastAmbient:p.ambient,lastHarvest:p.harvest,lastCost:p.cost,
       dormantCycles:l.dormantCycles+(dormant?1:0),activeCycles:l.activeCycles+(dormant?0:1),thinkingCycles:l.thinkingCycles+(!dormant&&thinking?1:0),
       restCycles:l.restCycles+(!dormant&&rest?1:0),forageCycles:l.forageCycles+(!dormant&&!rest?1:0),remaining:dormant?l.remaining:Math.max(0,l.remaining-1)};
