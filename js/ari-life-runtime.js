@@ -343,7 +343,7 @@
   function recordHabitat(s,p,development,dormant,action=4,locality=false){
     if(!s.live.hab)return undefined;
     const h=hydrateHabitat(s.live.hab);if(dormant||!h.enabled||!p.habitat)return h;
-    const f=p.habitat;h.cycles=integer(h.cycles+1);h.pressureCycles=integer(h.pressureCycles+(f.pressure>.15?1:0));h.recoveryCycles=integer(h.recoveryCycles+(f.recovery?1:0));h.meanPressure=round(h.meanPressure+(f.pressure-h.meanPressure)/Math.max(1,h.cycles));h.lastPressure=f.pressure;h.lastAmbientScale=f.ambientScale;h.lastResourceScale=f.resourceScale;h.lastCost=f.cost;h.lastWear=round(development?.environmentalWear||0);if(locality){const f=body.capabilities(s.live.body);const nearest=root.AriOrganogenesis.patchPositions.map(v=>Math.hypot(f.x-v[0],f.y-v[1],f.z-v[2])).reduce((best,d,i,a)=>d<a[best]?i:best,0);h.pollution=h.pollution.map((v,i)=>round(clamp(v*.98+(i===nearest?.025*f.waste:0))));}return h;
+    const f=p.habitat;h.cycles=integer(h.cycles+1);h.pressureCycles=integer(h.pressureCycles+(f.pressure>.15?1:0));h.recoveryCycles=integer(h.recoveryCycles+(f.recovery?1:0));h.meanPressure=round(h.meanPressure+(f.pressure-h.meanPressure)/Math.max(1,h.cycles));h.lastPressure=f.pressure;h.lastAmbientScale=f.ambientScale;h.lastResourceScale=f.resourceScale;h.lastCost=f.cost;h.lastWear=round(development?.environmentalWear||0);if(locality){const f=body.capabilities(s.live.body);const nearest=root.AriOrganogenesis.patchPositions.map(v=>Math.hypot(f.x-v[0],f.y-v[1],f.z-v[2])).reduce((best,d,i,a)=>d<a[best]?i:best,0);const released=Math.max(0,development?.clearance??0);h.pollution=h.pollution.map((v,i)=>round(clamp(v*.98+(i===nearest?Math.min(.08,released*.002):0))));}return h;
   }
   function field(s,t,environment,sector){
     const eco=ecology(s),patch=eco.patches[sector],epoch=Math.floor(t/(environment==="shift"?12:eco.period)),favored=(s.seed+epoch)%4;
@@ -530,6 +530,7 @@
   // the autonomous live policy and do not modify the caller's snapshot.
   function selectionExperimentPolicy(s,mode){
     const masks={reactionControl:0,terrain:2,motor:4,efficiency:12,combined:15};
+    if(mode==="survival")return {...developmentPolicy(s),selectionMask:15,selectionMode:"research",environmentPhysics:"guarded",ecophysiology:true};
     if(!["baseline","guarded","locality",...Object.keys(masks)].includes(mode))throw new Error("Unknown environmental selection experiment: "+String(mode)+". Choose baseline, guarded, locality, reactionControl, terrain, motor, efficiency or combined.");
     if(mode==="guarded")return release39Policy(s);
     const prior=release38Policy(s);
@@ -559,7 +560,7 @@
     // the live guard. This preserves true Release 35 matched controls.
     improvements=improvements??developmentPolicy(s,{dormant,thinking,environment:env});
     const selectionMask=!dormant&&!thinking&&env==="stable"&&Number.isInteger(improvements.selectionMask)?improvements.selectionMask&15:0,
-      locality=!!(selectionMask&1)&&improvements.selectionMode==="research";
+      locality=!!(selectionMask&1)&&improvements.selectionMode==="research"&&(!improvements.ecophysiology||s.energy+l.reserve>.42);
     const plan=autonomousPlan(s,!dormant&&!thinking,neural);
     const cognitive=hydrateCx(l.cx),b=cognitive.b.slice();
     if(plan.goal){b[0]=plan.goal;b[1]=1;b[2]=integer(b[2]+1);}
