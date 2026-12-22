@@ -4,7 +4,7 @@
   const el=id=>document.getElementById(id),pct=x=>Number.isFinite(x)?Math.round(x*100)+"%":"—";
   let session=null,state=null,dispose=null,probeHistory=[],reviewArmed=false,reviewBusy=false,reviewController=null,backgroundBusy=false,improvementBusy=false,habitatView=false;
   const signUI=window.AriSemiUI?.mount(el("liveSemiExchange"),()=>session,{owner:true,available:()=>session?.clockStats().speed===1});
-  const interventions=["liveDifferentiationProbe","liveRemodelProbe","liveCorridorProbe","liveJointProbe","liveIntrinsicProbe","liveBiomechProbe","liveSelectionProbe","livePhysicsProbe","liveLocomotionProbe","liveHabitatView","liveClockSpeed","liveHabitatToggle","liveCapacity","liveScarcity","liveShift","liveRestore","liveContact","liveExport","liveSync","liveIsolateMetabolism","liveIsolateTransport","liveIsolateSensing","liveIsolateRepair","liveIsolateSupport","liveIsolateMuscle","liveOrganProbe","liveImprovementProbe","liveRestoreFunction","liveCommContact","liveCommResources","liveCommRecovery","liveCommCue","liveCommTrial","liveCommStopTrial"];
+  const interventions=["liveDevelopmentMemoryProbe","liveDifferentiationProbe","liveRemodelProbe","liveCorridorProbe","liveJointProbe","liveIntrinsicProbe","liveBiomechProbe","liveSelectionProbe","livePhysicsProbe","liveLocomotionProbe","liveHabitatView","liveClockSpeed","liveHabitatToggle","liveCapacity","liveScarcity","liveShift","liveRestore","liveContact","liveExport","liveSync","liveIsolateMetabolism","liveIsolateTransport","liveIsolateSensing","liveIsolateRepair","liveIsolateSupport","liveIsolateMuscle","liveOrganProbe","liveImprovementProbe","liveRestoreFunction","liveCommContact","liveCommResources","liveCommRecovery","liveCommCue","liveCommTrial","liveCommStopTrial"];
   function drawHabitat(f,habitat){
     const c=el("liveHabitat"),ctx=c.getContext("2d");if(!ctx)return;
     const W=c.width,H=c.height,S=(H-26)/16,x=v=>W/2+v*S,y=v=>H/2+v*S,O=window.AriOrganogenesis;
@@ -16,7 +16,7 @@
     ctx.beginPath();ctx.arc(x(f.x),y(f.y),5,0,Math.PI*2);ctx.fillStyle="#6de9f6";ctx.fill();ctx.strokeStyle="#e1fbff";ctx.lineWidth=1.5;ctx.stroke();
   }
   function update(s,status){
-    if(!s){el("liveStatus").textContent=status;return;}state=s;for(const id of interventions)if(el(id))el(id).disabled=["liveImprovementProbe","liveOrganProbe","liveLocomotionProbe","livePhysicsProbe","liveSelectionProbe","liveBiomechProbe","liveIntrinsicProbe","liveJointProbe","liveCorridorProbe","liveRemodelProbe","liveDifferentiationProbe"].includes(id)&&improvementBusy;const l=s.live,clock=session?.clockStats(),boost=clock?.speed>1;
+    if(!s){el("liveStatus").textContent=status;return;}state=s;for(const id of interventions)if(el(id))el(id).disabled=["liveImprovementProbe","liveOrganProbe","liveLocomotionProbe","livePhysicsProbe","liveSelectionProbe","liveBiomechProbe","liveIntrinsicProbe","liveJointProbe","liveCorridorProbe","liveRemodelProbe","liveDifferentiationProbe","liveDevelopmentMemoryProbe"].includes(id)&&improvementBusy;const l=s.live,clock=session?.clockStats(),boost=clock?.speed>1;
     if(clock){
       el("liveClockSpeed").value=String(clock.speed);el("liveClockRate").textContent=clock.elapsedMs?clock.cyclesPerSecond.toFixed(2):"—";el("liveClockActual").textContent=clock.elapsedMs?clock.achievedMultiplier.toFixed(1)+"×":"—";el("liveClockCycles").textContent=String(clock.cycles);el("liveClockAge").textContent=(clock.biologicalAgeSeconds/3600).toFixed(2)+" h";
       const batch=clock.lastBatch,detail=batch?" · Last batch "+batch.meanCycleMs+" ms/cycle, "+(batch.computeMs/1000).toFixed(2)+"s compute.":"",message=boost?(clock.speed===100?"Maximum sustainable":"Economy boost")+" · "+Math.ceil(Math.max(0,300000-clock.elapsedMs)/1000)+"s left"+detail+" · "+(clock.computeMs/1000).toFixed(1)+"s measured compute this run.":clock.reason?"Normal clock · Last boost: "+clock.reason+detail+" · Results saved in report.":"Normal target · 1 full cycle every 4 seconds.";
@@ -204,7 +204,7 @@
     improvementBusy=true;
     const owner=session,at=state.tick,source=structuredClone(state),R=window.AriLifeRuntime,B=window.AriMorphogenesis;
     const button=el("liveImprovementProbe"),status=el("liveProbeStatus"),target=el("liveOrganProbeRows");
-    button.disabled=true;el("liveOrganProbe").disabled=true;if(el("liveLocomotionProbe"))el("liveLocomotionProbe").disabled=true;if(el("livePhysicsProbe"))el("livePhysicsProbe").disabled=true;if(el("liveSelectionProbe"))el("liveSelectionProbe").disabled=true;if(el("liveBiomechProbe"))el("liveBiomechProbe").disabled=true;if(el("liveIntrinsicProbe"))el("liveIntrinsicProbe").disabled=true;if(el("liveJointProbe"))el("liveJointProbe").disabled=true;if(el("liveCorridorProbe"))el("liveCorridorProbe").disabled=true;if(el("liveRemodelProbe"))el("liveRemodelProbe").disabled=true;if(el("liveDifferentiationProbe"))el("liveDifferentiationProbe").disabled=true;
+    button.disabled=true;el("liveOrganProbe").disabled=true;if(el("liveLocomotionProbe"))el("liveLocomotionProbe").disabled=true;if(el("livePhysicsProbe"))el("livePhysicsProbe").disabled=true;if(el("liveSelectionProbe"))el("liveSelectionProbe").disabled=true;if(el("liveBiomechProbe"))el("liveBiomechProbe").disabled=true;if(el("liveIntrinsicProbe"))el("liveIntrinsicProbe").disabled=true;if(el("liveJointProbe"))el("liveJointProbe").disabled=true;if(el("liveCorridorProbe"))el("liveCorridorProbe").disabled=true;if(el("liveRemodelProbe"))el("liveRemodelProbe").disabled=true;if(el("liveDifferentiationProbe"))el("liveDifferentiationProbe").disabled=true;if(el("liveDevelopmentMemoryProbe"))el("liveDevelopmentMemoryProbe").disabled=true;
     const keys=["regulatoryExpression","structuralRemodel","targetedNeural","needCoupling"],all=Object.fromEntries(keys.map(k=>[k,true]));
     try{
       const run=async (flags,label)=>{
@@ -230,13 +230,13 @@
       try{localStorage.setItem("arixp.owner.life.probes.v1:"+owner.id,JSON.stringify(probeHistory));}catch{}
       status.textContent="Six-cycle candidate and guarded Release 36 arms compared with unchanged Release 35 from tick "+at+". Local experiment only; shared organism untouched.";
     }catch(e){if(session===owner)status.textContent="Candidate experiment stopped: "+e.message;}
-    finally{improvementBusy=false;if(session===owner){button.disabled=false;el("liveOrganProbe").disabled=false;if(el("liveLocomotionProbe"))el("liveLocomotionProbe").disabled=false;if(el("livePhysicsProbe"))el("livePhysicsProbe").disabled=false;if(el("liveSelectionProbe"))el("liveSelectionProbe").disabled=false;if(el("liveBiomechProbe"))el("liveBiomechProbe").disabled=false;if(el("liveIntrinsicProbe"))el("liveIntrinsicProbe").disabled=false;if(el("liveJointProbe"))el("liveJointProbe").disabled=false;if(el("liveCorridorProbe"))el("liveCorridorProbe").disabled=false;if(el("liveRemodelProbe"))el("liveRemodelProbe").disabled=false;if(el("liveDifferentiationProbe"))el("liveDifferentiationProbe").disabled=false;}}
+    finally{improvementBusy=false;if(session===owner){button.disabled=false;el("liveOrganProbe").disabled=false;if(el("liveLocomotionProbe"))el("liveLocomotionProbe").disabled=false;if(el("livePhysicsProbe"))el("livePhysicsProbe").disabled=false;if(el("liveSelectionProbe"))el("liveSelectionProbe").disabled=false;if(el("liveBiomechProbe"))el("liveBiomechProbe").disabled=false;if(el("liveIntrinsicProbe"))el("liveIntrinsicProbe").disabled=false;if(el("liveJointProbe"))el("liveJointProbe").disabled=false;if(el("liveCorridorProbe"))el("liveCorridorProbe").disabled=false;if(el("liveRemodelProbe"))el("liveRemodelProbe").disabled=false;if(el("liveDifferentiationProbe"))el("liveDifferentiationProbe").disabled=false;if(el("liveDevelopmentMemoryProbe"))el("liveDevelopmentMemoryProbe").disabled=false;}}
   });
   el("liveLocomotionProbe")?.addEventListener("click",async()=>{
     if(!session||!state||improvementBusy)return;
     improvementBusy=true;
     const owner=session,source=structuredClone(state),at=source.tick,R=window.AriLifeRuntime,B=window.AriMorphogenesis;
-    const ids=["liveOrganProbe","liveImprovementProbe","liveLocomotionProbe","livePhysicsProbe","liveSelectionProbe","liveBiomechProbe","liveIntrinsicProbe","liveJointProbe","liveCorridorProbe","liveRemodelProbe","liveDifferentiationProbe"],status=el("liveProbeStatus"),target=el("liveOrganProbeRows");
+    const ids=["liveOrganProbe","liveImprovementProbe","liveLocomotionProbe","livePhysicsProbe","liveSelectionProbe","liveBiomechProbe","liveIntrinsicProbe","liveJointProbe","liveCorridorProbe","liveRemodelProbe","liveDifferentiationProbe","liveDevelopmentMemoryProbe"],status=el("liveProbeStatus"),target=el("liveOrganProbeRows");
     ids.forEach(id=>el(id).disabled=true);
     try{
       async function run(mode){
@@ -269,7 +269,7 @@
     if(!session||!state||improvementBusy)return;
     improvementBusy=true;
     const owner=session,source=structuredClone(state),at=source.tick,R=window.AriLifeRuntime,B=window.AriMorphogenesis;
-    const ids=["liveOrganProbe","liveImprovementProbe","liveLocomotionProbe","livePhysicsProbe","liveSelectionProbe","liveBiomechProbe","liveIntrinsicProbe","liveJointProbe","liveCorridorProbe","liveRemodelProbe","liveDifferentiationProbe"],status=el("liveProbeStatus"),target=el("liveOrganProbeRows");
+    const ids=["liveOrganProbe","liveImprovementProbe","liveLocomotionProbe","livePhysicsProbe","liveSelectionProbe","liveBiomechProbe","liveIntrinsicProbe","liveJointProbe","liveCorridorProbe","liveRemodelProbe","liveDifferentiationProbe","liveDevelopmentMemoryProbe"],status=el("liveProbeStatus"),target=el("liveOrganProbeRows");
     ids.forEach(id=>el(id).disabled=true);
     try{
       async function run(mode){
@@ -307,7 +307,7 @@
     if(!session||!state||improvementBusy)return;
     improvementBusy=true;
     const owner=session,source=structuredClone(state),at=source.tick,R=window.AriLifeRuntime,B=window.AriMorphogenesis;
-    const ids=["liveOrganProbe","liveImprovementProbe","liveLocomotionProbe","livePhysicsProbe","liveSelectionProbe","liveBiomechProbe","liveIntrinsicProbe","liveJointProbe","liveCorridorProbe","liveRemodelProbe","liveDifferentiationProbe"],status=el("liveProbeStatus"),target=el("liveOrganProbeRows");
+    const ids=["liveOrganProbe","liveImprovementProbe","liveLocomotionProbe","livePhysicsProbe","liveSelectionProbe","liveBiomechProbe","liveIntrinsicProbe","liveJointProbe","liveCorridorProbe","liveRemodelProbe","liveDifferentiationProbe","liveDevelopmentMemoryProbe"],status=el("liveProbeStatus"),target=el("liveOrganProbeRows");
     ids.forEach(id=>el(id).disabled=true);
     const modes={baseline:"R38 baseline",guarded:"R39 guarded",locality:"Proximity restriction",reactionControl:"R38 reaction control",terrain:"Variable terrain",motor:"Contextual motor selection",efficiency:"Motor + energy efficiency",combined:"Combined research"};
     try{
@@ -346,7 +346,7 @@
     if(!session||!state||improvementBusy)return;
     improvementBusy=true;
     const owner=session,source=structuredClone(state),at=source.tick,R=window.AriLifeRuntime,B=window.AriMorphogenesis;
-    const ids=["liveOrganProbe","liveImprovementProbe","liveLocomotionProbe","livePhysicsProbe","liveSelectionProbe","liveBiomechProbe","liveIntrinsicProbe","liveJointProbe","liveCorridorProbe","liveRemodelProbe","liveDifferentiationProbe"],status=el("liveProbeStatus"),target=el("liveOrganProbeRows");
+    const ids=["liveOrganProbe","liveImprovementProbe","liveLocomotionProbe","livePhysicsProbe","liveSelectionProbe","liveBiomechProbe","liveIntrinsicProbe","liveJointProbe","liveCorridorProbe","liveRemodelProbe","liveDifferentiationProbe","liveDevelopmentMemoryProbe"],status=el("liveProbeStatus"),target=el("liveOrganProbeRows");
     ids.forEach(id=>el(id).disabled=true);
     const modes={baseline:"R39 baseline",guarded:"R40 guarded rehearsal",practice:"Replacement practice research",reactionControl:"R39 reaction control",coordination:"Muscle coordination",flexibility:"Structural flexibility",accumulation:"Residual accumulation",anchoring:"Dynamic anchoring",combined:"Combined research"};
     try{
@@ -385,7 +385,7 @@
     if(!session||!state||improvementBusy)return;
     improvementBusy=true;
     const owner=session,source=structuredClone(state),at=source.tick,R=window.AriLifeRuntime,B=window.AriMorphogenesis;
-    const ids=["liveOrganProbe","liveImprovementProbe","liveLocomotionProbe","livePhysicsProbe","liveSelectionProbe","liveBiomechProbe","liveIntrinsicProbe","liveJointProbe","liveCorridorProbe","liveRemodelProbe","liveDifferentiationProbe"],status=el("liveProbeStatus"),target=el("liveOrganProbeRows");
+    const ids=["liveOrganProbe","liveImprovementProbe","liveLocomotionProbe","livePhysicsProbe","liveSelectionProbe","liveBiomechProbe","liveIntrinsicProbe","liveJointProbe","liveCorridorProbe","liveRemodelProbe","liveDifferentiationProbe","liveDevelopmentMemoryProbe"],status=el("liveProbeStatus"),target=el("liveOrganProbeRows");
     ids.forEach(id=>{if(el(id))el(id).disabled=true;});
     const modes={baseline:"R40 baseline",pressure:"Localized resource pressure",motivation:"Pressure + motivation",anatomy:"Pressure + anatomy",combined:"Pressure + both",softMotivation:"Existing habitat + motivation",softAnatomy:"Existing habitat + anatomy",softCombined:"Existing habitat + both"};
     try{
@@ -421,7 +421,7 @@
     if(!session||!state||improvementBusy)return;
     improvementBusy=true;
     const owner=session,source=structuredClone(state),at=source.tick,R=window.AriLifeRuntime,B=window.AriMorphogenesis;
-    const ids=["liveOrganProbe","liveImprovementProbe","liveLocomotionProbe","livePhysicsProbe","liveSelectionProbe","liveBiomechProbe","liveIntrinsicProbe","liveJointProbe","liveCorridorProbe","liveRemodelProbe","liveDifferentiationProbe"],status=el("liveProbeStatus"),target=el("liveOrganProbeRows");
+    const ids=["liveOrganProbe","liveImprovementProbe","liveLocomotionProbe","livePhysicsProbe","liveSelectionProbe","liveBiomechProbe","liveIntrinsicProbe","liveJointProbe","liveCorridorProbe","liveRemodelProbe","liveDifferentiationProbe","liveDevelopmentMemoryProbe"],status=el("liveProbeStatus"),target=el("liveOrganProbeRows");
     ids.forEach(id=>{if(el(id))el(id).disabled=true;});
     const modes={baseline:"R40 baseline",observe:"Observe contact",fixed:"Fixed contact compliance",adaptive:"Adaptive contact compliance",protected:"Protected contact",protectedAdaptive:"Protected adaptive contact",flex:"Paired local flex",anatomy:"R41 soft anatomy"};
     try{
@@ -457,7 +457,7 @@
     if(!session||!state||improvementBusy)return;
     improvementBusy=true;
     const owner=session,source=structuredClone(state),at=source.tick,R=window.AriLifeRuntime,B=window.AriMorphogenesis;
-    const ids=["liveOrganProbe","liveImprovementProbe","liveLocomotionProbe","livePhysicsProbe","liveSelectionProbe","liveBiomechProbe","liveIntrinsicProbe","liveJointProbe","liveCorridorProbe","liveRemodelProbe","liveDifferentiationProbe"],status=el("liveProbeStatus"),target=el("liveOrganProbeRows");
+    const ids=["liveOrganProbe","liveImprovementProbe","liveLocomotionProbe","livePhysicsProbe","liveSelectionProbe","liveBiomechProbe","liveIntrinsicProbe","liveJointProbe","liveCorridorProbe","liveRemodelProbe","liveDifferentiationProbe","liveDevelopmentMemoryProbe"],status=el("liveProbeStatus"),target=el("liveOrganProbeRows");
     ids.forEach(id=>{if(el(id))el(id).disabled=true;});
     const modes={baseline:"R40 baseline",observe:"Observe threatened passages",fixed:"Redirect nearby growth",adaptive:"Adaptive growth",protected:"Protected parent",protectedAdaptive:"Protected adaptive",jointOnly:"R42 joint only",combined:"Joints + adaptive growth"};
     try{
@@ -492,7 +492,7 @@
     if(!session||!state||improvementBusy)return;
     improvementBusy=true;
     const owner=session,source=structuredClone(state),at=source.tick,R=window.AriLifeRuntime,B=window.AriMorphogenesis;
-    const ids=["liveOrganProbe","liveImprovementProbe","liveLocomotionProbe","livePhysicsProbe","liveSelectionProbe","liveBiomechProbe","liveIntrinsicProbe","liveJointProbe","liveCorridorProbe","liveRemodelProbe","liveDifferentiationProbe"],status=el("liveProbeStatus"),target=el("liveOrganProbeRows");
+    const ids=["liveOrganProbe","liveImprovementProbe","liveLocomotionProbe","livePhysicsProbe","liveSelectionProbe","liveBiomechProbe","liveIntrinsicProbe","liveJointProbe","liveCorridorProbe","liveRemodelProbe","liveDifferentiationProbe","liveDevelopmentMemoryProbe"],status=el("liveProbeStatus"),target=el("liveOrganProbeRows");
     ids.forEach(id=>{if(el(id))el(id).disabled=true;});
     const modes={baseline:"Canonical baseline",observe:"Observe tissue load",strict:"Strict expense",fixed:"Fixed objective",adaptive:"Adaptive objective",guarded:"Matched budget & function",isofunctional:"Exact biological-state guard"};
     try{
@@ -527,7 +527,7 @@
     if(!session||!state||improvementBusy)return;
     improvementBusy=true;
     const owner=session,source=structuredClone(state),at=source.tick,R=window.AriLifeRuntime,B=window.AriMorphogenesis;
-    const ids=["liveOrganProbe","liveImprovementProbe","liveLocomotionProbe","livePhysicsProbe","liveSelectionProbe","liveBiomechProbe","liveIntrinsicProbe","liveJointProbe","liveCorridorProbe","liveRemodelProbe","liveDifferentiationProbe"],status=el("liveProbeStatus"),target=el("liveOrganProbeRows");
+    const ids=["liveOrganProbe","liveImprovementProbe","liveLocomotionProbe","livePhysicsProbe","liveSelectionProbe","liveBiomechProbe","liveIntrinsicProbe","liveJointProbe","liveCorridorProbe","liveRemodelProbe","liveDifferentiationProbe","liveDevelopmentMemoryProbe"],status=el("liveProbeStatus"),target=el("liveOrganProbeRows");
     ids.forEach(id=>{if(el(id))el(id).disabled=true;});
     const modes={baseline:"Canonical baseline",observe:"Observe tissue demand",renewal:"Paid renewal",adaptive:"Adaptive paid renewal",recycle:"Charged recycling",isofunctional:"Exact ECM-only change",horizon:"Eight-cycle exact forecast",profile:"Strain hardening",profileAdaptive:"Adaptive strain response",profileExact:"Exact strain response"};
     try{
@@ -556,6 +556,41 @@
       try{localStorage.setItem("arixp.owner.life.probes.v1:"+owner.id,JSON.stringify(probeHistory));}catch{}
       status.textContent="Six matched cycles per arm from tick "+at+". Research clones only; no shared-state write or AI calls. Paid renewal changes actual connective density; passive profiles require measured load relief. The forward guard runs up to eight extra ordinary cycles per candidate on each clone. Local CPU increases; no long-term preservation or production approval is implied.";
     }catch(e){if(session===owner)status.textContent="Mechanobiological differentiation experiment stopped; shared organism unchanged: "+e.message;}
+    finally{improvementBusy=false;if(session===owner)ids.forEach(id=>{if(el(id))el(id).disabled=false;});}
+  });
+  el("liveDevelopmentMemoryProbe")?.addEventListener("click",async()=>{
+    if(!session||!state||improvementBusy)return;
+    improvementBusy=true;
+    const owner=session,source=structuredClone(state),at=source.tick,R=window.AriLifeRuntime,B=window.AriMorphogenesis;
+    const ids=["liveOrganProbe","liveImprovementProbe","liveLocomotionProbe","livePhysicsProbe","liveSelectionProbe","liveBiomechProbe","liveIntrinsicProbe","liveJointProbe","liveCorridorProbe","liveRemodelProbe","liveDifferentiationProbe","liveDevelopmentMemoryProbe"],status=el("liveProbeStatus"),target=el("liveOrganProbeRows");
+    ids.forEach(id=>{if(el(id))el(id).disabled=true;});
+    const modes={baseline:"Canonical baseline",horizon:"R45 material horizon",materialRecord:"Material memory record",materialRecall:"Material memory recall",materialExplore:"Material memory exploration",profileExact:"R45 exact strain response",profileRecord:"Profile memory record",profileRecall:"Profile memory recall",profileExplore:"Profile memory exploration"};
+    try{
+      async function run(mode){
+        let s=structuredClone(source),cost=0,harvest=0,started=performance.now();
+        for(let cycle=0;cycle<12;cycle++){
+          if(session!==owner)throw Error("Owner session changed; disposable experiment stopped.");
+          status.textContent=modes[mode]+" · "+(cycle+1)+"/12";
+          await new Promise(resolve=>setTimeout(resolve,0));
+          if(session!==owner)throw Error("Owner session changed; disposable experiment stopped.");
+          const memory=window.AriOrganogenesis.developmentalMemory.modes.includes(mode);s=R.step(s,{improvements:memory?R.developmentalMemoryPolicy(s,mode):R.differentiationExperimentPolicy(s,mode)});
+          cost+=s.live.lastCost;harvest+=s.live.lastHarvest;
+        }
+        const f=B.inspect(s.live.body),d=s.live.differentiationLab||{},m=s.live.developmentMemoryLab||{};
+        return {cost,harvest,energy:s.energy,reserve:s.live.reserve,distance:s.live.nav.distance-source.live.nav.distance,cells:f.n,integratedMuscles:f.integratedMuscle,neuralCoverage:f.cns.coverage,nutrients:f.nutrients,waste:f.waste,skin:f.skin.coverage,pressure:f.pressure,recorded:m.recorded||0,noLoad:m.noLoad||0,entries:m.entries?.length||0,exactHits:m.exactHits||0,contextHits:m.groupHits||0,deferred:m.deferred||0,suppressed:m.suppressed||0,revisited:m.revisited||0,alternatives:m.alternatives||0,preferred:m.preferred||0,provisional:m.provisional||0,confirmed:m.confirmed||0,unconfirmed:m.unconfirmed||0,matchedChecks:d.checks||0,horizonCycles:d.horizonCycles||0,cycleEvaluations:12+(d.checks||0)+2*(d.horizonCycles||0),materialAccepted:d.applied||0,profileAccepted:d.profileApplied||0,matchedCostDelta:d.matchedCostDelta||0,memoryBytes:s.live.developmentMemoryLab?JSON.stringify(m).length:0,localSeconds:(performance.now()-started)/1000,cloud:R.autonomousStatus(s).cloudRequests-R.autonomousStatus(source).cloudRequests};
+      }
+      const base=await run("baseline"),material=await run("horizon"),profile=await run("profileExact"),rows=[];
+      for(const mode of Object.keys(modes).filter(x=>x!=="baseline")){
+        const on=mode==="horizon"?material:mode==="profileExact"?profile:await run(mode),ref=mode==="horizon"||mode==="profileExact"?base:mode.startsWith("material")?material:profile;
+        for(const label of Object.keys(base))rows.push({label:modes[mode]+" · "+label,available:true,enabled:on[label],suppressed:ref[label]});
+      }
+      if(session!==owner)return;
+      target.replaceChildren();
+      for(const {label,enabled,suppressed} of rows){const row=document.createElement("tr");for(const value of [label,enabled.toFixed(4),suppressed.toFixed(4)]){const cell=document.createElement("td");cell.textContent=value;row.append(cell);}target.append(row);}
+      probeHistory=[{at:Date.now(),tick:at,modelRevision:19,experiment:"release46-adaptive-developmental-memory-research",rows},...probeHistory].slice(0,20);
+      try{localStorage.setItem("arixp.owner.life.probes.v1:"+owner.id,JSON.stringify(probeHistory));}catch{}
+      status.textContent="Twelve matched cycles per arm from tick "+at+". Record arms observe R45 without interference; recall defers redundant same-context trials, exploration may select another safe candidate. Every attempted change still faces R45 guards. Local clone computation only; no shared-state write or paid AI request.";
+    }catch(e){if(session===owner)status.textContent="Developmental memory experiment stopped; shared organism unchanged: "+e.message;}
     finally{improvementBusy=false;if(session===owner)ids.forEach(id=>{if(el(id))el(id).disabled=false;});}
   });
   el("liveRestoreFunction").addEventListener("click",()=>session?.isolate(0));

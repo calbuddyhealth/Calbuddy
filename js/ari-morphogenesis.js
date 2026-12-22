@@ -254,7 +254,8 @@
     material-=connectiveWork.matter;spent+=connectiveWork.cost;
     let differentiationEvidence=null;
     if(p.differentiationMode&&developmental&&adaptive&&!isolation&&action!==4){
-      const args=[g,raw.p,initialNet,organ,prepared,p,connectiveWork,s.live.differentiationLab,p.differentiationMode,t,p.differentiationNeed];
+      const memory=p.developmentMemoryMode?{mode:p.developmentMemoryMode,tick:t,raw:s.live.developmentMemoryLab,context:O.developmentalMemory.context(g,initialNet,p,p.differentiationNeed,action,env)}:null;
+      const args=[g,raw.p,initialNet,organ,prepared,p,connectiveWork,s.live.differentiationLab,p.differentiationMode,t,p.differentiationNeed,memory];
       differentiationEvidence={...O.differentiation.plan(...args),...O.differentiation.profile(...args)};
     }
     if(differentiationEvidence?.applied)spent+=differentiationEvidence.trial.fee;

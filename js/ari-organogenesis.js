@@ -2136,6 +2136,123 @@
     return {labels:CONNECTIVE_LABELS.slice(),cells,competent,candidateLinks:candidate,links:counts,meanDensity:mean.map((v,h)=>r(v/Math.max(1,counts[h]))),meanStrain:load.map((v,h)=>r(v/Math.max(1,counts[h]))),deposited:s.t[0],shed:s.t[1],matterUsed:s.t[2],cost:s.t[3],activeCycles:s.t[4],lifetimeDeposits:s.t[5],lostLinks:s.t[6],beforeStrain:s.t.slice(7,10),afterStrain:s.t.slice(10,13)};
   }
   const connective=Object.freeze({read:connectiveRead,pack:connectivePack,reset:connectiveReset,plan:connectivePlan,finish:connectiveFinish,inspect:connectiveInspect,links:connectiveLinks,key:connectiveKey});
+  // R46 clone-only contextual developmental memory. A bounded recent episode
+  // buffer replaces unbounded logs and is used only for selecting research
+  // candidates, never for modifying the ordinary physiology or safety gate.
+  const MEMORY_CAP=32,MEMORY_TTL=64;
+  const memoryModes=["materialRecord","materialRecall","materialExplore","profileRecord","profileRecall","profileExplore"];
+  const memoryOutcomes=["expense","function","material","horizon","noLoad","provisional","confirmed","unconfirmed","immediate"];
+  function memoryRead(raw,mode,t){
+    const valid=raw?.v===1&&raw.mode===mode;
+    const entries=(valid&&Array.isArray(raw.entries)?raw.entries.slice(-MEMORY_CAP*2):[]).filter(e=>Array.isArray(e)&&e.length===6&&Number.isSafeInteger(e[0])&&e[0]<=t&&t-e[0]<=MEMORY_TTL&&typeof e[1]==="string"&&e[1].length<=128&&Number.isInteger(e[2])&&e[2]>=0&&e[2]<1024*1024&&memoryOutcomes.includes(e[3])&&Number.isInteger(e[4])&&e[4]>=0&&e[4]<=8&&typeof e[5]==="string"&&e[5].length<=128).slice(-MEMORY_CAP).map(e=>e.slice());
+    return {entries,prior:valid?raw:{}};
+  }
+  const memoryBand=(value,step,max=9)=>Math.min(max,Math.max(0,Math.floor((Number.isFinite(value)?value:0)/step)));
+  function memoryContext(g,net,phys,need,action,env){
+    const stage=net.ids.length<350?0:net.ids.length<650?1:2;
+    // Existing state only: developmental size, metabolic safety margin,
+    // habitat stress, resource cue, locomotor action and intrinsic pressure.
+    // Broad contexts intentionally exclude a global time or fixed anatomy.
+    return [env==="stable"?"s":"x",stage,memoryBand(phys.energy,.20),memoryBand(phys.reserve,.17),memoryBand(phys.habitat?.pressure,.25),memoryBand(need,.34),action].join(".");
+  }
+  function memorySignature(kind,row,ctx,net){
+    const pair=row.roles.slice().sort((a,b)=>a-b).join(""),degree=memoryBand((net.adj[row.i].length+net.adj[row.j].length)/2,8);
+    const local=kind==="profile"?[row.option,memoryBand(row.load,.08),memoryBand(row.tension+row.compression,.85)]:[row.h,memoryBand(row.demand,.25),memoryBand(row.before,2),row.moves.map(x=>x.from).sort().join("")];
+    // Exact key also includes local contact size/density, so reused cell
+    // indices or substantially changed neighborhoods don't inherit blindly.
+    const group=[kind==="profile"?"p":"m",ctx,pair,degree,...local].join(".");
+    const exact=[group,net.adj[row.i].length,net.adj[row.j].length,row.i,row.j].join(".");
+    return {group,exact,key:row.key};
+  }
+  function memoryChoose(rows,start,kind,memory,net){
+    const normal=rows[start],base={considered:0,deferred:0,revisited:0,alternative:0,preferred:0,suppressed:0,exactHits:0,groupHits:0,signature:null};
+    if(!normal||!memory||!memoryModes.includes(memory.mode))return {row:normal,meta:base};
+    const {entries}=memoryRead(memory.raw,memory.mode,memory.tick),recall=!memory.mode.endsWith("Record"),explore=memory.mode.endsWith("Explore");
+    const describe=row=>memorySignature(kind,row,memory.context,net);
+    if(!recall)return {row:normal,meta:{...base,signature:describe(normal)}};
+    const oldest=memory.tick-24,probe=memory.tick%7===0,failed=e=>["expense","function","material","horizon","noLoad"].includes(e[3]);
+    function evaluate(row){
+      const sig=describe(row),same=entries.filter(e=>e[5]===sig.exact),last=same[same.length-1],confirmed=last?.[3]==="confirmed",directPass=["confirmed","provisional","immediate"].includes(last?.[3]);
+      const exact=!!(last&&failed(last)&&memory.tick-last[0]<=16);
+      // Transfer only repeated no-load-relief evidence across distinct
+      // contacts. Expense/functional failures are never generalized.
+      const group=kind==="profile"&&new Set(entries.filter(e=>e[0]>=oldest&&e[1]===sig.group&&e[3]==="noLoad").map(e=>e[2])).size>=2;
+      base.considered++;base.exactHits+=exact?1:0;base.groupHits+=group?1:0;
+      return {row,sig,blocked:!directPass&&(exact||group),confirmed};
+    }
+    const first=evaluate(normal);
+    if(!first.blocked){
+      // Only confirmed later actual outcomes may give a different candidate
+      // preference. Re-probe the ordinary proposal periodically.
+      if(!probe&&!first.confirmed&&entries.some(e=>e[3]==="confirmed")){
+        for(let z=1;z<rows.length;z++){
+          const pick=evaluate(rows[(start+z)%rows.length]);
+          if(pick.confirmed&&!pick.blocked)return {row:pick.row,meta:{...base,preferred:1,alternative:1,signature:pick.sig}};
+        }
+      }
+      return {row:normal,meta:{...base,signature:first.sig}};
+    }
+    if(probe)return {row:normal,meta:{...base,revisited:1,signature:first.sig}};
+    base.deferred++;
+    if(!explore&&!entries.some(e=>e[3]==="confirmed"))return {row:null,meta:{...base,suppressed:1,signature:first.sig}};
+    // Conservative recall continues the ordinary cycle unless an actually
+    // confirmed alternative exists. Explore may try a novel feasible one.
+    // Both re-probe periodically and never exceed one actual trial per cycle.
+    let next=null;
+    for(let z=1;z<rows.length;z++){
+      const pick=evaluate(rows[(start+z)%rows.length]);
+      if(pick.blocked){base.deferred++;continue;}
+      if((explore||pick.confirmed)&&(!next||pick.confirmed&&!next.confirmed))next=pick;
+      if(next.confirmed)break;
+    }
+    if(next)return {row:next.row,meta:{...base,alternative:1,signature:next.sig}};
+    return {row:null,meta:{...base,suppressed:1,signature:first.sig}};
+  }
+  // Two independent fixed-width diagnostic digests. The forecast already
+  // checked complete states, not hashes; the digest only verifies whether the
+  // later real cloned trajectory recurs without storing full body snapshots.
+  function memoryDigest(value){
+    const s=JSON.stringify(value);let a=2166136261,b=0x9e3779b9;
+    for(let i=0;i<s.length;i++){const c=s.charCodeAt(i);a=Math.imul(a^c,16777619);b=Math.imul(b+c,0x85ebca6b);b^=b>>>13;}
+    return (a>>>0).toString(16).padStart(8,"0")+(b>>>0).toString(16).padStart(8,"0");
+  }
+  function memoryStateDigest(s){
+    const {developmentMemoryLab,differentiationLab,lastCycleAt,...live}=s.live,{updatedAt,live:unused,...state}=s;
+    return memoryDigest({...state,live});
+  }
+  function memoryCheckpoint(candidate,control){
+    return [candidate.tick,candidate.live.lastChoice,candidate.live.challenge,memoryStateDigest(candidate),control.live.lastCost,control.energy,control.live.reserve,control.live.lastHarvest,control.live.nav.distance];
+  }
+  function memoryOutcome(raw,mode,t,meta,result,chosen,{eligible=true,env="stable",dormant=false,thinking=false}={}){
+    const {entries,prior}=memoryRead(raw,mode,t),add=(k,v)=>Math.min(1e9,(Number.isFinite(prior[k])?prior[k]:0)+v);
+    const push=(sig,out,checked=0)=>{if(sig&&typeof sig.group==="string"&&typeof sig.exact==="string"&&Number.isInteger(sig.key))entries.push([t,sig.group,sig.key,out,checked,sig.exact]);};
+    const old=prior.pending,trace=old?.trace,matched=result?.gate==="pass";
+    const validTrace=Array.isArray(trace)&&trace.length===8&&trace.every(e=>Array.isArray(e)&&e.length===9&&Number.isSafeInteger(e[0])&&typeof e[3]==="string"&&/^[a-f0-9]{16}$/.test(e[3]));
+    let pending=old&&validTrace&&old.signature&&typeof old.signature.exact==="string"&&old.signature.exact.length<=128?old:null,confirm=0,unconfirmed=0,followups=0;
+    if(pending){
+      const at=trace.find(e=>e[0]===t);
+      // Another actual anatomical trial overlaps the forecast, or the
+      // user's environment/action changed: no causal attribution.
+      if(!at||matched||dormant||thinking||env!=="stable"||chosen.live.lastChoice!==at[1]||chosen.live.challenge!==at[2]||memoryStateDigest(chosen)!==at[3]){
+        push(pending.signature,"unconfirmed",pending.index||0);pending=null;unconfirmed=1;
+      }else{
+        followups=1;
+        if(t===trace[trace.length-1][0]){push(pending.signature,"confirmed",trace.length);pending=null;confirm=1;}
+        else pending={...pending,index:(pending.index||0)+1};
+      }
+    }
+    const sig=meta?.signature;
+    let recorded=0,provisional=0,immediate=0,noLoad=0;
+    if(result?.gate&&sig){
+      const out=matched?Array.isArray(result.trace)&&result.trace.length===8?"provisional":"immediate":result.reason==="noLoad"?"noLoad":result.gate;
+      if(memoryOutcomes.includes(out)){push(sig,out,result.horizonCycles||0);recorded=1;}
+      if(out==="provisional"){pending={signature:sig,trace:result.trace,index:0};provisional=1;}
+      if(out==="immediate")immediate=1;
+      if(out==="noLoad")noLoad=1;
+    }
+    return {v:1,mode,entries:entries.slice(-MEMORY_CAP),pending,cycles:add("cycles",eligible?1:0),recorded:add("recorded",recorded),noLoad:add("noLoad",noLoad),considered:add("considered",meta?.considered||0),exactHits:add("exactHits",meta?.exactHits||0),groupHits:add("groupHits",meta?.groupHits||0),deferred:add("deferred",meta?.deferred||0),revisited:add("revisited",meta?.revisited||0),alternatives:add("alternatives",meta?.alternative||0),preferred:add("preferred",meta?.preferred||0),suppressed:add("suppressed",meta?.suppressed||0),provisional:add("provisional",provisional),immediate:add("immediate",immediate),confirmed:add("confirmed",confirm),unconfirmed:add("unconfirmed",unconfirmed),followups:add("followups",followups)};
+  }
+  const developmentalMemory=Object.freeze({modes:Object.freeze(memoryModes.slice()),context:memoryContext,signature:memorySignature,choose:memoryChoose,read:memoryRead,outcome:memoryOutcome,digest:memoryStateDigest,checkpoint:memoryCheckpoint,capacity:MEMORY_CAP,ttl:MEMORY_TTL});
   // R45: mechanobiological differentiation of actual paid ECM. Reassign at
   // most two existing units to a persistent local load demand. A recent
   // ordinary deposition can be redirected at identical per-cell work; older
@@ -2143,7 +2260,7 @@
   // redundant at EVERY existing compatible contact, not just the target.
   // The ordinary solver consumes the resulting real linkage coefficients.
   const DIFFERENTIATION_MODES=["observe","renewal","adaptive","recycle","isofunctional","horizon"];
-  function differentiationPlan(g,p,net,o,prepared,phys,plan,prior,mode,t,need){
+  function differentiationPlan(g,p,net,o,prepared,phys,plan,prior,mode,t,need,developmentMemory=null){
     const evidence={eligible:0,proposals:0,renewal:0,recycle:0,applied:false,trial:null};
     if(!DIFFERENTIATION_MODES.includes(mode)||!plan?.enabled||!plan.work||!prepared.work||need<.08||phys.energy<.60||phys.reserve<.085||phys.fatigue>.36)return evidence;
     const {state}=plan,edges=connectiveContacts(g,p,net,o,prepared),maxAdjacent=[[],[],[]],maxDemand=[[],[],[]];
@@ -2191,7 +2308,10 @@
       }
     }
     if(!best.length||mode==="observe")return evidence;
-    const chosen=best[0],density=state.density.map(a=>a.slice()),replacement={...state,density};
+    const selected=developmentMemory?developmentalMemory.choose(best,0,"material",developmentMemory,net):{row:best[0]},chosen=selected.row;
+    if(selected.meta)evidence.developmentMemory=selected.meta;
+    if(!chosen)return evidence;
+    const density=state.density.map(a=>a.slice()),replacement={...state,density};
     for(const {i,from,to} of chosen.moves){density[from][i]--;density[to][i]++;}
     const links=connectiveLinks(g,p,net,o,replacement,prepared).links;
     for(const [key,base] of plan.links)if(base.values.some((x,h)=>(links.get(key)?.values[h]||0)<x))return evidence;
@@ -2238,7 +2358,7 @@
   // contact. Redistribution of the passive tensile/compression coefficients
   // uses the same matrix; it does not synthesize or consume material. The
   // normal movement/strain ledger pays for all resulting deformation.
-  function differentiationProfile(g,p,net,o,prepared,phys,plan,prior,mode,t,need){
+  function differentiationProfile(g,p,net,o,prepared,phys,plan,prior,mode,t,need,developmentMemory=null){
     const evidence={profileEligible:0,profileProposals:0,profile:null};
     if(!["observe","profile","profileAdaptive","profileExact"].includes(mode)||!plan?.enabled||!prepared.work||need<.08||phys.energy<.60||phys.reserve<.085||phys.fatigue>.36)return evidence;
     const motor=new Set(prepared.paths?.integrated||[]),eligible=[],active=[];
@@ -2274,7 +2394,10 @@
         if(best.length<24||score>best[best.length-1].score){best.push(row);best.sort((a,b)=>b.score-a.score||a.key-b.key||a.option-b.option);if(best.length>24)best.pop();}
       }
     }
-    if(best.length&&mode!=="observe")evidence.profile=best[t%best.length];
+    if(best.length&&mode!=="observe"){
+      const selected=developmentMemory?developmentalMemory.choose(best,t%best.length,"profile",developmentMemory,net):{row:best[t%best.length]};
+      evidence.profile=selected.row||null;if(selected.meta)evidence.developmentMemory=selected.meta;
+    }
     return evidence;
   }
   function differentiationProfileFinish(g,p,net,evidence,motion){
@@ -2459,5 +2582,5 @@
     const transport=ids.filter(i=>k(g[i])===3),conduits=transport.reduce((a,i)=>a+net.adj[i].filter(j=>j>i&&k(g[j])===3).length,0);
     return {...integration(g,net,o,isolation).metrics,...(p?{architecture:tissueArchitecture(g,net,o,p)}:{}),supportStrain,skeletalLinks,contractileLinks,motorLinks,attachments,conduits,stiffness:r(stiffness),nutrients:r(ids.reduce((a,i)=>a+(o.nut[i]||0),0)/n),waste:r(ids.reduce((a,i)=>a+(o.waste[i]||0),0)/n),excitation:r(ids.reduce((a,i)=>a+(o.exc[i]||0),0)/n),x:o.h[0],y:o.h[1],z:height(o),distance:o.h[2],lastDistance:o.h[3],work:o.h[4],flux:o.h[5],clearance:o.h[6],intake:o.h[7],contraction:o.h[8],load:o.h[9]};
   }
-  root.AriOrganogenesis=Object.freeze({cellMind,collective,genetics,circulation,endocrine,hepatic,renal,apoptosis,cns,cerebellum,rhythm,locomotor,immune,receptors,skin,connective,differentiation,joints,developmentalStress,developmentalAffinity,principalFiber,tissueArchitecture,effective,legacy,read,pack,integration,prepare,flow,inspect,habitat,environmentContact,substrateHeight,move,steer,locomote,patches,patchPositions,obstacles,GAITS});
+  root.AriOrganogenesis=Object.freeze({cellMind,collective,genetics,circulation,endocrine,hepatic,renal,apoptosis,cns,cerebellum,rhythm,locomotor,immune,receptors,skin,connective,differentiation,developmentalMemory,joints,developmentalStress,developmentalAffinity,principalFiber,tissueArchitecture,effective,legacy,read,pack,integration,prepare,flow,inspect,habitat,environmentContact,substrateHeight,move,steer,locomote,patches,patchPositions,obstacles,GAITS});
 })(globalThis);
