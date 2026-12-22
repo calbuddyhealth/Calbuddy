@@ -438,7 +438,7 @@
     let forceIndex=initial.index||spatial(list,p);
     const tree=org?.embodiedLocomotion&&org.embodiedLocomotion!=="practice"&&motor?contactTree(initial):null;
     const practiceRequested=org?.embodiedLocomotion==="practice"&&motor&&localGrip;
-    let localMotionEvidence=null,practiceTrial=null,practiceReaction=null,practiceExternal=null,practiceContinuous=null,biomechanics=null;const bio=org?.biomech,joint=org?.jointContact;let jointForceSamples=0,jointForceDelta=0;const jointImpulse=[0,0];let jointFlex=null;
+    let localMotionEvidence=null,practiceTrial=null,practiceReaction=null,practiceExternal=null,practiceContinuous=null,biomechanics=null;const bio=org?.biomech,joint=org?.jointContact,differentiation=org?.differentiationProfile;let differentiationSamples=0,differentiationForceDelta=0,jointForceSamples=0,jointForceDelta=0;const jointImpulse=[0,0];let jointFlex=null;
     const externalMobility=org?.externalMobility,externalReaction=[0,0,0],externalCell=[],selection=org?.selection,externalDirectional=selection?[]:null;
     function acceptExternal(v,c,f,dir=null){
       if(!externalMobility||f<=0)return;
@@ -469,7 +469,15 @@
         const junction=org?.skinSeal&&initial.adj[i].includes(j)?Math.min(org.skinSeal[i]||0,org.skinSeal[j]||0):0;
         const attach=org?.connectiveLinks?.get(i*1024+j)?.values,ligament=attach?.[0]||0,tendon=attach?.[1]||0,cartilage=attach?.[2]||0;
         // Reinforce tensile links and resist compression via passive equal-and-opposite forces, never added motor energy.
-        const force=(d<target?-(target-d)*(4.2+rigid*3+.30*junction+1.8*cartilage):(d-target)*(.18+(same?.18:0)+.14*scaffold+rigid*1.5+.45*junction+1.6*ligament+1.35*tendon)*Math.max(0,(1.65-d)/.65))+(d<=CONTACT?muscle*.46:0);
+        let force=(d<target?-(target-d)*(4.2+rigid*3+.30*junction+1.8*cartilage):(d-target)*(.18+(same?.18:0)+.14*scaffold+rigid*1.5+.45*junction+1.6*ligament+1.35*tendon)*Math.max(0,(1.65-d)/.65))+(d<=CONTACT?muscle*.46:0);
+        if(differentiation&&i===differentiation.i&&j===differentiation.j&&d<=CONTACT&&ligament>=2/7&&cartilage>=2/7){
+          // Changes the strain response of the loaded branch; the opposite
+          // modulus changes equally and conversely, with fixed modulus sum.
+          // Preserve all active contraction, mineral, membrane and skin terms.
+          const delta=Math.min(differentiation.delta,.16*Math.min(1.6*ligament+1.35*tendon,1.8*cartilage)),compress=d<target,
+            change=(differentiation.harden?-1:1)*(compress?-(target-d)*(differentiation.h===0?-delta:delta):(d-target)*(differentiation.h===1?-delta:delta)*Math.max(0,(1.65-d)/.65));
+          force+=change;if(Math.abs(change)>1e-12){differentiationSamples++;differentiationForceDelta+=Math.abs(change);}
+        }
         const ux=d>.001?dx/d:Math.cos(noise(i,j)*Math.PI*2),uy=d>.001?dy/d:Math.sin(noise(i,j)*Math.PI*2);
         const uz=d>.001?dz/d:0;fx[i]+=force*ux;fy[i]+=force*uy;fz[i]+=force*uz;fx[j]-=force*ux;fy[j]-=force*uy;fz[j]-=force*uz;
         if(jointMotor&&muscle>0&&d<=CONTACT){
@@ -571,7 +579,7 @@
       }
     }
     if(externalMobility&&movement<1e-10&&Math.hypot(...drift)<1e-10&&practiceDeformation===0){externalReaction.fill(0);externalCell.length=0;if(externalDirectional)externalDirectional.length=0;}
-    return {p,e:matrix,movement,drift,...(joint?{jointForceSamples,jointForceDelta,...(jointFlex?{jointFlex:{accepted:jointFlex.accepted,proposed:jointFlex.proposed,residual:jointFlex.residual}}:{})}:{}),...(biomechanics?{biomechanics}:{}),...(externalMobility?{externalReaction,externalCell,...(selection?{externalDirectional}:{})}:{}),...(tree||practiceDeformation>0?{localConstraint:true,localMotion:localMotionEvidence,practiceDeformation}:{}),...(localGrip?{contactReaction:reaction,contactContrast:weight?contrast/weight:0}:{})};
+    return {p,e:matrix,movement,drift,...(differentiation?{differentiationSamples,differentiationForceDelta}:{}),...(joint?{jointForceSamples,jointForceDelta,...(jointFlex?{jointFlex:{accepted:jointFlex.accepted,proposed:jointFlex.proposed,residual:jointFlex.residual}}:{})}:{}),...(biomechanics?{biomechanics}:{}),...(externalMobility?{externalReaction,externalCell,...(selection?{externalDirectional}:{})}:{}),...(tree||practiceDeformation>0?{localConstraint:true,localMotion:localMotionEvidence,practiceDeformation}:{}),...(localGrip?{contactReaction:reaction,contactContrast:weight?contrast/weight:0}:{})};
   }
   root.AriMechanogenesis=Object.freeze({CONTACT,spatial,ids,read,pack,graph,connected,connectedAll,relax,protectedLocalMotion:localMotion,jointPairFlex,protectedJointPose,passiveRemodel,remodelOutcome,remodelMonitor,dist,radius,radial,quant,quantZ});
 })(globalThis);

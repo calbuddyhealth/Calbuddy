@@ -2115,7 +2115,7 @@
     const cost=spent?Math.min(.0006,Math.ceil((spent*.01-1e-12)*1e4)/1e4):0;
     const measureLinks=connectiveLinks(g,p,net,o,state,prepared).links;
     state.t[0]=deposited.size;state.t[2]=r(spent);state.t[3]=cost;state.t[5]=Math.min(1e7,prior[5]+deposited.size);
-    return {state,links:measureLinks,measureLinks,work,matter:r(spent),cost,enabled:true};
+    return {state,links:measureLinks,measureLinks,work,depositedUnits:deposited,matter:r(spent),cost,enabled:true};
   }
   function connectiveFinish(g,p,net,flow,plan){
     if(!plan.enabled)return;
@@ -2136,6 +2136,155 @@
     return {labels:CONNECTIVE_LABELS.slice(),cells,competent,candidateLinks:candidate,links:counts,meanDensity:mean.map((v,h)=>r(v/Math.max(1,counts[h]))),meanStrain:load.map((v,h)=>r(v/Math.max(1,counts[h]))),deposited:s.t[0],shed:s.t[1],matterUsed:s.t[2],cost:s.t[3],activeCycles:s.t[4],lifetimeDeposits:s.t[5],lostLinks:s.t[6],beforeStrain:s.t.slice(7,10),afterStrain:s.t.slice(10,13)};
   }
   const connective=Object.freeze({read:connectiveRead,pack:connectivePack,reset:connectiveReset,plan:connectivePlan,finish:connectiveFinish,inspect:connectiveInspect,links:connectiveLinks,key:connectiveKey});
+  // R45: mechanobiological differentiation of actual paid ECM. Reassign at
+  // most two existing units to a persistent local load demand. A recent
+  // ordinary deposition can be redirected at identical per-cell work; older
+  // material conversion is explicitly charged separately. A donor must be
+  // redundant at EVERY existing compatible contact, not just the target.
+  // The ordinary solver consumes the resulting real linkage coefficients.
+  const DIFFERENTIATION_MODES=["observe","renewal","adaptive","recycle","isofunctional","horizon"];
+  function differentiationPlan(g,p,net,o,prepared,phys,plan,prior,mode,t,need){
+    const evidence={eligible:0,proposals:0,renewal:0,recycle:0,applied:false,trial:null};
+    if(!DIFFERENTIATION_MODES.includes(mode)||!plan?.enabled||!plan.work||!prepared.work||need<.08||phys.energy<.60||phys.reserve<.085||phys.fatigue>.36)return evidence;
+    const {state}=plan,edges=connectiveContacts(g,p,net,o,prepared),maxAdjacent=[[],[],[]],maxDemand=[[],[],[]];
+    const motor=new Set(prepared.paths?.integrated||[]),viable=[],nearMotor=[];
+    for(const i of net.ids){
+      viable[i]=[5,6,7].includes(k(g[i]))&&(o.nut[i]||0)>=.80&&(o.waste[i]||0)<.13&&net.adj[i].length>=3;
+      nearMotor[i]=(motor.has(i)&&(prepared.active[i]||0)>.01)||net.adj[i].some(j=>motor.has(j)&&(prepared.active[j]||0)>.01);
+    }
+    for(const e of edges)for(let h=0;h<3;h++)if(e.eligible[h])for(const [i,j] of [[e.i,e.j],[e.j,e.i]]){
+      maxAdjacent[h][i]=Math.max(maxAdjacent[h][i]||0,state.density[h][j]||0);
+      maxDemand[h][i]=Math.max(maxDemand[h][i]||0,e.demand[h]);
+    }
+    const allowRecycle=["observe","recycle","isofunctional"].includes(mode),old=prior?.mode===mode?prior:{},q=[0,1,2].map(h=>finite(old.q?.[h],-1,1,0)),trials=[0,1,2].map(h=>cmInt(old.trials?.[h],255));
+    const best=[];
+    function donor(i,h,demand){
+      let selected=null;
+      for(let from=0;from<3;from++)if(from!==h&&state.density[from][i]>=2&&state.density[from][i]>Math.min(7,maxAdjacent[from][i]||0)){
+        const paid=plan.depositedUnits?.has(from*1024+i)||false,low=maxDemand[from][i]||0;
+        // Avoid repurposing an actively demanded reservoir or starving its
+        // own future renewal. The missing unit was not needed for any link.
+        if((!paid&&!allowRecycle)||(!paid&&demand<low+.035))continue;
+        const score=(paid?2:0)+demand-low+.01*(state.density[from][i]-(maxAdjacent[from][i]||0));
+        if(!selected||score>selected.score)selected={i,from,to:h,paid,score};
+      }
+      return selected;
+    }
+    for(const e of edges){
+      const {i,j}=e;
+      if(!viable[i]||!viable[j]||!(nearMotor[i]||nearMotor[j]))continue;
+      for(let h=0;h<3;h++){
+        const demand=e.demand[h],a=state.density[h][i]||0,b=state.density[h][j]||0,min=Math.min(a,b);
+        if(!e.eligible[h]||min>=7||demand<=.13||state.level[h][i]<4||state.level[h][j]<4||min>=Math.ceil(1+6*demand))continue;
+        evidence.eligible++;
+        const ends=[i,j].filter(x=>(state.density[h][x]||0)===min),moves=ends.map(x=>donor(x,h,demand));
+        if(moves.some(x=>!x))continue;
+        const fresh=moves.filter(x=>x.paid).length,recycled=moves.length-fresh;
+        if(recycled&&mode==="renewal")continue;
+        evidence.proposals++;evidence.renewal+=fresh;evidence.recycle+=recycled;
+        // Learning selects among real load-supported mechanical roles, never
+        // a target anatomy. No reinforcement for predicted gain alone.
+        const learned=["adaptive","recycle","isofunctional","horizon"].includes(mode)?q[h]+.035/Math.sqrt(1+trials[h]):0;
+        const score=need*demand*(1+.1*(7-min))+.06*learned+.02*fresh-.025*recycled;
+        const row={key:e.key,i,j,h,roles:[k(g[i]),k(g[j])],demand:r(demand),before:min,after:min+1,moves,fresh,recycled,score};
+        if(best.length<12||score>best[best.length-1].score){best.push(row);best.sort((a,b)=>b.score-a.score||a.key-b.key||a.h-b.h);if(best.length>12)best.pop();}
+      }
+    }
+    if(!best.length||mode==="observe")return evidence;
+    const chosen=best[0],density=state.density.map(a=>a.slice()),replacement={...state,density};
+    for(const {i,from,to} of chosen.moves){density[from][i]--;density[to][i]++;}
+    const links=connectiveLinks(g,p,net,o,replacement,prepared).links;
+    for(const [key,base] of plan.links)if(base.values.some((x,h)=>(links.get(key)?.values[h]||0)<x))return evidence;
+    if((links.get(chosen.key)?.values[chosen.h]||0)!==chosen.after/7)return evidence;
+    // One unit of pre-existing matrix conversion requires the same local
+    // nutrient work and rounded expense as an ordinary paid deposition.
+    // No new matter is synthesized; if the full matched cycle costs more it
+    // will be vetoed. Fresh redirection uses the already-paid work.
+    const fee=chosen.recycled?Math.ceil((chosen.recycled*CONNECTIVE_UNIT*.01-1e-12)*1e4)/1e4:0;
+    plan.state=replacement;plan.links=links;plan.measureLinks=links;
+    for(const x of chosen.moves)if(!x.paid)plan.work[x.i]=(plan.work[x.i]||0)+CONNECTIVE_UNIT*.6;
+    evidence.applied=true;evidence.trial={...chosen,fee,addedCoefficient:r((chosen.h===0?1.6:chosen.h===1?1.35:1.8)/7)};
+    return evidence;
+  }
+  function differentiationRetained(g,net,ct,trial){
+    return !!trial&&k(g[trial.i])===trial.roles[0]&&k(g[trial.j])===trial.roles[1]&&net.adj[trial.i]?.includes(trial.j)&&Math.min(ct.density[trial.h][trial.i]||0,ct.density[trial.h][trial.j]||0)>=trial.after;
+  }
+  function differentiationOutcome(prior,mode,evidence,t,action,netReturn,stock,view){
+    const old=prior?.mode===mode?prior:{},q=[0,1,2].map(h=>finite(old.q?.[h],-1,1,0)),trials=[0,1,2].map(h=>cmInt(old.trials?.[h],255)),pending=old.pending,trial=evidence?.applied?evidence.trial:null,profile=evidence?.applied?evidence.profile:null;
+    const ct=connectiveRead(view.g,view.raw),adaptive=["adaptive","recycle","isofunctional","horizon"].includes(mode);
+    let update=0,credit=0;
+    if(adaptive&&pending?.tick===t-1&&pending.action===action&&action!==4&&[0,1,2].includes(pending.h)){
+      const retained=differentiationRetained(view.g,view.net,ct,pending),delta=netReturn-pending.netReturn;
+      credit=clamp(!retained?-.16:delta<=0?delta*8:stock>=-.002?delta*8:0,-1,1);
+      q[pending.h]=r(.8*q[pending.h]+.2*credit);update=1;
+    }
+    if(trial&&adaptive)trials[trial.h]=Math.min(255,trials[trial.h]+1);
+    const add=(k,v)=>Math.min(1e9,(old[k]||0)+v);
+    const counts=[0,1,2].map(h=>(old.counts?.[h]||0)+(trial?.h===h?1:0)),profileQ=[0,1,2,3].map(h=>finite(old.profileQ?.[h],-1,1,0)),profileTrials=[0,1,2,3].map(h=>cmInt(old.profileTrials?.[h],255)),pp=old.profilePending;
+    let profileUpdate=0,profileCredit=0;
+    if(["profileAdaptive","profileExact"].includes(mode)&&pp?.tick===t-1&&pp.action===action&&action!==4&&[0,1,2,3].includes(pp.option)){
+      const retained=k(view.g[pp.i])===pp.roles[0]&&k(view.g[pp.j])===pp.roles[1]&&view.net.adj[pp.i]?.includes(pp.j),delta=netReturn-pp.netReturn;
+      profileCredit=clamp(!retained?-.16:delta<=0?delta*8:stock>=-.002&&pp.loadGain>0?delta*8:0,-1,1);
+      profileQ[pp.option]=r(.8*profileQ[pp.option]+.2*profileCredit);profileUpdate=1;
+    }
+    if(profile)profileTrials[profile.option]=Math.min(255,profileTrials[profile.option]+1);
+    return {v:1,mode,q,trials,counts,profileQ,profileTrials,cycles:add("cycles",1),eligible:add("eligible",evidence?.eligible||0),proposals:add("proposals",evidence?.proposals||0),renewalCandidates:add("renewalCandidates",evidence?.renewal||0),recycleCandidates:add("recycleCandidates",evidence?.recycle||0),
+      profileEligible:add("profileEligible",evidence?.profileEligible||0),profileProposals:add("profileProposals",evidence?.profileProposals||0),profileApplied:add("profileApplied",profile?1:0),profileForceSamples:add("profileForceSamples",profile?.forceSamples||0),profileForceDelta:r(add("profileForceDelta",profile?.forceDelta||0)),profileLoadGain:r(add("profileLoadGain",profile?.loadGain||0)),profileUpdates:add("profileUpdates",profileUpdate),profilePositive:add("profilePositive",profileCredit>0?1:0),profileNegative:add("profileNegative",profileCredit<0?1:0),checks:add("checks",evidence?.gate?1:0),costRejected:add("costRejected",evidence?.gate==="expense"?1:0),functionRejected:add("functionRejected",evidence?.gate==="function"?1:0),materialRejected:add("materialRejected",evidence?.gate==="material"?1:0),horizonRejected:add("horizonRejected",evidence?.gate==="horizon"?1:0),horizonCycles:add("horizonCycles",evidence?.horizonCycles||0),
+      applied:add("applied",trial?1:0),renews:add("renews",trial?.fresh||0),recycles:add("recycles",trial?.recycled||0),fee:r(add("fee",trial?.fee||0)),matchedCostDelta:r((old.matchedCostDelta||0)+(evidence?.matchedCostDelta||0)),coefficientGain:r(add("coefficientGain",trial?.addedCoefficient||0)),
+      updates:add("updates",update),positive:add("positive",credit>0?1:0),negative:add("negative",credit<0?1:0),
+      lastProfile:profile?{...profile,tick:t}:old.lastProfile||null,profilePending:profile&&["profileAdaptive","profileExact"].includes(mode)?{...profile,tick:t,action,netReturn}:null,last:trial?{...trial,tick:t}:old.last||null,pending:trial&&adaptive?{...trial,tick:t,action,netReturn}:null};
+  }
+  // Reversible strain-responsive specialization of an existing mixed ECM
+  // contact. Redistribution of the passive tensile/compression coefficients
+  // uses the same matrix; it does not synthesize or consume material. The
+  // normal movement/strain ledger pays for all resulting deformation.
+  function differentiationProfile(g,p,net,o,prepared,phys,plan,prior,mode,t,need){
+    const evidence={profileEligible:0,profileProposals:0,profile:null};
+    if(!["observe","profile","profileAdaptive","profileExact"].includes(mode)||!plan?.enabled||!prepared.work||need<.08||phys.energy<.60||phys.reserve<.085||phys.fatigue>.36)return evidence;
+    const motor=new Set(prepared.paths?.integrated||[]),eligible=[],active=[];
+    for(const i of net.ids){
+      eligible[i]=[5,6].includes(k(g[i]))&&(o.nut[i]||0)>=.80&&(o.waste[i]||0)<.13&&net.adj[i].filter(j=>k(g[j])===6&&(prepared.stiff[j]||0)>=4/7).length>=3;
+      active[i]=Math.max(0,...net.adj[i].filter(j=>motor.has(j)).map(j=>prepared.active[j]||0));
+    }
+    const memory=prior?.mode===mode?prior:{},q=[0,1,2,3].map(h=>finite(memory.profileQ?.[h],-1,1,0)),n=[0,1,2,3].map(h=>cmInt(memory.profileTrials?.[h],255));
+    const best=[];
+    for(const e of plan.links.values()){
+      const {i,j}=e,lig=e.values[0],cart=e.values[2],tendon=e.values[1];
+      if(!eligible[i]||!eligible[j]||lig<2/7||cart<2/7||!(active[i]+active[j]>.015)||Math.max(net.exposure[i],net.exposure[j])<.015)continue;
+      // Repeated load is evidenced by the same paid material and persistence
+      // counters. At least two other rigid support paths remain at both ends.
+      if(plan.state.level[0][i]<3||plan.state.level[0][j]<3||plan.state.level[2][i]<3||plan.state.level[2][j]<3)continue;
+      if(e.compressionFraction>.30||e.tensionFraction>.18)continue;
+      const tension=1.6*lig+1.35*tendon,compression=1.8*cart,delta=.16*Math.min(tension,compression);
+      if(delta<.04)continue;
+      evidence.profileEligible++;
+      // A loaded regime may yield for articulation or harden for support;
+      // in either case the other regime receives the opposite coefficient.
+      const h=e.compressionFraction>.015&&e.tensionFraction===0?0:e.tensionFraction>.015&&e.compressionFraction===0?1:-1;
+      if(h<0)continue;
+      const load=h===0?e.compressionFraction:e.tensionFraction;
+      for(const harden of mode==="profile"?[true]:[false,true]){
+        // Passive strain hardening and strain yielding are alternatives:
+        // the sum of ECM moduli is preserved. The strength stays bounded by
+        // existing paid ligaments/cartilage. No active force is added.
+        const option=h+(harden?2:0),learned=["profileAdaptive","profileExact"].includes(mode)?q[option]+.035/Math.sqrt(1+n[option]):0;
+        const score=need*load*(.3+Math.max(active[i],active[j]))*(.4+Math.max(net.exposure[i],net.exposure[j]))+.02*learned;
+        const row={key:e.key,i,j,roles:[k(g[i]),k(g[j])],h,harden,option,delta:r(delta),tension,compression,rest:e.rest,load:r(load),score};
+        evidence.profileProposals++;
+        if(best.length<24||score>best[best.length-1].score){best.push(row);best.sort((a,b)=>b.score-a.score||a.key-b.key||a.option-b.option);if(best.length>24)best.pop();}
+      }
+    }
+    if(best.length&&mode!=="observe")evidence.profile=best[t%best.length];
+    return evidence;
+  }
+  function differentiationProfileFinish(g,p,net,evidence,motion){
+    const profile=evidence?.profile;
+    if(!profile)return evidence;
+    const {i,j,h,rest}=profile,retained=k(g[i])===profile.roles[0]&&k(g[j])===profile.roles[1]&&net.adj[i]?.includes(j);
+    const d=retained?M.dist(p[i],p[j]):0,loadAfter=retained?(h===0?Math.max(0,(rest-d)/rest):Math.max(0,(d-rest)/rest)):1;
+    return {...evidence,profile:{...profile,retained,loadAfter:r(loadAfter),forceSamples:motion.differentiationSamples||0,forceDelta:r(motion.differentiationForceDelta||0)},applied:!!(retained&&motion.differentiationSamples&&motion.differentiationForceDelta>1e-10)};
+  }
+  const differentiation=Object.freeze({plan:differentiationPlan,profile:differentiationProfile,profileFinish:differentiationProfileFinish,retained:differentiationRetained,outcome:differentiationOutcome});
   // R42 clone-only adaptive joint contacts. Existing paid ligament/cartilage
   // material stays intact; one real support-support interface may become
   // directionally compliant without altering either cell's mineral stock.
@@ -2310,5 +2459,5 @@
     const transport=ids.filter(i=>k(g[i])===3),conduits=transport.reduce((a,i)=>a+net.adj[i].filter(j=>j>i&&k(g[j])===3).length,0);
     return {...integration(g,net,o,isolation).metrics,...(p?{architecture:tissueArchitecture(g,net,o,p)}:{}),supportStrain,skeletalLinks,contractileLinks,motorLinks,attachments,conduits,stiffness:r(stiffness),nutrients:r(ids.reduce((a,i)=>a+(o.nut[i]||0),0)/n),waste:r(ids.reduce((a,i)=>a+(o.waste[i]||0),0)/n),excitation:r(ids.reduce((a,i)=>a+(o.exc[i]||0),0)/n),x:o.h[0],y:o.h[1],z:height(o),distance:o.h[2],lastDistance:o.h[3],work:o.h[4],flux:o.h[5],clearance:o.h[6],intake:o.h[7],contraction:o.h[8],load:o.h[9]};
   }
-  root.AriOrganogenesis=Object.freeze({cellMind,collective,genetics,circulation,endocrine,hepatic,renal,apoptosis,cns,cerebellum,rhythm,locomotor,immune,receptors,skin,connective,joints,developmentalStress,developmentalAffinity,principalFiber,tissueArchitecture,effective,legacy,read,pack,integration,prepare,flow,inspect,habitat,environmentContact,substrateHeight,move,steer,locomote,patches,patchPositions,obstacles,GAITS});
+  root.AriOrganogenesis=Object.freeze({cellMind,collective,genetics,circulation,endocrine,hepatic,renal,apoptosis,cns,cerebellum,rhythm,locomotor,immune,receptors,skin,connective,differentiation,joints,developmentalStress,developmentalAffinity,principalFiber,tissueArchitecture,effective,legacy,read,pack,integration,prepare,flow,inspect,habitat,environmentContact,substrateHeight,move,steer,locomote,patches,patchPositions,obstacles,GAITS});
 })(globalThis);
