@@ -265,6 +265,165 @@
     if(!joint?.protected||!joint.compliance)return true;
     return [joint.i,joint.j].every(i=>net.adj[i].every(j=>{const old=dist(original[i],original[j]),next=dist(trial[i],trial[j]);return next<=CONTACT+1e-9&&next>=Math.max(0,old-1/Q)-1e-9;}));
   }
+  // R44 local passive relaxation of existing tissue. Geometry is changed
+  // only when a quantized pair move releases measured stored compression,
+  // protects the entire contact graph, and fits the preexisting deformation
+  // + membrane-strain expense. No motor force, new cell or matrix is added.
+  const REMODEL_CAP=48,REMODEL_VERIFY=32,REMODEL_DIRECTIONS=[[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]];
+  const remodelRound=x=>Math.round(x*1e9)/1e9;
+  const protectedRole=k=>[2,3,4,5,7].includes(k);
+  function remodelContacts(net,p,next,i,j){
+    for(const h of [i,j]){
+      const before=net.adj[h],other=h===i?j:i,at=next[h];
+      if(Math.abs(at[0])>30||Math.abs(at[1])>30)return false;
+      // Existing contacts are retained, including the passive support link.
+      for(const k of before){const d=dist(at,next[k]),old=dist(p[h],p[k]);if(d>CONTACT+1e-10||d<Math.max(0,old-1/Q)-1e-10)return false;}
+      // No new contact with an unmoved cell, and check the moving partner at
+      // its candidate location (the spatial index still has the old one).
+      if(net.index.query(at,CONTACT).some(k=>k!==h&&k!==other&&!before.includes(k)))return false;
+      if(dist(at,next[other])<=CONTACT&&!before.includes(other))return false;
+    }
+    return true;
+  }
+  function remodelEnergy(g,p,next,net,prepared,links,i,j){
+    let old=0,now=0;
+    for(const h of [i,j])for(const k of net.adj[h]){
+      if(h===j&&k===i)continue;
+      const attachment=links?.get(Math.min(h,k)*1024+Math.max(h,k))?.values||[],rigid=Math.max(prepared.stiff[h]||0,prepared.stiff[k]||0),target=radius(g[h])+radius(g[k])-.025;
+      const elastic=d=>{const delta=d-target;return delta<0?(4.2+3*rigid+1.8*(attachment[2]||0))*delta*delta/2:(.18+1.5*rigid+1.6*(attachment[0]||0)+1.35*(attachment[1]||0))*delta*delta/2;};
+      old+=elastic(dist(p[h],p[k]));now+=elastic(dist(next[h],next[k]));
+    }
+    return old-now;
+  }
+  function remodelLocal(g,p,next,net,i,j,active,strict,budgeted){
+    // Local exact membrane recalculation. All graph edges are unchanged;
+    // only the moving cells and their neighbors have changed clipping planes.
+    const affected=new Set([i,j,...net.adj[i],...net.adj[j]]),shapes=new Map(),exposure=new Map();
+    let strainGain=0,exposureGain=0,surfaceSafe=true;const roleGain=Array(8).fill(0);
+    for(const h of affected){
+      const mask=openMaskFor(net.adj[h],next,h),open=mask.filter(Boolean).length/angles.length,shape=membrane(g,next,net.adj,h,open,mask,true);
+      shapes.set(h,shape);exposure.set(h,shape.surface);
+      strainGain+=net.shapes[h].strain-shape.strain;exposureGain+=shape.surface-net.exposure[h];
+      // Retain surface exchange of metabolic, transport, sensory, repair
+      // and motor cells. Also preserve highly exposed support/skin surfaces.
+      const role=kind(g[h]),delta=shape.surface-net.exposure[h];roleGain[role]+=delta;
+      // The strict arm is per-cell nondecreasing. The balanced arm permits
+      // only small local redistribution while requiring each functional
+      // role's total exposed area to be nondecreasing, with no contact loss.
+      if((protectedRole(role)||net.exposure[h]>.20)&&delta<-(strict?1e-10:.016))surfaceSafe=false;
+    }
+
+    // Charge the actual center-preserving mean travel of the two cells, even
+    // though that deformation receives no immediate world-travel credit.
+    const movement=(dist(p[i],next[i])+dist(p[j],next[j]))/net.ids.length;
+    const costDelta=.001*movement-.002*active*strainGain/net.ids.length;
+    // Budgeted clone arm permits a tiny raw expense proposal, fully
+    // charged by the ordinary ledger; the runtime must reject any increase
+    // in the actual full-cycle charge or loss of measured capability.
+    if(costDelta>(budgeted?.000005:1e-12))return {ok:false,reason:"expense"};
+    if(!surfaceSafe||exposureGain<-1e-10||(!strict&&roleGain.some((v,k)=>protectedRole(k)&&v<-1e-10)))return {ok:false,reason:"surface"};
+    // Accurate pressure for affected cells and their surrounding contacts.
+    // A membrane change also affects its unchanged neighbor's overlap load.
+    const impacted=new Set(affected);for(const h of affected)for(const k of net.adj[h])impacted.add(k);
+    const shapeAt=h=>shapes.get(h)||net.shapes[h];
+    let beforePressure=0,afterPressure=0,pairBefore=0,pairAfter=0;
+    for(const h of impacted){
+      let load=0;
+      for(const k of net.adj[h]){
+        const dx=next[k][0]-next[h][0],dy=next[k][1]-next[h][1],dz=z(next[k])-z(next[h]),d=Math.hypot(dx,dy,dz),base=radius(g[h])+radius(g[k]);
+        const target=d>.001?radius(g[h])*radial(shapeAt(h),dx/d,dy/d,dz/d)+radius(g[k])*radial(shapeAt(k),-dx/d,-dy/d,-dz/d):base;
+        load+=.35*Math.max(0,base-d)+.65*Math.max(0,target-d);
+      }
+      load=clamp(load);beforePressure+=net.pressure[h];afterPressure+=load;
+      if(protectedRole(kind(g[h]))&&load>net.pressure[h]+1/Q+1e-10)return {ok:false,reason:"load"};
+      if(h===i||h===j){pairBefore+=net.pressure[h];pairAfter+=load;}
+    }
+    if(beforePressure-afterPressure<=1e-8||pairAfter>pairBefore+1e-10)return {ok:false,reason:"load"};
+    return {ok:true,costDelta,movement,strainGain,exposureGain,pressureGain:beforePressure-afterPressure,pairBefore,pairAfter};
+  }
+  function passiveRemodel(g,p,net,organ,prepared,phys,links,prior,mode,t){
+    const empty={eligible:0,proposals:0,verified:0,feasible:0,surface:0,expense:0,load:0,topology:0,applied:false};
+    if(!mode||!prepared.work||phys.need<.08||phys.energy<.60||phys.reserve<.085||phys.fatigue>.36)return {p,net,evidence:empty};
+    const integrated=new Set(prepared.paths.integrated),supply=i=>(organ.nut[i]||0)>=.74&&(organ.waste[i]||0)<.16,
+      safe=i=>i!==C&&[1,5,6].includes(kind(g[i]))&&supply(i)&&net.adj[i].length>=2,
+      motor=i=>Math.max(0,...net.adj[i].map(j=>integrated.has(j)?(prepared.active[j]||0):0));
+    const available=[],active=clamp((phys.energy-.18)/.5),rank=prior?.lastPair?.tick>=t-3?prior.lastPair:null;
+    const motorNeed=[],usable=[];
+    for(const i of net.ids)if(safe(i)){usable[i]=true;motorNeed[i]=motor(i);}
+    for(const i of net.ids)if(usable[i])for(const j of net.adj[i])if(j>i&&usable[j]){
+      if(rank&&rank.i===i&&rank.j===j)continue;
+      const work=Math.max(motorNeed[i]||0,motorNeed[j]||0);if(work<=.005)continue;
+      const target=radius(g[i])+radius(g[j])-.025,d=dist(p[i],p[j]),compression=target-d;
+      if(compression<.035||Math.max(net.pressure[i],net.pressure[j])<.12)continue;
+      const load=Math.max(prepared.load[i]||0,prepared.load[j]||0),score=phys.need*compression*(.3+.7*load)*(.4+.6*work);
+      empty.eligible++;
+      const record={i,j,score,work,compression};
+      if(available.length<REMODEL_CAP||score>available[available.length-1].score){available.push(record);available.sort((a,b)=>b.score-a.score||a.i-b.i||a.j-b.j);if(available.length>REMODEL_CAP)available.pop();}
+    }
+    // Reuse the ordinary solved pose. Only one symmetric XY pair can change,
+    // without moving its center, on this nongrowth-compatible research step.
+    const best=[];
+    for(const {i,j,score,work,compression} of available){
+      const vector=[p[j][0]-p[i][0],p[j][1]-p[i][1]];
+      if(Math.hypot(...vector)<.04)continue;
+      for(const [x,y] of REMODEL_DIRECTIONS){
+        if(x*vector[0]+y*vector[1]<=0)continue;
+        const next=p.slice();next[i]=[p[i][0]-x/Q,p[i][1]-y/Q,z(p[i])];next[j]=[p[j][0]+x/Q,p[j][1]+y/Q,z(p[j])];
+        if(!remodelContacts(net,p,next,i,j)){empty.topology++;continue;}
+        const gain=remodelEnergy(g,p,next,net,prepared,links,i,j);
+        if(gain<=1e-8)continue;
+        empty.proposals++;
+        const priority=gain*(.5+score)*(.8+.2*work);
+        if(best.length<REMODEL_VERIFY||priority>best[best.length-1].priority){best.push({i,j,next,gain,priority,work,compression});best.sort((a,b)=>b.priority-a.priority||a.i-b.i||a.j-b.j);if(best.length>REMODEL_VERIFY)best.pop();}
+      }
+    }
+    const feasible=[];
+    for(const a of best){
+      empty.verified++;
+      const v=remodelLocal(g,p,a.next,net,a.i,a.j,active,mode==="strict",(mode==="guarded"||mode==="isofunctional"));
+      if(!v.ok){empty[v.reason]++;continue;}
+      feasible.push({...a,...v});empty.feasible++;
+    }
+    if(!feasible.length)return {p,net,evidence:empty};
+    // Two local policies share the exact same safety/expense envelope.
+    // Learn whether pressure relief or motor-adjacent stress release yields
+    // better realized resource return, never giving reward for distance alone.
+    const objectives=[a=>a.pressureGain+a.strainGain*.20,a=>a.gain*(.5+a.work)+.10*a.pressureGain];
+    const q=[0,1].map(i=>clamp(Number(prior?.q?.[i])||0,-1,1)),trials=[0,1].map(i=>clamp(Number(prior?.trials?.[i])||0,0,255));
+    const objective=(mode==="adaptive"||(mode==="guarded"||mode==="isofunctional"))?(trials[0]===0?0:trials[1]===0?1:(q[0]+.06*Math.sqrt(Math.log(trials[0]+trials[1]+2)/(1+trials[0]))>=q[1]+.06*Math.sqrt(Math.log(trials[0]+trials[1]+2)/(1+trials[1]))?0:1)):0;
+    const chosen=feasible.reduce((a,b)=>objectives[objective](b)>objectives[objective](a)?b:a);
+    const commit=mode!=="observe";
+    const trial={i:chosen.i,j:chosen.j,roles:[kind(g[chosen.i]),kind(g[chosen.j])],objective,elasticGain:remodelRound(chosen.gain),pressureGain:remodelRound(chosen.pressureGain),strainGain:remodelRound(chosen.strainGain),exposureGain:remodelRound(chosen.exposureGain),pairBefore:remodelRound(chosen.pairBefore),pairAfter:remodelRound(chosen.pairAfter),movement:remodelRound(chosen.movement),costDelta:remodelRound(chosen.costDelta)};
+    if(!commit)return {p,net,evidence:{...empty,trial}};
+    // Build the exact persisted graph once for the accepted candidate.
+    // The local checks plus equal/opposite displacements certify unchanged
+    // topology; assert again before making the new pose visible to tissue.
+    const nextNet=graph(g,chosen.next);
+    if(nextNet.contacts!==net.contacts||[chosen.i,chosen.j].some(i=>nextNet.adj[i].length!==net.adj[i].length||net.adj[i].some(j=>!nextNet.adj[i].includes(j))))return {p,net,evidence:{...empty,topology:empty.topology+1,trial}};
+    return {p:chosen.next,net:nextNet,evidence:{...empty,applied:true,trial},movement:chosen.movement};
+  }
+  function remodelOutcome(old,mode,evidence,t,action,netReturn,stock){
+    const prior=old?.mode===mode?old:{},q=[0,1].map(i=>clamp(Number(prior.q?.[i])||0,-1,1)),trials=[0,1].map(i=>clamp(Number(prior.trials?.[i])||0,0,255));
+    const p=prior.pending,monitor=evidence?.monitor,trial=evidence?.applied?evidence.trial:null;
+    let credit=0,updated=0;
+    if((mode==="adaptive"||(mode==="guarded"||mode==="isofunctional"))&&p?.tick===t-1&&p.action===action&&action!==4&&monitor?.i===p.i&&monitor?.j===p.j&&[0,1].includes(p.objective)){
+      const delta=netReturn-p.netReturn;
+      credit=clamp(!monitor.retained?-.16:delta<=0?8*delta:monitor.pairPressure<=p.pairAfter+1/Q&&stock>=-.002?8*delta:0,-1,1);
+      q[p.objective]=remodelRound(.8*q[p.objective]+.2*credit);updated=1;
+    }
+    if((mode==="adaptive"||(mode==="guarded"||mode==="isofunctional"))&&trial)trials[trial.objective]=Math.min(255,trials[trial.objective]+1);
+    const add=(k,v)=>Math.min(1e9,(prior[k]||0)+v);
+    return {v:1,mode,q,trials,cycles:add("cycles",1),stalled:add("stalled",evidence?.stalled?1:0),eligible:add("eligible",evidence?.eligible||0),proposals:add("proposals",evidence?.proposals||0),verified:add("verified",evidence?.verified||0),feasible:add("feasible",evidence?.feasible||0),surface:add("surface",evidence?.surface||0),expense:add("expense",evidence?.expense||0),load:add("load",evidence?.load||0),topology:add("topology",evidence?.topology||0),
+      budgetChecks:add("budgetChecks",evidence?.gate?1:0),budgetRejected:add("budgetRejected",evidence?.gate==="expense"?1:0),functionRejected:add("functionRejected",evidence?.gate==="function"?1:0),budgetAccepted:add("budgetAccepted",evidence?.gate==="pass"?1:0),matchedCostDelta:remodelRound((prior.matchedCostDelta||0)+(evidence?.matchedCostDelta||0)),
+      applied:add("applied",trial?1:0),pressureGain:remodelRound(add("pressureGain",trial?.pressureGain||0)),strainGain:remodelRound(add("strainGain",trial?.strainGain||0)),costDelta:remodelRound((prior.costDelta||0)+(trial?.costDelta||0)),movement:remodelRound(add("movement",trial?.movement||0)),monitored:add("monitored",monitor?1:0),retained:add("retained",monitor?.retained?1:0),
+      creditUpdates:add("creditUpdates",updated),positive:add("positive",credit>0?1:0),negative:add("negative",credit<0?1:0),
+      lastPair:trial?{i:trial.i,j:trial.j,tick:t}:prior.lastPair||null,lastTrial:trial||null,pending:(mode==="adaptive"||(mode==="guarded"||mode==="isofunctional"))&&trial?{...trial,tick:t,action,netReturn}:null};
+  }
+  function remodelMonitor(g,net,pending,t){
+    if(!pending||pending.tick!==t-1)return null;
+    const {i,j,roles}=pending,retained=kind(g[i])===roles[0]&&kind(g[j])===roles[1]&&!!net.adj[i]?.includes(j);
+    return {i,j,retained,pairPressure:retained?net.pressure[i]+net.pressure[j]:2};
+  }
   function relax(g,p,e,noise,cues,energy,isolateRepair,org=null,adaptive=true,initialGraph=null){
     const list=ids(g);p=p.map(a=>[a[0],a[1],z(a)]);const original=p.map(a=>a.slice()),initial=initialGraph||graph(g,p,true,adaptive);
     // Local matrix production/decay. Matrix increases adhesion and limits motion.
@@ -414,5 +573,5 @@
     if(externalMobility&&movement<1e-10&&Math.hypot(...drift)<1e-10&&practiceDeformation===0){externalReaction.fill(0);externalCell.length=0;if(externalDirectional)externalDirectional.length=0;}
     return {p,e:matrix,movement,drift,...(joint?{jointForceSamples,jointForceDelta,...(jointFlex?{jointFlex:{accepted:jointFlex.accepted,proposed:jointFlex.proposed,residual:jointFlex.residual}}:{})}:{}),...(biomechanics?{biomechanics}:{}),...(externalMobility?{externalReaction,externalCell,...(selection?{externalDirectional}:{})}:{}),...(tree||practiceDeformation>0?{localConstraint:true,localMotion:localMotionEvidence,practiceDeformation}:{}),...(localGrip?{contactReaction:reaction,contactContrast:weight?contrast/weight:0}:{})};
   }
-  root.AriMechanogenesis=Object.freeze({CONTACT,spatial,ids,read,pack,graph,connected,connectedAll,relax,protectedLocalMotion:localMotion,jointPairFlex,protectedJointPose,dist,radius,radial,quant,quantZ});
+  root.AriMechanogenesis=Object.freeze({CONTACT,spatial,ids,read,pack,graph,connected,connectedAll,relax,protectedLocalMotion:localMotion,jointPairFlex,protectedJointPose,passiveRemodel,remodelOutcome,remodelMonitor,dist,radius,radial,quant,quantZ});
 })(globalThis);

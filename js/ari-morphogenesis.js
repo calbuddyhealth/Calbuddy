@@ -253,8 +253,22 @@
     const connectiveWork=CT.plan(g,raw.p,initialNet,organ,prepared,p,b.connective,material,isolation,t,connective);
     material-=connectiveWork.matter;spent+=connectiveWork.cost;
     const jointPlan=p.jointMode&&developmental&&connectiveWork.enabled&&!isolation?O.joints.plan(g,raw.p,initialNet,organ,prepared,p,connectiveWork.links,s.live.jointLab,p.jointMode,action,t,p.jointNeed):null;
-    const motion=M.relax(g,raw.p,raw.e,noise,cues,workEnergy,isolation===5,{...prepared,isolateSupport:isolation===6,skinSeal:covering.gates?.seal,connectiveLinks:connectiveWork.links,...(jointPlan?.contact?{jointContact:jointPlan.contact}:{})},adaptive,initialNet),pos=motion.p,matrix=motion.e,net=M.graph(g,pos,true,adaptive);
-    const jointEvidence=jointPlan?O.joints.finish(g,pos,net,jointPlan,motion):null;
+    const motion=M.relax(g,raw.p,raw.e,noise,cues,workEnergy,isolation===5,{...prepared,isolateSupport:isolation===6,skinSeal:covering.gates?.seal,connectiveLinks:connectiveWork.links,...(jointPlan?.contact?{jointContact:jointPlan.contact}:{})},adaptive,initialNet),matrix=motion.e;
+    let pos=motion.p,net=M.graph(g,pos,true,adaptive),bodyMovement=motion.movement,remodelEvidence=null;
+    // Existing successful mechanics have absolute precedence. The optional
+    // remodeling trial happens AFTER the ordinary solve and never enters the
+    // locomotion/rhythm/motor learner as additional thrust or drift.
+    if(p.remodelMode&&developmental&&adaptive&&connectiveWork.enabled&&!isolation&&action!==4&&p.energy>.60&&p.reserve>=.085&&p.fatigue<.36){
+      const old=s.live.remodelLab?.mode===p.remodelMode?s.live.remodelLab:null,monitor=M.remodelMonitor(g,net,old?.pending,t);
+      const stalled=motion.movement<1e-9&&!motion.practiceDeformation;
+      remodelEvidence={stalled,monitor};
+      if(stalled){
+        const trial=M.passiveRemodel(g,pos,net,organ,prepared,{...p,need:p.remodelNeed},connectiveWork.links,old,p.remodelMode,t);
+        remodelEvidence={...remodelEvidence,...trial.evidence};
+        if(trial.evidence.applied){pos=trial.p;net=trial.net;bodyMovement+=trial.movement;}
+      }
+    }
+    const jointEvidence=jointPlan?O.joints.finish(g,motion.p,pos===motion.p?net:M.graph(g,motion.p,true,adaptive),jointPlan,motion):null;
     const corridorEnabled=p.corridorMode&&developmental&&connectiveWork.enabled&&!isolation&&action!==4&&p.energy>.60&&p.reserve>=.085&&p.fatigue<.36;
     const corridorPrior=corridorEnabled&&s.live.corridorLab?.mode===p.corridorMode?s.live.corridorLab:null;
     const corridorTrack=corridorPrior?.track?.until>=t?corridorPrior.track:null;
@@ -281,7 +295,7 @@
     const mechanical=developmental?O.developmentalStress(g,pos,net,organ,action):null;
     const localFitness=i=>G.fitness(flow,net,i)+(developmental?.14*clamp((initialNet.pressure[i]||0)-(net.pressure[i]||0),-.5,.5):0);
     const local={stiff:prepared.stiff,exc:prepared.exc,nut:flow.nut,waste:flow.waste,h:[...movement.slice(0,4),prepared.work,flow.flux,flow.clearance,flow.intake,prepared.contraction,r(net.ids.reduce((a,i)=>a+prepared.load[i],0)/n),movement[4]]};
-    spent+=.001*motion.movement+.002*clamp((p.energy-.18)/.5)*net.ids.reduce((a,i)=>a+net.shapes[i].strain,0)/n+prepared.work+prepared.mineralCost+.003*movement[3];
+    spent+=.001*bodyMovement+.002*clamp((p.energy-.18)/.5)*net.ids.reduce((a,i)=>a+net.shapes[i].strain,0)/n+prepared.work+prepared.mineralCost+.003*movement[3];
     const cog=p.cognitive||{work:0,gap:0,memory:0};
     const needs=[
       clamp(.23+Math.max(0,.81-p.energy)*1.4+Math.max(0,.20-p.reserve)*.9-stats.metabolism*.24+.18*(1-stats.metabolism)),
@@ -444,7 +458,7 @@
 
     }
     const remaining=Math.max(0,b.remaining-1);
-    return {locomotion,...(corridorEvidence?{corridorEvidence}:{}),...(jointEvidence?{jointEvidence}:{}),...(p.intrinsicAnatomy>0?{intrinsic:{jointChanges:prepared.intrinsicJointChanges||0,growthChanges:intrinsicGrowthChanges,roleChanges:intrinsicRoleChanges}}:{}),environmentalWear:flow.environmentalWear||0,savings:flow.maintenanceSaved,body:{...b,...(loco&&(b.loco||loco.active)?{loco:LOCO.pack(next,loco.state)}:{}),...(b.rhythm||rhythmWork.state.level.some(v=>v>0)||rhythmWork.state.t[3]?{rhythm:RH.pack(next,rhythmWork.state)}:{}),...(b.cerebellum||coordination.state.level.some(v=>v>0)||coordination.state.t[6]?{cerebellum:CB.pack(next,coordination.state)}:{}),...(b.connective||connectiveWork.state.level.some(a=>a.some(v=>v>0))||connectiveWork.state.t[4]?{connective:CT.pack(next,connectiveWork.state)}:{}),...(b.skin||covering.state.level.some(x=>x>0)||covering.state.t[10]?{skin:SKIN.pack(next,covering.state)}:{}),...(senseState&&(b.rec||senseState.level.some(x=>x>0)||senseState.t[15])?{rec:SENSE.pack(next,senseState)}:{}),...(immuneState&&(b.imm||immuneState.level.some(x=>x>0)||immuneState.t[7])?{imm:IMM.pack(next,immuneState)}:{}),...(brain&&(b.cns||brain.level.some(x=>x>0)||brain.t[13])?{cns:CNS.pack(next,brain)}:{}),...(kidney&&(b.renal||kidney.level.some(x=>x>0))?{renal:R.pack(next,kidney)}:{}),...(death&&(b.apo||death.damage.some(x=>x>0)||death.t[1])?{apo:AP.pack(next,death)}:{}),...(liver&&(b.hep||liver.level.some(x=>x>0)||liver.units.some(x=>x>0))?{hep:H.pack(next,liver)}:{}),...(hormone&&(b.endo||hormone.state.m.some(x=>x>0))?{endo:E.pack(next,hormone.state)}:{}),...(circ&&(circ.candidateGroups||circ.pulseCycles||b.circ)?{circ:O.circulation.pack(circ)}:{}),grid:encode(next),mech:M.pack(next,pos,matrix,motion.movement),org:O.pack(next,local),cellMind:CM.pack(next,learned.state),collective:CS.pack(next,collective.state),genetics:G.pack(next,genes),material:r(material),births,losses,specialized,needs:needs.map(r),lastMatter:matter,lastGrowth:grew,lastEnergy:r(spent),isolation:remaining?b.isolation:0,remaining},cost:r(spent)};
+    return {locomotion,...(remodelEvidence?{remodelEvidence}:{}),...(corridorEvidence?{corridorEvidence}:{}),...(jointEvidence?{jointEvidence}:{}),...(p.intrinsicAnatomy>0?{intrinsic:{jointChanges:prepared.intrinsicJointChanges||0,growthChanges:intrinsicGrowthChanges,roleChanges:intrinsicRoleChanges}}:{}),environmentalWear:flow.environmentalWear||0,savings:flow.maintenanceSaved,body:{...b,...(loco&&(b.loco||loco.active)?{loco:LOCO.pack(next,loco.state)}:{}),...(b.rhythm||rhythmWork.state.level.some(v=>v>0)||rhythmWork.state.t[3]?{rhythm:RH.pack(next,rhythmWork.state)}:{}),...(b.cerebellum||coordination.state.level.some(v=>v>0)||coordination.state.t[6]?{cerebellum:CB.pack(next,coordination.state)}:{}),...(b.connective||connectiveWork.state.level.some(a=>a.some(v=>v>0))||connectiveWork.state.t[4]?{connective:CT.pack(next,connectiveWork.state)}:{}),...(b.skin||covering.state.level.some(x=>x>0)||covering.state.t[10]?{skin:SKIN.pack(next,covering.state)}:{}),...(senseState&&(b.rec||senseState.level.some(x=>x>0)||senseState.t[15])?{rec:SENSE.pack(next,senseState)}:{}),...(immuneState&&(b.imm||immuneState.level.some(x=>x>0)||immuneState.t[7])?{imm:IMM.pack(next,immuneState)}:{}),...(brain&&(b.cns||brain.level.some(x=>x>0)||brain.t[13])?{cns:CNS.pack(next,brain)}:{}),...(kidney&&(b.renal||kidney.level.some(x=>x>0))?{renal:R.pack(next,kidney)}:{}),...(death&&(b.apo||death.damage.some(x=>x>0)||death.t[1])?{apo:AP.pack(next,death)}:{}),...(liver&&(b.hep||liver.level.some(x=>x>0)||liver.units.some(x=>x>0))?{hep:H.pack(next,liver)}:{}),...(hormone&&(b.endo||hormone.state.m.some(x=>x>0))?{endo:E.pack(next,hormone.state)}:{}),...(circ&&(circ.candidateGroups||circ.pulseCycles||b.circ)?{circ:O.circulation.pack(circ)}:{}),grid:encode(next),mech:M.pack(next,pos,matrix,bodyMovement),org:O.pack(next,local),cellMind:CM.pack(next,learned.state),collective:CS.pack(next,collective.state),genetics:G.pack(next,genes),material:r(material),births,losses,specialized,needs:needs.map(r),lastMatter:matter,lastGrowth:grew,lastEnergy:r(spent),isolation:remaining?b.isolation:0,remaining},cost:r(spent)};
   }
   function setLimit(b,limit){return LIMITS.includes(limit)?{...b,limit}:b;}
   function isolate(b,k){return [2,3,4,5,6,7].includes(k)?{...b,isolation:k,remaining:12}:{...b,isolation:0,remaining:0};}
