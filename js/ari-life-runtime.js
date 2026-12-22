@@ -351,10 +351,11 @@
     const baseline=(sector===favored?.83:.12+.13*base.noise(s.seed,epoch,sector+11))+.12*base.noise(s.seed,t,sector);
     return clamp(baseline*patch.fertility*seasonal*patch.available*(environment==="scarcity"?.48:1)*habitatFor(s,t,environment,sector).resourceScale);
   }
-  function advanceEcology(s,action,harvest,dormant,environment="stable"){
+  function advanceEcology(s,action,harvest,dormant,environment="stable",locality=false){
     if(dormant)return s.live.eco||"____";
     return ecology(s).patches.map((patch,i)=>{
-      const regenerated=Math.min(1,patch.available+patch.regrowth*habitatFor(s,s.tick+1,environment,i).regrowthScale);
+      const pressure=habitatFor(s,s.tick+1,environment,i);
+      const regenerated=Math.min(1,patch.available+patch.regrowth*pressure.regrowthScale*(locality?1-.65*pressure.pressure:1));
       const consumed=action===i?Math.max(0,harvest)*1.05:0;
       return NAV_ALPHABET[Math.round(clamp(regenerated-consumed)*63)];
     }).join("");
@@ -390,7 +391,9 @@
     const habitat=root.AriOrganogenesis.habitat({h:[f.x,f.y,0,0,0,0,0,0,0,0,f.z]},action,f.n,locality);
     const stress=cognitiveActive?habitatFor(s,t,environment,4):null;
     if(stress&&action!==4)stress.resourceScale=habitatFor(s,t,environment,action).resourceScale;
-    const ambient=(.019+.007*base.noise(s.seed,t,31))*ecology(s).ambientScale*(scarcity?.32:1)*(stress?.ambientScale??1);
+    // Opt-in locality research: reduce diffuse intake under existing habitat pressure.
+    const ecoPressure=locality&&stress?stress.pressure:0;
+    const ambient=(.019+.007*base.noise(s.seed,t,31))*ecology(s).ambientScale*(scarcity?.32:1)*(stress?.ambientScale??1)*(1-.35*ecoPressure);
     const activity=mode===null?1:MET_ACTIVITY[mode];
     const harvest=(rest?0:resource*(.077+(l.traits[0]-.5)*.01)*(1+.30*f.metabolism)*habitat.access)*(.68+.32*activity);
     const cognitive=cognitiveDemand(s,cognitiveActive);
@@ -588,7 +591,7 @@
       pred[a][1]=round(clamp(pred[a][1]+.045*e,-.5,.5));
       memory[a]=round(clamp(memory[a]+.24*(actual-memory[a])));discoveries+=visits[a]===0?1:0;visits[a]++;
     }
-    const live={...l,met:metPlan?learnMet(s,metPlan,p,choice.predictedNet):l.met,eco:advanceEcology(s,a,p.harvest,dormant,environment),...(l.hab?{hab:recordHabitat(s,p,development,dormant)}:{}),cx:advanceCx(working.live.cx,p.cognitive,dormant,choice.embodied,after),nav:development?updateNav(s,development,gait,a,p.harvest):l.nav,body:development?.body??l.body,comm:comm.comm,languageEffects:choice.languageEligible?[Math.min(1e7,l.languageEffects[0]+1),Math.min(1e7,l.languageEffects[1]+(choice.languageChanged?1:0))]:l.languageEffects,semi:signs.step(l.semi,s.seed,t,{dormant,available:signalAvailable&&!thinking}),lastCycleAt:now,reserve:p.reserve,fatigue:p.fatigue,drive:round(after),forecastError:error,
+    const live={...l,met:metPlan?learnMet(s,metPlan,p,choice.predictedNet):l.met,eco:advanceEcology(s,a,p.harvest,dormant,environment,locality),...(l.hab?{hab:recordHabitat(s,p,development,dormant)}:{}),cx:advanceCx(working.live.cx,p.cognitive,dormant,choice.embodied,after),nav:development?updateNav(s,development,gait,a,p.harvest):l.nav,body:development?.body??l.body,comm:comm.comm,languageEffects:choice.languageEligible?[Math.min(1e7,l.languageEffects[0]+1),Math.min(1e7,l.languageEffects[1]+(choice.languageChanged?1:0))]:l.languageEffects,semi:signs.step(l.semi,s.seed,t,{dormant,available:signalAvailable&&!thinking}),lastCycleAt:now,reserve:p.reserve,fatigue:p.fatigue,drive:round(after),forecastError:error,
       activation:choice.activation,pred,lastChoice:a,lastAmbient:p.ambient,lastHarvest:p.harvest,lastCost:p.cost,
       dormantCycles:l.dormantCycles+(dormant?1:0),activeCycles:l.activeCycles+(dormant?0:1),thinkingCycles:l.thinkingCycles+(!dormant&&thinking?1:0),
       restCycles:l.restCycles+(!dormant&&rest?1:0),forageCycles:l.forageCycles+(!dormant&&!rest?1:0),remaining:dormant?l.remaining:Math.max(0,l.remaining-1)};
