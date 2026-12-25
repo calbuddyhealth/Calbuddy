@@ -302,7 +302,7 @@
     const access=diffuse*(1-dependence)+localized*dependence;
     // Research: replace part of the long-range floor with a near-field capture
     // envelope. Young bodies still receive their original diffuse protection.
-    const proximity=clamp(1-(d-1.25)/6),capture=locality?access*(1-.55*dependence*(1-proximity)):access;
+    const proximity=clamp(1-(d-1.25)/6),capture=locality?access*(1-clamp(Number(locality))*dependence*.92*(1-proximity**2)):access;
     return {access:capture,dependence,distance:d,proximity,traction:1-.35*Math.max(0,...obstacles.map(([a,b,c])=>clamp(1-(Math.hypot(x-a,y-b,z)-c)/2)))};
   }
   // Reduced-order overdamped habitat: viscosity and porous substrate contact
@@ -417,7 +417,7 @@
         const blend=.18+.18*(prepared.externalPreference||0),mag=Math.hypot(dx,dy,dz),d=[dx+blend*v[0],dy+blend*v[1],dz+blend*v[2]],dm=Math.hypot(...d);
         if(mag>0&&dm>0){
           const q=d.map(x=>x*Math.min(1,mag/dm)),candidate=move(o,...q);
-          const selection=prepared.selection,opportunityOk=!selection||!(selection.mask&1)||habitat({h:[candidate[0],candidate[1],0,0,0,0,0,0,0,0,candidate[4]]},action,n,true).access>=habitat({h:[movement[0],movement[1],0,0,0,0,0,0,0,0,movement[4]]},action,n,true).access;
+          const selection=prepared.selection,opportunityOk=!selection||!(selection.mask&1)||habitat({h:[candidate[0],candidate[1],0,0,0,0,0,0,0,0,candidate[4]]},action,n,selection.locality??true).access>=habitat({h:[movement[0],movement[1],0,0,0,0,0,0,0,0,movement[4]]},action,n,selection.locality??true).access;
           if(opportunityOk&&candidate[3]<=movement[3]&&goalProgress(candidate)>goalProgress(movement)+.0001){[dx,dy,dz]=q;movement=candidate;physicalAccepted=true;physicalThrust=blend*reactionMagnitude;}
         }
       }
@@ -425,6 +425,17 @@
       // When no usable external reaction exists, do not silently substitute
       // the target-directed motor force in this research arm.
       const mag=Math.hypot(...drift),q=mag>.42?drift.map(x=>x*.42/mag):drift;[dx,dy,dz]=q;movement=move(o,...q);
+    }
+    // Research-only reduced-order gravity: spatially varying downward load.
+    // Apply after the motor proposal; passive settling is not credited as thrust.
+    if(prepared.selection?.mode==="research"&&(prepared.selection.mask&2)){
+      const gravity=.5+.5*Math.sin(.47*o.h[0]+.31*o.h[1]);
+      const floor=substrateHeight(movement[0],movement[1]);
+      const drop=Math.min(.035*(prepared.selection.locality??1)*(.5+gravity),Math.max(0,movement[4]-floor));
+      if(drop>0){
+        const settled=move({h:[movement[0],movement[1],movement[2],0,0,0,0,0,0,0,movement[4]]},0,0,-drop);
+        movement=[settled[0],settled[1],movement[2],movement[3],settled[4]];
+      }
     }
     const progress=goalProgress(movement);
     return {movement,attempted:r(Math.hypot(dx,dy,dz)),progress:r(progress),thrust:r(contactOnly||prepared.environmentPhysics==="reaction"?physicalThrust:thrust),...(prepared.environmentPhysics?{external:{reactionMagnitude,alignment:reactionNorm?clamp(rawReaction.reduce((a,x,i)=>a+x*axis[i],0)/reactionNorm,-1,1):0,physicalAccepted,physicalThrust}}:{}),...(prepared.locomotorGrip?{reactionAlignment:r(reactionAlignment)}:{}),motorCost:r(prepared.work+.003*movement[3])};
@@ -660,7 +671,7 @@
     // There is intentionally no prescribed body front or fixed foot.
     let anchored=0,released=0,sumGrip=0,meanResistance=0,tracked=0;
     const externalMobility=p.environmentPhysics?[]:null,externalContacts=p.environmentPhysics?[]:null;let tractionSum=0,supportSum=0,viscositySum=0;
-    const mask=Number.isInteger(p.selectionMask)?p.selectionMask&15:0,select=mask&&p.environmentPhysics&&action!==4?{mask,mode:p.selectionMode,context:[],pattern:[],terrainMin:1,terrainMax:0,harvest:p.harvest||0,captureRate:p.captureRate||0,priorAccess:habitat(o,action,net.ids.length,!!(mask&1)).access,action}:null;
+    const mask=Number.isInteger(p.selectionMask)?p.selectionMask&15:0,select=mask&&p.environmentPhysics&&action!==4?{mask,mode:p.selectionMode,context:[],pattern:[],terrainMin:1,terrainMax:0,harvest:p.harvest||0,captureRate:p.captureRate||0,locality:p.locality,priorAccess:habitat(o,action,net.ids.length,p.locality??!!(mask&1)).access,action}:null;
     const archive=select?(state.selection||[0,0,0,0,0,0,0,0,0,...selectionValues()]):null;
     for(const i of net.ids){
       const role=k(g[i]);if(!locoRole(role))continue;
@@ -783,7 +794,7 @@
     if(work.selection){
       const q=work.selection,a=state.selection||[0,0,0,0,0,0,0,0,0,...selectionValues()],external=locomotion.external,
         committed=!!external?.physicalAccepted&&!(motion.practiceDeformation>0)&&locomotion.movement[3]>0,
-        arrived=locomotion.movement,locality=!!(q.mask&1),
+        arrived=locomotion.movement,locality=q.locality??!!(q.mask&1),
         afterAccess=habitat({h:[arrived[0],arrived[1],0,0,0,0,0,0,0,0,arrived[4]]},q.action,net.ids.length,locality).access,
         // Same-field opportunity at actual accepted position vs prior position;
         // this is potential future harvest, NEVER credited as actual intake.
@@ -2544,6 +2555,8 @@
     if(liver)clearance+=liver.clearance;
     const kidney=renalOptions?renalProcess(g,surface?{...net,exposure:net.exposure.map((x,i)=>x*(surface.outlet[i]??1))}:net,nut,waste,p,isolation,renalOptions.prior,hormones):null;
     if(kidney)clearance+=kidney.clearance;
+    // Internal hepatic and immune processing does not enter the habitat.
+    let excreted=kidney?.clearance||0;
     for(const i of ids){
       const choice=policy?.[i],exchange=choice===1&&isolation!==3&&net.adj[i].length>0,clear=choice===2&&isolation!==5&&waste[i]>.015;
       const response=hormones?.responses[i]||[0,0,0],conserve=response[0],repairDrive=response[1];
@@ -2560,7 +2573,7 @@
       const ordinary=Math.min(waste[i],baseClear+coordinated);skinRestrictedClearance+=Math.max(0,Math.min(waste[i],baseClear+coordinated+surfaceClear*(1-(surface?.outlet[i]??1))*factor)-ordinary);const regulatedClear=Math.min(Math.max(0,waste[i]-ordinary),regulatedWork*3);
       const cleared=ordinary+regulatedClear;endocrineClearance+=regulatedClear;
       const additional=Math.max(0,ordinary-Math.min(waste[i],baseClear));coordinatedClearance+=additional;coordinatedUtility+=additional;assistance[i]=(assistance[i]||0)+additional;
-      waste[i]-=cleared;clearance+=cleared;
+      waste[i]-=cleared;clearance+=cleared;excreted+=cleared;
       // Environmental strain converts existing local nutrient stock into waste.
       // Exposed tissue bears the load; its actual learned surface protection reduces loss.
       if(p.habitat?.pressure>0){
@@ -2568,7 +2581,7 @@
         nut[i]-=wear;waste[i]+=wear;environmentalWear+=wear;
       }
     }
-    return {nut,waste,environmentalWear:r(environmentalWear),flux:r(flux),intake:r(intake),clearance:r(clearance),effort,assistance,hepatic:liver,renal:kidney,endocrineClearance:r(endocrineClearance),maintenanceSaved:r(maintenanceSaved),circulation:pumped?.stats,circulationAffinity:pumped?.affinity,coordinatedFlux:r(coordinatedFlux),coordinatedClearance:r(coordinatedClearance),coordinatedUtility:r(coordinatedUtility),skinRestrictedIntake:r(skinRestrictedIntake),skinRestrictedClearance:r(skinRestrictedClearance)};
+    return {nut,waste,excreted:r(excreted),environmentalWear:r(environmentalWear),flux:r(flux),intake:r(intake),clearance:r(clearance),effort,assistance,hepatic:liver,renal:kidney,endocrineClearance:r(endocrineClearance),maintenanceSaved:r(maintenanceSaved),circulation:pumped?.stats,circulationAffinity:pumped?.affinity,coordinatedFlux:r(coordinatedFlux),coordinatedClearance:r(coordinatedClearance),coordinatedUtility:r(coordinatedUtility),skinRestrictedIntake:r(skinRestrictedIntake),skinRestrictedClearance:r(skinRestrictedClearance)};
   }
   function inspect(g,net,o,isolation,p){
     const ids=net.ids,n=Math.max(1,ids.length),support=ids.filter(i=>k(g[i])===6),muscle=ids.filter(i=>k(g[i])===7);
