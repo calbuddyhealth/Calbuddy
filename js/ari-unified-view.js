@@ -24,26 +24,51 @@
       return;
     }
     const depth=new Float32Array(N).fill(-1e5),tint=new Float32Array(N);
+    const skin=body.skinRelease===55?root.AriOrganogenesis.skin.read(g,body.skin):null;
+    const film=skin?new Uint8Array(N):null;
     const r0=scale*camera.zoom;
     for(const q of points){
-      const r=q.r*1.48,r2=r*r,z=-q.z*Math.min(w,h)*1.85;
+      const seal=skin&&net.exposure[q.i]>.17?Math.sqrt(skin.thickness[q.i]/7)*skin.integrity[q.i]/15:0;
+      const r=q.r*(1.48+.34*seal),r2=r*r,z=-q.z*Math.min(w,h)*1.85;
       const hot=q.k===7?organ.exc[q.i]||0:0;
       for(let y=Math.max(0,Math.floor(q.y-r));y<=Math.min(h-1,q.y+r);y++)
         for(let x=Math.max(0,Math.floor(q.x-r));x<=Math.min(w-1,q.x+r);x++){
           const d=r2-(x-q.x)**2-(y-q.y)**2;if(d<=0)continue;
           const j=y*w+x,v=z+Math.sqrt(d),a=depth[j],b=Math.max(0,1-Math.abs(a-v)/r0);
           depth[j]=Math.max(a,v)+b*b*r0*.25;
-          if(v>a)tint[j]=hot;
+          if(v>a){
+            tint[j]=hot;
+            if(film)film[j]=Math.round(255*seal);
+          }
         }
+    }
+    // Smooth normals on coated neighbors only, without filling holes or
+    // blending unrelated surfaces across a depth discontinuity.
+    if(film){
+      const temp=new Float32Array(N),span=Math.max(1,Math.round(r0*.28));
+      for(const step of [1,w]){
+        const src=step===1?depth:temp,dest=step===1?temp:depth;
+        for(let i=0;i<N;i++){
+          const z=src[i];dest[i]=z;
+          if(!film[i])continue;
+          let sum=z,count=1;
+          for(const dir of [-step,step])for(let j=1;j<=span;j++){
+            const at=i+j*dir;
+            if(!film[at]||Math.abs(src[at]-z)>r0)break;
+            sum+=src[at];count++;
+          }
+          dest[i]=sum/count;
+        }
+      }
     }
     const image=ctx.createImageData(w,h),pixels=image.data;
     for(let i=w;i<N-w;i++){
       const z=depth[i];if(z<-1e4)continue;
       const dx=(depth[i-1]-depth[i+1])*.5,dy=(depth[i-w]-depth[i+w])*.5;
       const light=Math.max(0,(.85-.32*dx-.42*dy)/Math.hypot(1,dx,dy));
-      const spec=light**10,hot=tint[i];
-      pixels[i*4]=23+45*light+98*spec+176*hot;
-      pixels[i*4+1]=65+133*light+47*spec;
+      const coat=film?film[i]/255:0,spec=light**(10-5*coat),hot=tint[i];
+      pixels[i*4]=23+45*light+98*spec+176*hot+28*coat;
+      pixels[i*4+1]=65+133*light+47*spec+42*coat;
       pixels[i*4+2]=148+98*light;pixels[i*4+3]=255;
     }
     ctx.putImageData(image,0,0);

@@ -25,7 +25,7 @@
   function develop(state){
     const M=root.AriMechanogenesis,B=root.AriMorphogenesis;
     const b=state.live.body,{g,net,e}=B.geometry(b),ids=net.ids;
-    if(ids.length<850||ids.length>1000)throw Error('Requires a mature body');
+    if(ids.length<850||ids.length>1500)throw Error('Requires a mature body');
     const slots=sites(ids.length),p=[],used=new Set();
     const role=k=>ids.filter(i=>B.kind(g[i])===k);
     const assign=(i,j)=>{const {x,y,z}=slots[j];p[i]=[x*.8125,y*.8125,z*.75];used.add(j);};

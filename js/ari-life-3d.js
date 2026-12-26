@@ -83,7 +83,7 @@
       if(mesh)q.mesh={vertices:mesh.vertices.map(v=>project(v.map((x,k)=>pos[k]+x*scale))),colors:mesh.normals.map(v=>light(v,c,q.color)),faces:mesh.faces};
       cellPoints.set(i,{...q,pos});points.push(q);
     }
-    for(const i of ids)for(const j of net.adj[i])if(j>i){const a=cellPoints.get(i),b=cellPoints.get(j),k=B.kind(g[i]),l=B.kind(g[j]),rgb=k===6&&l===6?[.83,.72,.45]:k===7&&l===7?[.86,.28,.51]:[.45,.57,.86];const junction=Math.min(shell?.seal[i]||0,shell?.seal[j]||0);const attachment=connective?.get(i*1024+j)?.values,reinforcement=attachment?Math.max(...attachment):0,mode=attachment?attachment.indexOf(reinforcement):0,tint=[[.88,.79,.51],[.96,.62,.72],[.45,.87,.82]][mode];edges.push({a,b,color:[...rgb.map((v,k)=>(v*(1-junction)+[.89,.76,.42][k]*junction)*(1-reinforcement)+tint[k]*reinforcement),Math.max(.46+.32*junction,.46+.48*reinforcement)]});}
+    for(const i of ids)for(const j of net.adj[i])if(j>i){const a=cellPoints.get(i),b=cellPoints.get(j),k=B.kind(g[i]),l=B.kind(g[j]),rgb=k===6&&l===6?[.83,.72,.45]:k===7&&l===7?[.86,.28,.51]:[.45,.57,.86];const junction=Math.min(shell?.seal[i]||0,shell?.seal[j]||0);const attachment=connective?.get(root.AriMechanogenesis.pairKey(i,j))?.values,reinforcement=attachment?Math.max(...attachment):0,mode=attachment?attachment.indexOf(reinforcement):0,tint=[[.88,.79,.51],[.96,.62,.72],[.45,.87,.82]][mode];edges.push({a,b,color:[...rgb.map((v,k)=>(v*(1-junction)+[.89,.76,.42][k]*junction)*(1-reinforcement)+tint[k]*reinforcement),Math.max(.46+.32*junction,.46+.48*reinforcement)]});}
     return {points,edges,origin:project(origin),signal};
   }
   function setupGL(canvas){

@@ -50,7 +50,7 @@
     const memory=[],ok=cmValid(g,raw);
     M.ids(g).forEach((i,j)=>memory[i]=ok?[...raw.c.slice(j*6,j*6+6)].map(x=>A.indexOf(x)):CM_ZERO.slice());
     const t=Array.isArray(raw?.t)&&ok?raw.t:[];
-    return {memory,t:[...Array.from({length:5},(_,i)=>cmInt(t[i])),r(finite(t[5],0,1)),r(finite(t[6],-1,1)),r(finite(t[7],0,.002)),...Array.from({length:3},(_,i)=>cmInt(t[8+i],1000)),r(finite(t[11],0,1))]};
+    return {memory,t:[...Array.from({length:5},(_,i)=>cmInt(t[i])),r(finite(t[5],0,1)),r(finite(t[6],-1,1)),r(finite(t[7],0,.002)),...Array.from({length:3},(_,i)=>cmInt(t[8+i],1500)),r(finite(t[11],0,1))]};
   }
   function cmPack(g,m){
     let c="";for(const i of M.ids(g))c+=(m.memory[i]||CM_ZERO).map((x,j)=>A[cmInt(x,j===5?47:63)]).join("");
@@ -610,7 +610,7 @@
     const a40=ok&&Array.isArray(raw.b)&&[16,19].includes(raw.b.length)?raw.b:null,biomech=a40?[...Array.from({length:5},(_,i)=>cmInt(a40[i])),...Array.from({length:7},(_,i)=>r(finite(a40[5+i],0,1))),...Array.from({length:4},(_,i)=>cmInt(a40[12+i],255)),cmInt(a40[16]),cmInt(a40[17]),r(finite(a40[18],0,1))]:null;
     const residual=[];if(ok&&typeof raw.r==="string"&&raw.r.length===ids.length&&/^[A-Za-z0-9_-]*$/.test(raw.r))for(let i=0;i<ids.length;i++)residual[ids[i]]=bioResidualDecode(A.indexOf(raw.r[i]));
     const selection=a39?[...Array.from({length:5},(_,i)=>cmInt(a39[i])),r(finite(a39[5],0,1)),preciseOpportunity(finite(a39[6],-.12,.12)),r(finite(a39[7],-1,1)),r(finite(a39[8],0,.12)),...Array.from({length:12},(_,i)=>Number.isFinite(a39[9+i])?cmInt(a39[9+i],255):128)]:null;
-    return {level,mode,value,...(biomech?{biomech,residual}:{}),...(selection?{selection}:{}),...(e?{environment:[cmInt(e[0]),cmInt(e[1]),r(finite(e[2],0,1)),r(finite(e[3],0,1)),r(finite(e[4],0,1)),r(finite(e[5],0,.33)),r(finite(e[6],-1,1)),cmInt(e[7]),r(finite(e[8],0,1)),...Array.from({length:4},(_,i)=>Number.isFinite(e[i+9])?cmInt(e[i+9],63):32)]}:{}),t:[cmInt(a[0],1000),cmInt(a[1],1000),cmInt(a[2],1000),cmInt(a[3],1000),cmInt(a[4]),cmInt(a[5]),cmInt(a[6]),r(finite(a[7],0,1)),r(finite(a[8],0,1)),r(finite(a[9],-.42,.42)),r(finite(a[10],0,.42)),r(finite(a[11],0,.004)),r(finite(a[12],0,.004)),r(finite(a[13],-1,1)),r(finite(a[14],0,1)),r(finite(a[15],0,1)),r(finite(a[16],0,1))]};
+    return {level,mode,value,...(biomech?{biomech,residual}:{}),...(selection?{selection}:{}),...(e?{environment:[cmInt(e[0]),cmInt(e[1]),r(finite(e[2],0,1)),r(finite(e[3],0,1)),r(finite(e[4],0,1)),r(finite(e[5],0,.33)),r(finite(e[6],-1,1)),cmInt(e[7]),r(finite(e[8],0,1)),...Array.from({length:4},(_,i)=>Number.isFinite(e[i+9])?cmInt(e[i+9],63):32)]}:{}),t:[cmInt(a[0],1500),cmInt(a[1],1500),cmInt(a[2],1500),cmInt(a[3],1500),cmInt(a[4]),cmInt(a[5]),cmInt(a[6]),r(finite(a[7],0,1)),r(finite(a[8],0,1)),r(finite(a[9],-.42,.42)),r(finite(a[10],0,.42)),r(finite(a[11],0,.004)),r(finite(a[12],0,.004)),r(finite(a[13],-1,1)),r(finite(a[14],0,1)),r(finite(a[15],0,1)),r(finite(a[16],0,1))]};
   }
   function locoPack(g,s){return {v:1,c:M.ids(g).filter(i=>locoRole(k(g[i]))).map(i=>A[(cmInt(s.level[i],15)<<2)|cmInt(s.mode[i],3)]+A[Number.isFinite(s.value[i])?cmInt(s.value[i],63):32]).join(""),t:s.t.slice(),...(s.environment?{e:s.environment.slice()}: {}),...(s.selection?{s:s.selection.slice()}: {}),...(s.biomech?{b:s.biomech.slice(),r:M.ids(g).filter(i=>locoRole(k(g[i]))).map(i=>bioResidualEncode(s.residual?.[i])).join("")}: {})};}
   function locoReset(s,i){if(s){s.level[i]=0;s.mode[i]=0;s.value[i]=32;if(s.residual)s.residual[i]=[0,0];}}
@@ -896,7 +896,7 @@
   // Last-cycle telemetry only plus bounded learned pacing and lifetime pulse count.
   function circulationRead(raw){
     const x=Array.isArray(raw)&&raw.length===12?raw:null;
-    return {candidateGroups:cmInt(x?.[0],1000),activeGroups:cmInt(x?.[1],1000),pumpCells:cmInt(x?.[2],1000),perfusedCarriers:cmInt(x?.[3],1000),
+    return {candidateGroups:cmInt(x?.[0],1500),activeGroups:cmInt(x?.[1],1500),pumpCells:cmInt(x?.[2],1500),perfusedCarriers:cmInt(x?.[3],1500),
       nutrientFlux:r(finite(x?.[4],0,1000)),wasteFlux:r(finite(x?.[5],0,1000)),underfedDelivery:r(finite(x?.[6],0,1000)),repairDelivery:r(finite(x?.[7],0,1000)),
       cost:r(finite(x?.[8],0,.002)),pulseCycles:cmInt(x?.[9]),pacing:r(finite(x?.[10],0,1,.5)),reward:r(finite(x?.[11],-1,1))};
   }
@@ -992,8 +992,8 @@
     const ids=M.ids(g),m=[],ok=raw?.v===1&&typeof raw.c==="string"&&raw.c.length===ids.length&&/^[A-Za-z0-9_-]+$/.test(raw.c);
     ids.forEach((i,j)=>{const x=ok?A.indexOf(raw.c[j]):0;m[i]=x>=16&&x%16?x:0;});
     const a=ok&&Array.isArray(raw.t)&&raw.t.length===16?raw.t:[];
-    const t=[...Array.from({length:6},(_,i)=>cmInt(a[i],1000)),...Array.from({length:3},(_,i)=>r(finite(a[6+i],0,1))),
-      cmInt(a[9],1000),r(finite(a[10],0,ENDO_COST)),r(finite(a[11],0,.008)),r(finite(a[12],0,1000)),cmInt(a[13]),cmInt(a[14]),cmInt(a[15],1000)];
+    const t=[...Array.from({length:6},(_,i)=>cmInt(a[i],1500)),...Array.from({length:3},(_,i)=>r(finite(a[6+i],0,1))),
+      cmInt(a[9],1500),r(finite(a[10],0,ENDO_COST)),r(finite(a[11],0,.008)),r(finite(a[12],0,1000)),cmInt(a[13]),cmInt(a[14]),cmInt(a[15],1500)];
     return {m,t};
   }
   function endocrinePack(g,s){return {v:1,c:M.ids(g).map(i=>A[cmInt(s.m[i],63)]).join(""),t:s.t.slice()};}
@@ -1098,7 +1098,7 @@
     const ids=M.ids(g),level=[],units=[],ok=raw?.v===1&&typeof raw.c==="string"&&raw.c.length===ids.length*2&&/^[A-Za-z0-9_-]+$/.test(raw.c);
     ids.forEach((i,j)=>{level[i]=ok?Math.min(15,A.indexOf(raw.c[j*2])):0;units[i]=ok?Math.min(HEP_CAP,A.indexOf(raw.c[j*2+1])):0;});
     const a=ok&&Array.isArray(raw.t)&&raw.t.length===13?raw.t:[];
-    return {level,units,t:[cmInt(a[0],1000),cmInt(a[1],1000),...Array.from({length:4},(_,i)=>r(finite(a[2+i],0,1000))),r(finite(a[6],0,HEP_COST)),cmInt(a[7]),cmInt(a[8]),cmInt(a[9]),r(finite(a[10],0,1e7)),cmInt(a[11]),cmInt(a[12],1000)]};
+    return {level,units,t:[cmInt(a[0],1500),cmInt(a[1],1500),...Array.from({length:4},(_,i)=>r(finite(a[2+i],0,1000))),r(finite(a[6],0,HEP_COST)),cmInt(a[7]),cmInt(a[8]),cmInt(a[9]),r(finite(a[10],0,1e7)),cmInt(a[11]),cmInt(a[12],1500)]};
   }
   function hepaticPack(g,h){return {v:1,c:M.ids(g).map(i=>A[cmInt(h.level[i],15)]+A[cmInt(h.units[i],HEP_CAP)]).join(""),t:h.t.slice()};}
   function hepaticInspect(g,raw){
@@ -1214,7 +1214,7 @@
     const ids=M.ids(g).filter(i=>k(g[i])===4),ok=raw?.v===1&&typeof raw.c==="string"&&raw.c.length===ids.length*2&&/^[A-Za-z0-9_-]*$/.test(raw.c),voltage=[],conf=[];
     for(let h=0;h<ids.length;h++){voltage[ids[h]]=ok?A.indexOf(raw.c[2*h]):0;conf[ids[h]]=ok?A.indexOf(raw.c[2*h+1]):BIO_DEFAULT;}
     const a=ok&&Array.isArray(raw.t)&&raw.t.length===13?raw.t:[];
-    return {voltage,conf,t:[cmInt(a[0],BIO_SPIKES),cmInt(a[1],BIO_EDGES),cmInt(a[2],BIO_EDGES),cmInt(a[3],BIO_EDGES),cmInt(a[4],1000),r(finite(a[5],0,BIO_SLOTS)),cmInt(a[6],BIO_EDGES),cmInt(a[7]),cmInt(a[8]),cmInt(a[9]),r(finite(a[10],-1,1)),cmInt(a[11],1000),Math.round(finite(a[12],0,CNS_COST)*1e6)/1e6]};
+    return {voltage,conf,t:[cmInt(a[0],BIO_SPIKES),cmInt(a[1],BIO_EDGES),cmInt(a[2],BIO_EDGES),cmInt(a[3],BIO_EDGES),cmInt(a[4],1500),r(finite(a[5],0,BIO_SLOTS)),cmInt(a[6],BIO_EDGES),cmInt(a[7]),cmInt(a[8]),cmInt(a[9]),r(finite(a[10],-1,1)),cmInt(a[11],1500),Math.round(finite(a[12],0,CNS_COST)*1e6)/1e6]};
   }
   function bioPack(g,s){return {v:1,c:M.ids(g).filter(i=>k(g[i])===4).map(i=>A[cmInt(s.voltage[i],63)]+A[Number.isFinite(s.conf[i])?cmInt(s.conf[i],63):BIO_DEFAULT]).join(""),t:s.t.slice()};}
   function bioReset(s,i){if(s){s.voltage[i]=0;s.conf[i]=BIO_DEFAULT;}}
@@ -1316,7 +1316,7 @@
     const ids=M.ids(g),level=[],gain=[],ok=raw?.v===1&&typeof raw.c==="string"&&raw.c.length===ids.length*2&&/^[A-Za-z0-9_-]+$/.test(raw.c);
     ids.forEach((i,j)=>{level[i]=ok?Math.min(15,A.indexOf(raw.c[j*2])):0;gain[i]=ok?A.indexOf(raw.c[j*2+1]):32;});
     const a=ok&&Array.isArray(raw.t)&&raw.t.length===18?raw.t:[];
-    return {level,gain,...(raw?.bio?{bio:bioRead(g,raw.bio)}:{}),t:[...Array.from({length:4},(_,i)=>cmInt(a[i],1000)),...Array.from({length:3},(_,i)=>r(finite(a[4+i],0,1))),r(finite(a[7],0,CNS_COST)),cmInt(a[8],1000),cmInt(a[9],1000),cmInt(a[10],3),cmInt(a[11]),r(finite(a[12],-1,1)),cmInt(a[13]),cmInt(a[14],1000),cmInt(a[15]),cmInt(a[16]),cmInt(a[17],1)]};
+    return {level,gain,...(raw?.bio?{bio:bioRead(g,raw.bio)}:{}),t:[...Array.from({length:4},(_,i)=>cmInt(a[i],1500)),...Array.from({length:3},(_,i)=>r(finite(a[4+i],0,1))),r(finite(a[7],0,CNS_COST)),cmInt(a[8],1500),cmInt(a[9],1500),cmInt(a[10],3),cmInt(a[11]),r(finite(a[12],-1,1)),cmInt(a[13]),cmInt(a[14],1500),cmInt(a[15]),cmInt(a[16]),cmInt(a[17],1)]};
   }
   function cnsPack(g,s){return {v:1,c:M.ids(g).map(i=>A[cmInt(s.level[i],15)]+A[Number.isFinite(s.gain[i])?cmInt(s.gain[i],63):32]).join(""),t:s.t.slice(),...(s.bio?{bio:bioPack(g,s.bio)}:{})};}
   function cnsInspect(g,raw){
@@ -1419,7 +1419,7 @@
     const ids=M.ids(g).filter(i=>k(g[i])===4),level=[],q=[],samples=[],ok=raw?.v===1&&typeof raw.c==="string"&&raw.c.length===11*ids.length&&/^[A-Za-z0-9_-]*$/.test(raw.c);
     ids.forEach((i,j)=>{level[i]=ok?cmInt(A.indexOf(raw.c[j*11]),15):0;q[i]=Array.from({length:5},(_,h)=>ok?A.indexOf(raw.c[j*11+1+h]):32);samples[i]=Array.from({length:5},(_,h)=>ok?A.indexOf(raw.c[j*11+6+h]):0);});
     const a=ok&&Array.isArray(raw.t)&&raw.t.length===18?raw.t:[];
-    return {level,q,samples,t:[...Array.from({length:5},(_,h)=>cmInt(a[h],1000)),r(finite(a[5],0,CEREBELLAR_COST)),cmInt(a[6]),cmInt(a[7]),r(finite(a[8],0,2)),r(finite(a[9],-1,1)),r(finite(a[10],-.42,.42)),r(finite(a[11],0,.42)),...Array.from({length:5},(_,h)=>cmInt(a[12+h],1000)),cmInt(a[17])]};
+    return {level,q,samples,t:[...Array.from({length:5},(_,h)=>cmInt(a[h],1500)),r(finite(a[5],0,CEREBELLAR_COST)),cmInt(a[6]),cmInt(a[7]),r(finite(a[8],0,2)),r(finite(a[9],-1,1)),r(finite(a[10],-.42,.42)),r(finite(a[11],0,.42)),...Array.from({length:5},(_,h)=>cmInt(a[12+h],1500)),cmInt(a[17])]};
   }
   function cerebellarPack(g,s){return {v:1,c:M.ids(g).filter(i=>k(g[i])===4).map(i=>A[cmInt(s.level[i],15)]+Array.from({length:5},(_,h)=>A[cmInt(s.q[i]?.[h]??32,63)]).join("")+Array.from({length:5},(_,h)=>A[cmInt(s.samples[i]?.[h],63)]).join("")).join(""),t:s.t.slice()};}
   function cerebellarReset(s,i){s.level[i]=0;s.q[i]=Array(5).fill(32);s.samples[i]=Array(5).fill(0);}
@@ -1511,7 +1511,7 @@
     const ids=M.ids(g).filter(i=>k(g[i])===4),level=[],phase=[],rate=[],gain=[],value=[],ok=raw?.v===1&&typeof raw.c==="string"&&raw.c.length===5*ids.length&&/^[A-Za-z0-9_-]*$/.test(raw.c);
     ids.forEach((i,j)=>{const a=h=>A.indexOf(raw.c[5*j+h]);level[i]=ok?cmInt(a(0),15):0;phase[i]=ok?a(1):0;rate[i]=ok?cmInt(a(2),60):24;gain[i]=ok?a(3):32;value[i]=ok?a(4):32;});
     const a=ok&&Array.isArray(raw.t)&&raw.t.length===18?raw.t:[];
-    return {level,phase,rate,gain,value,t:[cmInt(a[0],1000),cmInt(a[1],1000),cmInt(a[2],1000),cmInt(a[3]),cmInt(a[4]),cmInt(a[5]),cmInt(a[6]),r(finite(a[7],0,RHYTHM_COST)),cmInt(a[8],2),r(finite(a[9],0,2)),r(finite(a[10],0,.10)),r(finite(a[11],-1,1)),r(finite(a[12],0,1)),cmInt(a[13],8),r(finite(a[14],0,.10)),r(finite(a[15],0,1)),cmInt(a[16]),r(finite(a[17],0,1))]};
+    return {level,phase,rate,gain,value,t:[cmInt(a[0],1500),cmInt(a[1],1500),cmInt(a[2],1500),cmInt(a[3]),cmInt(a[4]),cmInt(a[5]),cmInt(a[6]),r(finite(a[7],0,RHYTHM_COST)),cmInt(a[8],2),r(finite(a[9],0,2)),r(finite(a[10],0,.10)),r(finite(a[11],-1,1)),r(finite(a[12],0,1)),cmInt(a[13],8),r(finite(a[14],0,.10)),r(finite(a[15],0,1)),cmInt(a[16]),r(finite(a[17],0,1))]};
   }
   function rhythmReset(s,i){s.level[i]=s.phase[i]=0;s.rate[i]=24;s.gain[i]=s.value[i]=32;}
   function rhythmPack(g,s){return {v:1,c:M.ids(g).filter(i=>k(g[i])===4).map(i=>[cmInt(s.level[i],15),cmInt(s.phase[i],63),cmInt(s.rate[i]??24,60),cmInt(s.gain[i]??32,63),cmInt(s.value[i]??32,63)].map(v=>A[v]).join("")).join(""),t:s.t.slice()};}
@@ -1609,7 +1609,7 @@
     const ids=M.ids(g),level=[],ok=raw?.v===1&&typeof raw.c==="string"&&raw.c.length===ids.length&&/^[A-Za-z0-9_-]+$/.test(raw.c);
     ids.forEach((i,j)=>level[i]=ok?Math.min(15,A.indexOf(raw.c[j])):0);
     const a=ok&&Array.isArray(raw.t)&&raw.t.length===13?raw.t:[];
-    return {level,t:[cmInt(a[0],1000),cmInt(a[1],1000),cmInt(a[2],1000),...Array.from({length:4},(_,i)=>r(finite(a[3+i],0,1000))),r(finite(a[7],0,RENAL_COST)),cmInt(a[8]),r(finite(a[9],0,1e7)),r(finite(a[10],0,1e7)),cmInt(a[11],1000),r(finite(a[12],0,1e7))]};
+    return {level,t:[cmInt(a[0],1500),cmInt(a[1],1500),cmInt(a[2],1500),...Array.from({length:4},(_,i)=>r(finite(a[3+i],0,1000))),r(finite(a[7],0,RENAL_COST)),cmInt(a[8]),r(finite(a[9],0,1e7)),r(finite(a[10],0,1e7)),cmInt(a[11],1500),r(finite(a[12],0,1e7))]};
   }
   function renalPack(g,s){return {v:1,c:M.ids(g).map(i=>A[cmInt(s.level[i],15)]).join(""),t:s.t.slice()};}
   function renalInspect(g,raw){
@@ -1681,7 +1681,7 @@
     const ids=M.ids(g),damage=[],ok=raw?.v===1&&typeof raw.c==="string"&&raw.c.length===ids.length&&/^[A-Za-z0-9_-]+$/.test(raw.c);
     ids.forEach((i,j)=>damage[i]=ok?A.indexOf(raw.c[j]):0);
     const a=ok&&Array.isArray(raw.t)&&raw.t.length===10?raw.t:[];
-    return {damage,t:[cmInt(a[0],3),cmInt(a[1]),cmInt(a[2]),cmInt(a[3],1000),cmInt(a[4],1000),r(finite(a[5],0,1)),r(finite(a[6],0,1)),r(finite(a[7],0,1)),r(finite(a[8],0,APO_COST)),cmInt(a[9],1e7)]};
+    return {damage,t:[cmInt(a[0],3),cmInt(a[1]),cmInt(a[2]),cmInt(a[3],1500),cmInt(a[4],1500),r(finite(a[5],0,1)),r(finite(a[6],0,1)),r(finite(a[7],0,1)),r(finite(a[8],0,APO_COST)),cmInt(a[9],1e7)]};
   }
   function apoptosisPack(g,s){return {v:1,c:M.ids(g).map(i=>A[cmInt(s.damage[i],63)]).join(""),t:s.t.slice()};}
   function apoptosisInspect(g,raw){
@@ -1747,7 +1747,7 @@
     const ids=M.ids(g),level=[],memory=[],ok=raw?.v===1&&typeof raw.c==="string"&&raw.c.length===ids.length*3&&/^[A-Za-z0-9_-]+$/.test(raw.c);
     ids.forEach((i,j)=>{level[i]=ok?cmInt(A.indexOf(raw.c[j*3]),15):0;memory[i]=ok?[A.indexOf(raw.c[j*3+1]),A.indexOf(raw.c[j*3+2])]:[0,0];});
     const a=ok&&Array.isArray(raw.t)&&raw.t.length===15?raw.t:[];
-    return {level,memory,t:a.length?[...a.slice(0,3).map(x=>cmInt(x,1000)),...a.slice(3,6).map(x=>r(finite(x,0,1000))),r(finite(a[6],0,IMMUNE_COST)),cmInt(a[7]),...a.slice(8,14).map(x=>cmInt(x,1000)),r(finite(a[14],0,1))]:Array(15).fill(0)};
+    return {level,memory,t:a.length?[...a.slice(0,3).map(x=>cmInt(x,1500)),...a.slice(3,6).map(x=>r(finite(x,0,1000))),r(finite(a[6],0,IMMUNE_COST)),cmInt(a[7]),...a.slice(8,14).map(x=>cmInt(x,1500)),r(finite(a[14],0,1))]:Array(15).fill(0)};
   }
   function immunePack(g,s){return {v:1,c:M.ids(g).map(i=>A[cmInt(s.level[i],15)]+A[cmInt(s.memory[i]?.[0],63)]+A[cmInt(s.memory[i]?.[1],63)]).join(""),t:s.t.slice()};}
   function immuneReset(s,i){if(s){s.level[i]=0;s.memory[i]=[0,0];}}
@@ -1853,7 +1853,7 @@
     const ids=M.ids(g),mode=[],level=[],gain=[],ok=raw?.v===1&&typeof raw.c==="string"&&raw.c.length===ids.length*3&&/^[A-Za-z0-9_-]+$/.test(raw.c);
     ids.forEach((i,j)=>{mode[i]=ok?cmInt(A.indexOf(raw.c[j*3]),4):0;level[i]=ok?cmInt(A.indexOf(raw.c[j*3+1]),15):0;gain[i]=ok?A.indexOf(raw.c[j*3+2]):32;if(k(g[i])!==4){mode[i]=level[i]=0;gain[i]=32;}});
     const a=ok&&Array.isArray(raw.t)&&raw.t.length===24?raw.t:[];
-    return {mode,level,gain,t:[...Array.from({length:4},(_,j)=>cmInt(a[j],1000)),...Array.from({length:10},(_,j)=>r(finite(a[j+4],0,1))),r(finite(a[14],0,SENSE_COST)),cmInt(a[15]),cmInt(a[16]),cmInt(a[17],1),r(finite(a[18],0,1)),r(finite(a[19],0,1)),cmInt(a[20]),cmInt(a[21],1000),cmInt(a[22],1000),cmInt(a[23])]};
+    return {mode,level,gain,t:[...Array.from({length:4},(_,j)=>cmInt(a[j],1500)),...Array.from({length:10},(_,j)=>r(finite(a[j+4],0,1))),r(finite(a[14],0,SENSE_COST)),cmInt(a[15]),cmInt(a[16]),cmInt(a[17],1),r(finite(a[18],0,1)),r(finite(a[19],0,1)),cmInt(a[20]),cmInt(a[21],1500),cmInt(a[22],1500),cmInt(a[23])]};
   }
   function receptorPack(g,s){return {v:1,c:M.ids(g).map(i=>A[cmInt(s.mode[i],4)]+A[cmInt(s.level[i],15)]+A[Number.isFinite(s.gain[i])?cmInt(s.gain[i],63):32]).join(""),t:s.t.slice()};}
   function receptorReset(s,i){if(s){s.mode[i]=s.level[i]=0;s.gain[i]=32;}}
@@ -1973,7 +1973,7 @@
     const ids=M.ids(g),level=[],thickness=[],integrity=[],ok=raw?.v===1&&typeof raw.c==="string"&&raw.c.length===3*ids.length&&/^[A-Za-z0-9_-]+$/.test(raw.c);
     ids.forEach((i,j)=>{level[i]=ok?cmInt(A.indexOf(raw.c[j*3]),15):0;thickness[i]=ok?cmInt(A.indexOf(raw.c[j*3+1]),7):0;integrity[i]=thickness[i]&&ok?cmInt(A.indexOf(raw.c[j*3+2]),15):0;});
     const a=ok&&Array.isArray(raw.t)&&raw.t.length===13?raw.t:[];
-    return {level,thickness,integrity,t:[cmInt(a[0],1000),cmInt(a[1],1000),cmInt(a[2],1000),r(finite(a[3],0,.12)),r(finite(a[4],0,SKIN_COST)),...Array.from({length:5},(_,j)=>r(finite(a[5+j],0,1000))),cmInt(a[10]),cmInt(a[11]),cmInt(a[12])]};
+    return {level,thickness,integrity,t:[cmInt(a[0],1500),cmInt(a[1],1500),cmInt(a[2],1500),r(finite(a[3],0,.12)),r(finite(a[4],0,SKIN_COST)),...Array.from({length:5},(_,j)=>r(finite(a[5+j],0,1000))),cmInt(a[10]),cmInt(a[11]),cmInt(a[12])]};
   }
   function skinPack(g,s){return {v:1,c:M.ids(g).map(i=>A[cmInt(s.level[i],15)]+A[cmInt(s.thickness[i],7)]+A[cmInt(s.integrity[i],15)]).join(""),t:s.t.slice()};}
   function skinReset(s,i){if(s)s.level[i]=s.thickness[i]=s.integrity[i]=0;}
@@ -2004,8 +2004,8 @@
       meanThickness:r(coated.reduce((v,i)=>v+s.thickness[i]/7,0)/Math.max(1,coated.length)),meanIntegrity:r(coated.reduce((v,i)=>v+s.integrity[i]/15,0)/Math.max(1,coated.length)),meanPermeability:r(surface.reduce((v,i)=>v+gates.intake[i],0)/Math.max(1,surface.length)),meanWastePermeability:r(surface.reduce((v,i)=>v+gates.outlet[i],0)/Math.max(1,surface.length)),reinforcedCells:coated.filter(i=>s.thickness[i]>=4).length,woundedCells:coated.filter(i=>s.integrity[i]<12).length,
       deposited:t[0],repaired:t[1],shed:t[2],matterUsed:t[3],cost:t[4],wearLoss:t[5],wearPrevented:t[6],intakeRestricted:t[7],clearanceRestricted:t[8],substrateUsed:t[9],activeCycles:t[10],lifetimeDeposits:t[11],lifetimeRepairs:t[12]};
   }
-  function skinPlan(g,net,o,p,raw,material,loads,isolation,enabled=true){
-    const state=skinRead(g,raw),prior=state.t.slice(),ids=net.ids,affinity=[],work=[],budget=Math.max(0,Math.min(.12,material,(p.energy-.40)*.35));
+  function skinPlan(g,net,o,p,raw,material,loads,isolation,enabled=true,continuous=false){
+    const state=skinRead(g,raw),prior=state.t.slice(),ids=net.ids,affinity=[],work=[],budget=Math.max(0,Math.min(continuous ? .10 : .12,material,(p.energy-.40)*.35));
     state.t.fill(0);for(const j of [10,11,12])state.t[j]=prior[j];
     if(!enabled||isolation||ids.length<4)return {state,affinity,work,cost:0,matter:0,gates:null,enabled:false};
     const requests=[];
@@ -2019,7 +2019,8 @@
       const neighbors=ns.filter(j=>net.exposure[j]>.17&&state.thickness[j]>0),repair=(k(g[i])===5?1:0)+ns.filter(j=>k(g[j])===5&&o.nut[j]>.44).length;
       const target=Math.max(1,Math.min(7,Math.ceil(1+5*load+1.2*ex)));
       if(state.thickness[i]&&state.integrity[i]<12&&repair)requests.push({i,repair:true,priority:2+(15-state.integrity[i])/15+load,price:SKIN_REPAIR});
-      else if(state.thickness[i]<target&&(state.thickness[i]===0||state.integrity[i]>=12))requests.push({i,repair:false,priority:demand+.12*Math.min(3,neighbors.length)+.08*state.level[i]/15,price:SKIN_UNIT});
+      // Paid repairs take precedence. Favor uncovered sites with existing junctions before adding depth.
+      else if(state.thickness[i]<target&&(state.thickness[i]===0||state.integrity[i]>=12))requests.push({i,repair:false,priority:(continuous&&!state.thickness[i]?1.5+.1*Math.min(3,neighbors.length):0)+demand+.12*Math.min(3,neighbors.length)+.08*state.level[i]/15,price:SKIN_UNIT});
       // Coating benefits are tied to actual exposure, not the cell's slot or role.
       affinity[i]=clamp(demand);
     }
@@ -2062,11 +2063,11 @@
     const ids=M.ids(g),level=[[],[],[]],density=[[],[],[]],valid=raw?.v===1&&typeof raw.c==="string"&&raw.c.length===3*ids.length&&/^[A-Za-z0-9_-]+$/.test(raw.c);
     ids.forEach((i,j)=>{for(let h=0;h<3;h++){const v=valid?A.indexOf(raw.c[j*3+h]):0;level[h][i]=v>>3;density[h][i]=v&7;}});
     const a=valid&&Array.isArray(raw.t)&&raw.t.length===13?raw.t:[];
-    return {level,density,t:[cmInt(a[0],1000),cmInt(a[1],3000),r(finite(a[2],0,CONNECTIVE_CAP)),r(finite(a[3],0,.0006)),cmInt(a[4]),cmInt(a[5]),cmInt(a[6],500000),...Array.from({length:6},(_,j)=>r(finite(a[7+j],0,2)))]};
+    return {level,density,t:[cmInt(a[0],1500),cmInt(a[1],3000),r(finite(a[2],0,CONNECTIVE_CAP)),r(finite(a[3],0,.0006)),cmInt(a[4]),cmInt(a[5]),cmInt(a[6],500000),...Array.from({length:6},(_,j)=>r(finite(a[7+j],0,2)))]};
   }
   function connectivePack(g,s){return {v:1,c:M.ids(g).map(i=>[0,1,2].map(h=>A[(cmInt(s.level[h][i],7)<<3)|cmInt(s.density[h][i],7)]).join("")).join(""),t:s.t.slice()};}
   function connectiveReset(s,i){for(let h=0;h<3;h++)s.level[h][i]=s.density[h][i]=0;}
-  const connectiveKey=(i,j)=>Math.min(i,j)*1024+Math.max(i,j);
+  const connectiveKey=M.pairKey;
   function connectiveContacts(g,p,net,o,prepared=null){
     const edges=[],roles=g.map(k),motors=[];
     for(const i of net.ids)if(roles[i]===7)motors[i]=prepared?.active?.[i]??o.exc[i]??0;
@@ -2116,9 +2117,9 @@
     let progress=true;while(progress&&spent+CONNECTIVE_UNIT<=budget+1e-9){progress=false;
       for(let offset=0;offset<3;offset++){const h=(t+offset)%3;
         while(cursor[h]<requests[h].length){const {e,target}=requests[h][cursor[h]++];
-          const ends=[e.i,e.j].filter(i=>state.density[h][i]<target&&!deposited.has(h*1024+i));
+          const ends=[e.i,e.j].filter(i=>state.density[h][i]<target&&!deposited.has(h*2048+i));
           if(!ends.length||spent+ends.length*CONNECTIVE_UNIT>budget+1e-9)continue;
-          for(const i of ends){state.density[h][i]++;deposited.add(h*1024+i);work[i]=(work[i]||0)+CONNECTIVE_UNIT*.6;spent+=CONNECTIVE_UNIT;}
+          for(const i of ends){state.density[h][i]++;deposited.add(h*2048+i);work[i]=(work[i]||0)+CONNECTIVE_UNIT*.6;spent+=CONNECTIVE_UNIT;}
           progress=true;break;
         }
       }
@@ -2157,7 +2158,7 @@
   const memoryOutcomes=["expense","function","material","horizon","noLoad","provisional","confirmed","unconfirmed","immediate"];
   function memoryRead(raw,mode,t){
     const valid=raw?.v===1&&raw.mode===mode;
-    const entries=(valid&&Array.isArray(raw.entries)?raw.entries.slice(-MEMORY_CAP*2):[]).filter(e=>Array.isArray(e)&&e.length===6&&Number.isSafeInteger(e[0])&&e[0]<=t&&t-e[0]<=MEMORY_TTL&&typeof e[1]==="string"&&e[1].length<=128&&Number.isInteger(e[2])&&e[2]>=0&&e[2]<1024*1024&&memoryOutcomes.includes(e[3])&&Number.isInteger(e[4])&&e[4]>=0&&e[4]<=8&&typeof e[5]==="string"&&e[5].length<=128).slice(-MEMORY_CAP).map(e=>e.slice());
+    const entries=(valid&&Array.isArray(raw.entries)?raw.entries.slice(-MEMORY_CAP*2):[]).filter(e=>Array.isArray(e)&&e.length===6&&Number.isSafeInteger(e[0])&&e[0]<=t&&t-e[0]<=MEMORY_TTL&&typeof e[1]==="string"&&e[1].length<=128&&Number.isInteger(e[2])&&e[2]>=0&&e[2]<2097152&&memoryOutcomes.includes(e[3])&&Number.isInteger(e[4])&&e[4]>=0&&e[4]<=8&&typeof e[5]==="string"&&e[5].length<=128).slice(-MEMORY_CAP).map(e=>e.slice());
     return {entries,prior:valid?raw:{}};
   }
   const memoryBand=(value,step,max=9)=>Math.min(max,Math.max(0,Math.floor((Number.isFinite(value)?value:0)/step)));
@@ -2291,7 +2292,7 @@
     function donor(i,h,demand){
       let selected=null;
       for(let from=0;from<3;from++)if(from!==h&&state.density[from][i]>=2&&state.density[from][i]>Math.min(7,maxAdjacent[from][i]||0)){
-        const paid=plan.depositedUnits?.has(from*1024+i)||false,low=maxDemand[from][i]||0;
+        const paid=plan.depositedUnits?.has(from*2048+i)||false,low=maxDemand[from][i]||0;
         // Avoid repurposing an actively demanded reservoir or starving its
         // own future renewal. The missing unit was not needed for any link.
         if((!paid&&!allowRecycle)||(!paid&&demand<low+.035))continue;
@@ -2427,7 +2428,7 @@
   const JOINT_LEVELS=[0,.18,.35],JOINT_MAX=16;
   function jointArchive(raw){
     if(!Array.isArray(raw))return [];
-    return raw.slice(0,JOINT_MAX).filter(e=>Array.isArray(e)&&(e.length===8||e.length===10)&&Number.isInteger(e[0])&&e[0]>=0&&e[0]<1024*1024&&e.every(Number.isFinite))
+    return raw.slice(0,JOINT_MAX).filter(e=>Array.isArray(e)&&(e.length===8||e.length===10)&&Number.isInteger(e[0])&&e[0]>=0&&e[0]<2097152&&e.every(Number.isFinite))
       .map(e=>[e[0],...e.slice(1,4).map(v=>r(clamp(v,-1,1))),...e.slice(4,7).map(v=>cmInt(v,255)),cmInt(e[7],1e9),r(finite(e[8],-1/128,1/128,0)),r(finite(e[9],-1/128,1/128,0))]);
   }
   function jointAngle(p,a,i,j){

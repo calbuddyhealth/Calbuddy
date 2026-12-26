@@ -21,3 +21,10 @@ export function adoptBody(s){
     return s;
   }
 }
+
+// One-time opt-in. Preserve smaller owner ceilings and subsequent overrides.
+export function enableSkin(s){
+  const b=s.live.body;
+  if(b.unified!==2||b.skinRelease===55||b.remaining||s.live.remaining||s.live.comm.trial)return s;
+  return {...s,live:{...s.live,body:{...b,skinRelease:55,limit:b.limit===1000?1500:b.limit}}};
+}

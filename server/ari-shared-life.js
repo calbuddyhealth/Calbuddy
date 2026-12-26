@@ -1,4 +1,5 @@
 // One authoritative organism, economically advanced on activity or bounded offline cycles. No external AI or raw conversation text.
+import {packState,unpackState} from './ari-body-storage.js';
 import { randomUUID, timingSafeEqual } from 'node:crypto';
 import '../js/ari-life-engine.js';
 import '../js/ari-mechanogenesis.js';
@@ -7,7 +8,7 @@ import '../js/ari-morphogenesis.js';
 import '../js/ari-communication.js';
 import '../js/ari-semiogenesis.js';
 import { sharedStep } from './ari-shared-gait.js';
-import { adoptBody } from './ari-live-body.js';
+import { adoptBody, enableSkin } from './ari-live-body.js';
 import { extractBearerToken, getOwnerConfiguration, verifyOwnerRequest } from './ari-owner-auth.js';
 const L=globalThis.AriLifeRuntime, K=10, ZERO=()=>Array(13).fill(0), finite=(v,min,max)=>Number.isInteger(v)&&v>=min&&v<=max;
 const ownerActions=new Set(['advance','challenge','capacity','isolate','respond','trial','sign','signTrial','reviewBegin','reviewFinish','habitat']);
@@ -37,7 +38,7 @@ export function validOwnerCommand(body){
   switch(body.action){
     case 'advance':return [1,10,100].includes(body.speed);
     case 'challenge':return ['stable','shift','scarcity'].includes(body.kind);
-    case 'capacity':return [100,250,500,1000].includes(body.limit);
+    case 'capacity':return [100,250,500,1000,1500].includes(body.limit);
     case 'habitat':return typeof body.enabled==='boolean';
     case 'isolate':return body.kind===0||finite(body.kind,2,7);
     case 'respond':return finite(body.kind,1,4);
@@ -98,7 +99,7 @@ function db(){
     if(!old||old.seed!==globalThis.AriLife.seedFor(cfg.ownerUserId)||old.version!==1)throw Error('original organism unavailable');
     const canonical=L.hydrate(old,cfg.ownerUserId,Date.now());
     if(canonical.tick!==old.tick)throw Error('original organism could not be preserved');
-    await call('ari_shared_life_state?on_conflict=id',{id:1,state:canonical,public_state:publicProjection(canonical)},{Prefer:'resolution=ignore-duplicates,return=minimal'});
+    await call('ari_shared_life_state?on_conflict=id',{id:1,state:packState(canonical),public_state:packState(publicProjection(canonical))},{Prefer:'resolution=ignore-duplicates,return=minimal'});
     row=await read(owner);if(!row)throw Error('canonical organism unavailable');return row;
   }
   async function background(){const rows=await call('ari_shared_life_background?id=eq.1&select=enabled,utc_day,utc_month,day_attempts,month_attempts,last_attempt_at,last_success_at,last_success_tick,total_cycles,last_result');return rows?.[0]||null;}
@@ -115,7 +116,7 @@ async function evolve(store,command=null){
   const claim=rows?.[0];if(!claim)return null;
   let committed=false;
   try{
-    let state=L.hydrate(claim.state,store.cfg.ownerUserId,Date.now());if(state.tick!==claim.state.tick)throw Error('canonical invalid');
+    let state=L.hydrate(unpackState(claim.state),store.cfg.ownerUserId,Date.now());if(state.tick!==claim.state.tick)throw Error('canonical invalid');
     const totals=claim.totals||ZERO(), consumed=claim.consumed||ZERO(), delta=totals.map((n,i)=>Math.max(0,Number(n)-Number(consumed[i])));
     const at=Date.now();state=applyCommunity(state,delta,claim.revision,at);
     if(!state.live.hab)state=L.setHabitat(state,true);
@@ -126,20 +127,20 @@ async function evolve(store,command=null){
       // Full update steps only; never parallelize or fabricate clock credits.
       // Preserve active human communication and pending explicit goals.
       const protectedWindow=owner&&!background&&speed>1&&(state.live.comm.trial||state.live.cx.s[16]||state.live.cx.b[0]);
-      if(process.env.VERCEL_ENV==="production")state=adoptBody(state);
+      if(process.env.VERCEL_ENV==="production")state=enableSkin(adoptBody(state));
       const batch=runClockBatch(state,{speed:protectedWindow?1:speed,owner,background});state=batch.state;steps=batch.steps;clock={...batch.clock,protectedWindow:!!protectedWindow};
     }
     // Wall timestamp is real, not accumulated accelerated simulated age.
     const done=Date.now();state={...state,updatedAt:Math.min(state.updatedAt,done),live:{...state.live,lastCycleAt:Math.min(state.live.lastCycleAt,done)}};
     const projected=publicProjection(state);
-    const commit={p_token:token,p_revision:claim.revision,p_state:state,p_public:projected,p_consumed:totals};
+    const commit={p_token:token,p_revision:claim.revision,p_state:packState(state),p_public:packState(projected),p_consumed:totals};
     committed=await (background?store.rpc('ari_shared_background_commit',{...commit,p_slot:claim.slot}):store.rpc('ari_shared_commit',commit));
     if(!committed)throw Error('stale shared update');
     return {state:owner?state:projected,revision:Number(claim.revision)+1,community:totals.slice(0,10).map(Number).reduce((a,b)=>a+b,0),completedCycles:steps,...(owner&&!background&&clock?{clock}:{} )};
   }finally{if(!committed){try{await store.rpc('ari_shared_release',{p_token:token});}catch{}if(background)try{await store.rpc('ari_shared_background_fail',{p_slot:claim.slot});}catch{}}}
 }
 const noCache=res=>res.setHeader('Cache-Control','private, no-store, max-age=0');
-const payload=(row,owner)=>({state:owner?row.state:row.public_state,revision:Number(row.revision),community:row.consumed.slice(0,10).map(Number).reduce((a,b)=>a+b,0),completedCycles:0});
+const payload=(row,owner)=>({state:unpackState(owner?row.state:row.public_state),revision:Number(row.revision),community:row.consumed.slice(0,10).map(Number).reduce((a,b)=>a+b,0),completedCycles:0});
 function cronAuthorized(req){
   const secret=process.env.CRON_SECRET,token=extractBearerToken(req);
   if(!secret||!token)return false;const a=Buffer.from(secret),b=Buffer.from(token);return a.length===b.length&&timingSafeEqual(a,b);

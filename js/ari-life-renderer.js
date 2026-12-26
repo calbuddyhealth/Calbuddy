@@ -83,7 +83,7 @@
     }
     // The visible tracts correspond only to actual neighboring specialist cells.
     for(const i of occupied)for(const j of net.adj[i])if(j>i){
-      const ki=m.kind(g[i]),kj=m.kind(g[j]),a=loc[i],b2=loc[j],attachment=connective?.get(i*1024+j)?.values;
+      const ki=m.kind(g[i]),kj=m.kind(g[j]),a=loc[i],b2=loc[j],attachment=connective?.get(root.AriMechanogenesis.pairKey(i,j))?.values;
       if(attachment){const strength=Math.max(...attachment),mode=attachment.indexOf(strength);ctx.beginPath();ctx.moveTo(...a);ctx.lineTo(...b2);ctx.lineWidth=scale*(.12+.18*strength);ctx.strokeStyle=`rgba(${["218,185,111","235,130,170","98,205,192"][mode]},${.45+.45*strength})`;ctx.stroke();continue;}
       if(ki===6&&kj===6){
         const stiffness=(organ.stiff[i]+organ.stiff[j])/2;
