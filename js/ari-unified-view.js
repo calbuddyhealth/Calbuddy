@@ -18,7 +18,7 @@
     // the skull. Their span follows the two sides of the branchial arch.
     const span=Math.max(1.55,Math.min(2.2,(cell(8)[1]-cell(5)[1])*.21));
     for(const y of [-span,0,span]){
-      for(const x of [.7,1.95])inject([hx+x,hy+y,hz-.12],0,1.61);
+      for(const x of [.7,1.95])inject([hx+x,hy+y,hz-.12],0,1.16);
     }
     for(let j=14;j<=20;j++)inject(cell(j),j,1.02-(j-14)*.08);
     const path=(v,color,width,fill=false)=>{
@@ -84,27 +84,84 @@
         }
       }
       ctx.globalCompositeOperation='source-over';
-      const face=Math.cos(camera.pitch)*Math.cos(camera.yaw);
-      if(face>.08){
-        ctx.globalAlpha=Math.min(1,face*3);
-        for(const s of [-1,1]){
-          const i=s===-1?2:3,eye=cell(i);
-          const q=at(2.12+.1*(eye[0]-hx),s*span+.08*(eye[1]-hy),.93+.1*eye[2]);
-          const r=unit*.47;
-          dot(q,r*1.19,'#c0f3ff');dot(q,r,'#242346');dot(q,r*.74,'#080d26');
-          dot({x:q.x-r*.27,y:q.y-r*.32},r*.29,'white');
-          dot({x:q.x+r*.4,y:q.y+r*.25},r*.12,'#91e4ff');
-          for(let j=0;j<3;j++)dot(at(1.2+.3*(j%2),s*(span+.15+j*.25),.8),unit*(.095-j*.013),'#9162ac');
-        }
-        const open=organ.exc[anchors[1]]||0,lip=[];
-        for(let j=-10;j<=10;j++){
-          const t=j/10;
-          lip.push(at(3.07+.12*(jaw[0]-hx)+(.43+.18*open)*(1-t*t),t*1.42,.61+.08*jaw[2]));
-        }
-        path(lip,'#493055',unit*(.112+.1*open));
-      }
       ctx.restore();
     };
+  }
+  // Cast a perspective ray in the body's local frame. Nearest intersections
+  // determine which side of the skull, lid, cornea and lower jaw is visible.
+  function headSurface(image,body,p,project,scale,camera,pose){
+    const ids=body.anchors,h=p[ids[0]],jaw=p[ids[1]];
+    if(!h||!jaw)return;
+    const face=pose?.face||body.face||[4,0,0,0,0,0,0];
+    const open=face[5],c=project([h[0]+1.32,h[1],h[2]-.14]);
+    const {width:w,height:height,data}=image;
+    const cy=Math.cos(camera.yaw),sy=Math.sin(camera.yaw),cp=Math.cos(camera.pitch),sp=Math.sin(camera.pitch);
+    const unit=c.scale*scale,D=Math.min(w,height)*2.8,limit=unit*5;
+    const sat=x=>Math.min(1,Math.max(0,x));
+    const eyes=[-1,1].map((side,k)=>{
+      const i=ids[2+k],v=p[i]||h;
+      return [1.29+.11*(v[0]-h[0]),side*2.31+.09*(v[1]-h[1]),1.08+.07*(v[2]-h[2]),side];
+    });
+    const lipHeight=.88+.06*(jaw[2]-h[2]);
+    const left=Math.max(0,Math.floor(c.x-limit)),right=Math.min(w,c.x+limit);
+    for(let y=Math.max(0,Math.floor(c.y-limit));y<Math.min(height,c.y+limit);y++){
+      const v=(y+.5-c.y)/unit,dy=(height*.5+(pose?.y||0)-y-.5)/D;
+      const Y=cp*v,Z=-sp*v,ty=cp*dy+sp,tz=cp-sp*dy;
+      for(let x=left;x<right;x++){
+        const u=(x+.5-c.x)/unit,dx=(w*.5+(pose?.x||0)-x-.5)/D;
+        const X=cy*u-sy*Z,z0=sy*u+cy*Z,tx=cy*dx-sy*tz,zz=sy*dx+cy*tz;
+        const ax=2.88,ay=3.65,az=1.69;
+        const a=tx*tx/(ax*ax)+ty*ty/(ay*ay)+zz*zz/(az*az);
+        const b=X*tx/(ax*ax)+Y*ty/(ay*ay)+z0*zz/(az*az);
+        const d=b*b-a*(X*X/(ax*ax)+Y*Y/(ay*ay)+z0*z0/(az*az)-1);
+        let t=d>=0?(Math.sqrt(d)-b)/a:-1e5,eye=null;
+        for(const e of eyes){
+          const rx=X-e[0],ry=Y-e[1],rz=z0-e[2],aa=1+dx*dx+dy*dy;
+          const bb=rx*tx+ry*ty+rz*zz,dd=bb*bb-aa*(rx*rx+ry*ry+rz*rz-.57*.57);
+          if(dd>=0){const hit=(Math.sqrt(dd)-bb)/aa;if(hit>t){t=hit;eye=e;}}
+        }
+        if(t< -10)continue;
+        const i=4*(x+y*w),px=X+t*tx,py=Y+t*ty,pz=z0+t*zz;
+        let nx=eye?(px-eye[0])/.57:px/(ax*ax),ny=eye?(py-eye[1])/.57:py/(ay*ay),nz=eye?(pz-eye[2])/.57:pz/(az*az);
+        const norm=1/Math.sqrt(nx*nx+ny*ny+nz*nz);
+        nx*=norm;ny*=norm;nz*=norm;
+        const sx=cy*nx+sy*nz,sz=-sy*nx+cy*nz,up=cp*ny-sp*sz,front=sp*ny+cp*sz;
+        const light=sat(.79*front-.35*sx-.5*up),gloss=sat(.928*front-.18*sx-.325*up);
+        let r,g,blue,mix=sat((px+2.4)*.59);
+        if(eye){
+          const gx=.44+face[1]*.29,gy=eye[3]*.41+face[2]*.32;
+          const look=(nx*gx+ny*gy+nz)/Math.sqrt(1+gx*gx+gy*gy);
+          const iris=sat((look-.56)*12)*sat((.887-look)*30);
+          const fibers=.84+.16*Math.sin(34*Math.atan2(ny-gy*nz,nx-gx*nz));
+          const sparkle=gloss**62,reflection=gloss**8,ring=iris*(.36+.64*light)*fibers;
+          r=9+120*ring+22*reflection+214*sparkle;
+          g=17+138*ring+44*reflection+212*sparkle;
+          blue=37+94*ring+69*reflection+190*sparkle;mix=1;
+        }else{
+          const fold=Math.hypot(px-1.29,Math.abs(py)-2.31,pz-1.08);
+          const lid=Math.exp(-((fold-.65)**2)/.025);
+          const mottle=Math.sin(px*8+py*5)*Math.sin(py*8-pz*5)*Math.sin(pz*13);
+          const pigment=12*mottle+26*lid,shine=gloss**22,edge=(1-sat(front))**2;
+          r=56+60*light+95*shine+41*edge+pigment;
+          g=103+92*light+57*shine+42*edge-pigment;
+          blue=163+74*light+32*shine+39*edge-pigment*.5;
+          const arc=1-(py/1.93)**2;
+          if(px>1&&arc>0){
+            const seam=pz-lipHeight+.18*arc+.19*open*arc;
+            const gap=.052+open*.34*arc;
+            const lip=sat(1-Math.abs(Math.abs(seam)-gap)/.17)*sat(arc*6);
+            const dark=sat((gap-Math.abs(seam))*unit*.72+.48)*sat(arc*9);
+            r+=(164-r)*lip*.58;g+=(116-g)*lip*.55;blue+=(176-blue)*lip*.51;
+            const tongue=sat(-seam/gap)*open;
+            r+=(33+96*tongue-r)*dark;g+=(19+32*tongue-g)*dark;blue+=(46+36*tongue-blue)*dark;
+          }
+          const nostril=sat(1-Math.hypot((px-2.18)*6,(Math.abs(py)-.87)*7,(pz-1.02)*4));
+          r*=1-.55*nostril;g*=1-.7*nostril;blue*=1-.62*nostril;
+        }
+        if(!data[i+3])mix=1;
+        data[i]+=(r-data[i])*mix;data[i+1]+=(g-data[i+1])*mix;data[i+2]+=(blue-data[i+2])*mix;data[i+3]=255;
+      }
+    }
   }
   function draw(canvas,body,camera,xray,pose=null){
     const ctx=canvas.getContext('2d'),B=root.AriMorphogenesis,M=root.AriMechanogenesis;
@@ -212,6 +269,7 @@
         pixels[m+3]=255*(.5+(density-threshold)*Math.min(10,unit*stride*.45));
       }
     }
+    if(anatomical&&details)headSurface(image,body,p,project,scale,camera,pose);
     ctx.putImageData(image,0,0);
     if(details)details();
   }
@@ -240,7 +298,7 @@
         old=current?.seed===state.seed?current:null;
         const g=root.AriMorphogenesis.decode(b),M=root.AriMechanogenesis;
         current={tick:state.tick,seed:state.seed,g,net:{ids:M.ids(g)},p:M.read(g,b.mech).p,organ:root.AriOrganogenesis.read(g,b.org)};
-        current.skin=readSkin(g,b,current.net.ids);
+        current.face=b.face;current.skin=readSkin(g,b,current.net.ids);
         start=now;finished=false;dirty=true;
       }
       if(!dirty&&(finished||now-previous<80))return;
@@ -252,7 +310,10 @@
       const x=lab?0:width*.14*follow*Math.tanh(pos(0)/3);
       const y=lab?0:height*(-.05+.13*follow*Math.tanh(pos(1)/3));
       const skin=f===1?current.skin:current.skin.map((v,i)=>blend(old.skin[i]??v,v));
-      draw(canvas,b,camera,false,{...current,muscles,skin,p,x,y,fit:lab ? .92 : .71});
+      const face=current.face?.map((v,i)=>blend(old?.face?.[i]??v,v));
+      // Close between successive ingestions while retaining the recorded endpoint.
+      if(face&&old?.face?.[6]&&face[6])face[5]*=1-.9*Math.sin(Math.PI*t)**4;
+      draw(canvas,b,camera,false,{...current,face,muscles,skin,p,x,y,fit:lab ? .92 : .71});
       previous=now;dirty=false;finished=t===1;
       if(finished)old=null;
     }

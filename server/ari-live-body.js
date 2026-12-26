@@ -36,3 +36,9 @@ export function enableAxolotl(s){
   const B=globalThis.AriMorphogenesis,g=B.decode(b),anchors=B.bindAnatomy(g,globalThis.AriMechanogenesis.read(g,b.mech).p);
   return {...s,live:{...s.live,body:{...b,axolotl:57,anchors,limit:b.limit===1500?5000:b.limit}}};
 }
+
+export function enableFace(s){
+  const b=s.live.body;
+  if(b.face||b.axolotl!==57||b.anchors?.length!==21||b.remaining||s.live.remaining||s.live.comm.trial)return s;
+  return {...s,live:{...s.live,body:{...b,face:[4,0,0,0,0,0,0]}}};
+}

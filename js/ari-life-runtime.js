@@ -373,13 +373,46 @@
       return NAV_ALPHABET[Math.round(clamp(regenerated-consumed)*63)];
     }).join("");
   }
+  // Each sensory cell samples patch brightness from its own local origin.
+  // Off-axis or distant patches contribute less. No access to camera imagery.
+  function vision(b,v,richness,cues){
+    const O=root.AriOrganogenesis,h=v.organ.h;
+    const rays=O.patchPositions.map((p,j)=>{
+      const delta=[p[0]-h[0],p[1]-h[1],p[2]-(h[10]||0)];
+      const signal=[-1,1].map((side,k)=>{
+        const i=b.anchors[2+k];
+        if((v.g[i]>>3)!==4||!v.net.adj[i]?.length||(b.remaining&&b.isolation===4))return 0;
+        const [x,y,z]=delta.map((d,n)=>d-.065*v.p[i][n]);
+        const dist=Math.max(.01,Math.hypot(x,y,z));
+        const light=clamp(.24+(.72*x+.64*side*y+.12*z)/dist);
+        return light*clamp(v.organ.nut[i]*1.5)/(1+.025*dist*dist);
+      });
+      const confidence=1-(1-signal[0])*(1-signal[1]);
+      return {delta,signal,confidence,score:confidence*richness[j]};
+    });
+    const focus=rays.reduce((a,r,j)=>r.score>rays[a].score?j:a,0),r=rays[focus];
+    const d=Math.max(.01,Math.hypot(...r.delta));
+    return {cues:cues.map((c,j)=>clamp(c+.22*rays[j].confidence*(richness[j]-c))),
+      gaze:r.score>0?[focus,round(r.delta[0]/d),round(r.delta[1]/d),...r.signal.map(round)]:[4,0,0,0,0]};
+  }
+  function bite(b,resource,access,proximity){
+    const v=body.geometry(b),i=b.anchors[1];
+    const portion=.18+.22*proximity;
+    const effort=clamp(resource*access*1.6);
+    const motor=(v.g[i]>>3)===7&&v.net.adj[i]?.length&&!(b.remaining&&b.isolation===7);
+    const aperture=motor?clamp((.20+.76*effort+.3*v.organ.exc[i])*clamp(v.organ.nut[i]*1.25)):0;
+    const captured=portion*clamp(aperture/(.16+.62*effort));
+    return {factor:1-portion+captured,aperture,captured};
+  }
   function senses(s,t,environment,specialized=true,advance=false,centers=true,integument=true){
     const b=s.live.body,f=body.capabilities(b),richness=Array.from({length:4},(_,i)=>field(s,t,environment,i));
     const baseline=richness.map((v,i)=>clamp(v+(base.noise(s.seed,t,i+21)-.5)*.22*(1.2-.4*s.live.traits[2])*(1-.4*f.sensing)));
     const features=cues=>[s.energy,s.live.reserve/RESERVE_MAX,s.live.fatigue,...cues];
     if(!specialized||!f.counts[4]||(!advance&&!b.rec))return {cues:baseline,features:features(baseline)};
     const O=root.AriOrganogenesis,v=body.geometry(b),plan=O.receptors.plan(v.g,v.net,v.p,v.organ,{energy:s.energy,reserve:s.live.reserve,error:s.live.forecastError,damage:b.apo?O.apoptosis.read(v.g,b.apo).damage:[],skinIntake:integument&&b.skin?O.skin.gates(v.g,v.net,v.organ,O.skin.read(v.g,b.skin)).intake:null},b.rec,centers?b.cns:null,b.remaining?b.isolation:0,richness,baseline,(i,j)=>base.noise(s.seed,t+i,j),t,advance);
-    return {cues:plan.cues,features:features(plan.cues),baseline:{cues:baseline,features:features(baseline)},receptors:plan};
+    const sight=b.face&&advance?vision(b,v,richness,plan.cues):null;
+    const cues=sight?.cues||plan.cues;
+    return {cues,features:features(cues),...(sight?{gaze:sight.gaze}:{}),baseline:{cues:baseline,features:features(baseline)},receptors:plan};
   }
   function forward(w,x){
     const h=Array(H).fill(0),q=Array(A).fill(0),offset=H*(I+1);
@@ -409,14 +442,15 @@
     const ambient=(.019+.007*base.noise(s.seed,t,31))*ecology(s).ambientScale*(scarcity?.32:1)*(stress?.ambientScale??1)*(1-.35*ecoPressure);
     const activity=mode===null?1:MET_ACTIVITY[mode];
     const pollution=locality&&!rest?unit(l.hab?.pollution?.[action])*Number(locality):0;
-    const harvest=(rest?0:resource*(.077+(l.traits[0]-.5)*.01)*(1+.30*f.metabolism)*habitat.access)*(.68+.32*activity)*(1-.45*pollution);
+    const jaw=l.body.face&&!rest&&resource>0?bite(l.body,resource,habitat.access,habitat.proximity):null;
+    const harvest=(rest?0:resource*(.077+(l.traits[0]-.5)*.01)*(1+.30*f.metabolism)*habitat.access)*(.68+.32*activity)*(1-.45*pollution)*(jaw?.factor??1);
     const cognitive=cognitiveDemand(s,cognitiveActive);
     const cost=(rest?.010*(.55+.45*activity):.010+.024*activity+.006*l.fatigue*activity)+(thinking?.009:0)+.000045*f.n*(.20+.80*activity)+.003*f.waste+cognitive.cost+(stress?.cost||0);
     let energy=clamp(s.energy+ambient+harvest-cost),reserve=l.reserve;
     if(energy>.82){const stored=Math.min(energy-.82,RESERVE_MAX-reserve,.045+.025*f.transport);energy-=stored;reserve+=stored;}
     if(energy<.48){const released=Math.min(.48-energy,reserve,.045+.025*f.transport);energy+=released;reserve-=released;}
     const fatigue=clamp(l.fatigue+(rest?-(.078+.028*(l.traits[1]-.5)+.025*f.repair):.032)+(thinking?.013:0)+.006*f.waste+cognitive.fatigue+.006*(stress?.pressure||0)*(rest?.3:1));
-    const p={energy:round(energy),reserve:round(reserve),fatigue:round(fatigue),ambient:round(ambient),harvest:round(harvest),cost:round(cost),cognitive,...(stress&&s.live.hab?.enabled?{habitat:stress}:{})};
+    const p={energy:round(energy),reserve:round(reserve),fatigue:round(fatigue),ambient:round(ambient),harvest:round(harvest),...(jaw?{jaw:[round(jaw.aperture),round(harvest*jaw.captured/jaw.factor)]}:{}),cost:round(cost),cognitive,...(stress&&s.live.hab?.enabled?{habitat:stress}:{})};
     return mode===null?p:settleEnergy(s,{...p,metabolicActivity:activity},p.cost);
   }
   function drive(energy,reserve,fatigue){
@@ -456,6 +490,17 @@
       : y[key]-x[key]||x.a-y.a;
     const baseline=candidates.slice().sort((x,y)=>cmp(x,y,"baseline"))[0].a;
     candidates.sort((x,y)=>cmp(x,y,"score"));
+    // Use vision to break close foraging choices only when the visible
+    // patch has at least the same expected return and no extra receptor risk.
+    const target=sens.gaze?.[0],leader=candidates[0];
+    if(target<4&&leader.a!==4&&leader.a!==target&&!critical&&!thinking&&!l.cx.b[0]&&!l.semi.h&&!l.semi.p){
+      const seen=candidates.find(x=>x.a===target),risk=a=>sens.receptors?.risk?.[a]||0;
+      const gain=x=>x.predicted.net??(x.predicted.energy+x.predicted.reserve);
+      if(gain(seen)>=gain(leader)&&risk(target)<=risk(leader.a)){
+        seen.score+=.009*Math.max(sens.gaze[3],sens.gaze[4])*sens.cues[target];
+        candidates.sort((x,y)=>cmp(x,y,"score"));
+      }
+    }
     const prior=candidates[0],b=hydrateCx(l.cx).b,goal=b[0],f=body.capabilities(l.body);
     // Cognition can propose one benign objective, never an actuator command.
     // Local affordability, safety and physiology have final authority.
@@ -970,6 +1015,9 @@
       pred[a][1]=round(clamp(pred[a][1]+.045*e,-.5,.5));
       memory[a]=round(clamp(memory[a]+.24*(actual-memory[a])));discoveries+=visits[a]===0?1:0;visits[a]++;
     }
+    if(development&&l.body.face){
+      development.body={...development.body,face:[...(sensed.gaze||[4,0,0,0,0]),...(p.jaw||[0,0])]};
+    }
     const live={...l,met:metPlan?learnMet(s,metPlan,p,choice.predictedNet):l.met,eco:advanceEcology(s,a,p.harvest,dormant,environment,locality),...(l.hab?{hab:recordHabitat(s,p,development,dormant,a,locality)}:{}),cx:advanceCx(working.live.cx,p.cognitive,dormant,choice.embodied,after),nav:development?updateNav(s,development,gait,a,p.harvest):l.nav,body:development?.body??l.body,comm:comm.comm,languageEffects:choice.languageEligible?[Math.min(1e7,l.languageEffects[0]+1),Math.min(1e7,l.languageEffects[1]+(choice.languageChanged?1:0))]:l.languageEffects,semi:signs.step(l.semi,s.seed,t,{dormant,available:signalAvailable&&!thinking}),lastCycleAt:now,reserve:p.reserve,fatigue:p.fatigue,drive:round(after),forecastError:error,
       activation:choice.activation,pred,lastChoice:a,lastAmbient:p.ambient,lastHarvest:p.harvest,lastCost:p.cost,
       dormantCycles:l.dormantCycles+(dormant?1:0),activeCycles:l.activeCycles+(dormant?0:1),thinkingCycles:l.thinkingCycles+(!dormant&&thinking?1:0),
@@ -1185,5 +1233,5 @@
     }
     return rows;
   }
-  root.AriLifeRuntime=Object.freeze({DEVELOPMENT_RELEASE,developmentPolicy,economicsPolicy,economicsOutcome,regulationPolicy,survivalLoad,growthReady,bankSurplus,release36Policy,release37Policy,release38Policy,release39Policy,selectionExperimentPolicy,biomechanicsExperimentPolicy,intrinsicExperimentPolicy,jointExperimentPolicy,corridorExperimentPolicy,remodelExperimentPolicy,remodelGate,differentiationExperimentPolicy,developmentalMemoryPolicy,differentiationGate,differentiationProfileGate,differentiationHorizon,habitatStatus,habitatFor,setHabitat,metabolicStatus,autonomousNeeds,autonomousPlan,autonomousStatus,beginAutonomousReview,finishAutonomousReview,conversationEvidence,recordConversation,cognitiveSummary,cognitiveDemand,setCapacity,organProbe,field,ecology,advanceEcology,selectGait,region,receiveSign,revealSign,respond,communicationTrial,suspendCommunication,isolate,VERSION,STEP_MS,RESERVE_MAX,create,hydrate,step,catchUp,touch,thinkingSignal,challenge,drive,senses,physiology,act});
+  root.AriLifeRuntime=Object.freeze({vision,bite,DEVELOPMENT_RELEASE,developmentPolicy,economicsPolicy,economicsOutcome,regulationPolicy,survivalLoad,growthReady,bankSurplus,release36Policy,release37Policy,release38Policy,release39Policy,selectionExperimentPolicy,biomechanicsExperimentPolicy,intrinsicExperimentPolicy,jointExperimentPolicy,corridorExperimentPolicy,remodelExperimentPolicy,remodelGate,differentiationExperimentPolicy,developmentalMemoryPolicy,differentiationGate,differentiationProfileGate,differentiationHorizon,habitatStatus,habitatFor,setHabitat,metabolicStatus,autonomousNeeds,autonomousPlan,autonomousStatus,beginAutonomousReview,finishAutonomousReview,conversationEvidence,recordConversation,cognitiveSummary,cognitiveDemand,setCapacity,organProbe,field,ecology,advanceEcology,selectGait,region,receiveSign,revealSign,respond,communicationTrial,suspendCommunication,isolate,VERSION,STEP_MS,RESERVE_MAX,create,hydrate,step,catchUp,touch,thinkingSignal,challenge,drive,senses,physiology,act});
 })(globalThis);
