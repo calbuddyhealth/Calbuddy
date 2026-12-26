@@ -44,6 +44,31 @@
     if(t>6.5&&t<9&&Math.min(Math.abs(x+9),Math.abs(x-.5))<2)return .02;
     return 0;
   }
+  // Six branchial fans pump dissolved waste into the existing habitat ledger.
+  // Phase, drive, total export, energetic cost, then six local strokes.
+  function ventilate(b,net,flow,p,work,isolation){
+    if(!b.gills||b.anchors?.length!==21)return null;
+    const ids=b.anchors.slice(4,10),load=ids.reduce((v,i)=>v+(flow.waste[i]||0),0)/6;
+    const drive=isolation===7?0:r(clamp((p.energy-.15)*4)*clamp(.24+7*load+.23*clamp(work/.002)+.32*clamp(p.fatigue||0)));
+    const phase=r((b.gills[0]+.12+.18*drive)%1);
+    let moved=0;
+    const strokes=ids.map((i,k)=>{
+      if(!net.adj[i]?.length||!flow.nut[i])return 0;
+      const wave=.7+.3*Math.sin(phase*2*Math.PI-k%3*.52);
+      const stroke=r(wave*drive*clamp(net.exposure[i]*2)*clamp(flow.nut[i]*2));
+      // Only draw on this cell and its most loaded direct neighbor.
+      let peer=net.adj[i][0];
+      for(const j of net.adj[i])if(flow.waste[j]>flow.waste[peer])peer=j;
+      for(const j of [i,peer]){
+        const amount=Math.min(flow.waste[j],stroke*.004);
+        flow.waste[j]-=amount;moved+=amount;
+      }
+      return stroke;
+    });
+    const cost=strokes.some(x=>x>0)?.0001:0;
+    flow.excreted=r(flow.excreted+moved);flow.clearance=r(flow.clearance+moved);
+    return [phase,drive,r(moved),cost,...strokes];
+  }
   function seed(){const g=Array(W*W).fill(0);g[C]=cell(1,.7);return {v:1,scale:1,limit:1000,grid:encode(g),mech:M.pack(g,M.read(g).p,[]),org:O.pack(g,O.read(g)),cellMind:CM.pack(g,CM.read(g)),collective:CS.pack(g,CS.read(g)),genetics:G.pack(g,G.read(g)),material:1,births:0,losses:0,specialized:0,needs:[0,0,0,0,0,0],lastMatter:0,lastGrowth:0,lastEnergy:0,isolation:0,remaining:0};}
   function hydrate(b){
     if(b?.v!==1||typeof b.grid!=="string"||![W*W,1000,1500,2500,MAX].includes(b.grid.length))return seed();
@@ -55,7 +80,7 @@
     for(let k=0;k<queue.length;k++)for(const j of net.adj[queue[k]])if(!visited.has(j)&&queue.length<MAX){visited.add(j);queue.push(j);}
     for(let i=0;i<g.length;i++)if(!visited.has(i)){if(g[i]&&b.hep)H.retire(liver,i);g[i]=0;}
     const isolation=[2,3,4,5,6,7].includes(b.isolation)?b.isolation:0, remaining=isolation?int(b.remaining,12):0;
-    return {...(b.axolotl===57&&Array.isArray(b.face)&&b.face.length===7&&b.face.every(Number.isFinite)?{face:b.face.map((x,i)=>i===0?int(x,4):clamp(x,i===1||i===2?-1:0,1))}:{}),...(b.axolotl===57?{axolotl:57,anchors:bindAnatomy(g,raw.p,b.anchors)}:{}),...(b.skinRelease===55?{skinRelease:55}:{}),...([1,2].includes(b.unified)?{unified:b.unified}:{}),v:1,scale:1,limit:LIMITS.includes(b.limit)?b.limit:1000,grid:encode(g),mech:M.pack(g,raw.p,raw.e,raw.movement),org:O.pack(g,organ),cellMind:CM.pack(g,mind),collective:CS.pack(g,society),genetics:G.pack(g,genes),material:num(b.material,12),births:int(b.births,1e7),losses:int(b.losses,1e7),specialized:int(b.specialized,1e7),
+    return {...(b.axolotl===57&&Array.isArray(b.gills)&&b.gills.length===10&&b.gills.every(Number.isFinite)?{gills:b.gills.map(x=>clamp(x))}:{}),...(b.axolotl===57&&Array.isArray(b.face)&&b.face.length===7&&b.face.every(Number.isFinite)?{face:b.face.map((x,i)=>i===0?int(x,4):clamp(x,i===1||i===2?-1:0,1))}:{}),...(b.axolotl===57?{axolotl:57,anchors:bindAnatomy(g,raw.p,b.anchors)}:{}),...(b.skinRelease===55?{skinRelease:55}:{}),...([1,2].includes(b.unified)?{unified:b.unified}:{}),v:1,scale:1,limit:LIMITS.includes(b.limit)?b.limit:1000,grid:encode(g),mech:M.pack(g,raw.p,raw.e,raw.movement),org:O.pack(g,organ),cellMind:CM.pack(g,mind),collective:CS.pack(g,society),genetics:G.pack(g,genes),material:num(b.material,12),births:int(b.births,1e7),losses:int(b.losses,1e7),specialized:int(b.specialized,1e7),
       ...(b.circ?{circ:O.circulation.pack(O.circulation.read(b.circ))}:{}),...(b.endo?{endo:E.pack(g,hormone)}:{}),...(b.hep?{hep:H.pack(g,liver)}:{}),...(b.renal?{renal:R.pack(g,renal)}:{}),...(b.apo?{apo:AP.pack(g,death)}:{}),...(b.cns?{cns:CNS.pack(g,brain)}:{}),...(b.imm?{imm:IMM.pack(g,immunity)}:{}),...(b.rec?{rec:SENSE.pack(g,sense)}:{}),...(b.skin?{skin:SKIN.pack(g,covering)}:{}),...(b.connective?{connective:CT.pack(g,connective)}:{}),...(b.cerebellum?{cerebellum:CB.pack(g,cerebellum)}:{}),...(b.rhythm?{rhythm:RH.pack(g,rhythm)}:{}),...(b.loco?{loco:LOCO.pack(g,LOCO.read(decode(b),b.loco))}:{}),needs:Array.from({length:6},(_,i)=>num(b.needs?.[i],1)),lastMatter:num(b.lastMatter,2),lastGrowth:int(b.lastGrowth,1),lastEnergy:num(b.lastEnergy,.015),isolation:remaining?isolation:0,remaining};
   }
   // Capabilities arise solely from cell type, placement and delivery; loss changes actual runtime.
@@ -338,6 +363,8 @@
     const flow=O.flow(g,net,organ,p.energy,p,cues,env,isolation,plan.actions,social,genetic?genes.alleles:null,circulation?{tick:t,prior:b.circ}:null,hormone,hepatic?{prior:b.hep}:null,renal?{prior:b.renal}:null,covering.enabled?SKIN.gates(g,net,organ,covering.state):null);
     if(loco?.active)LOCO.learn(loco,g,net,prepared,motion,locomotion,flow);
     SKIN.finish(g,net,organ,flow,covering,prepared.load,action,locomotion,isolation);
+    const gills=ventilate(b,net,flow,p,prepared.work,isolation);
+    if(gills)spent+=gills[3];
     CT.finish(g,pos,net,flow,connectiveWork);
     CB.learn(coordination,g,net,prepared,locomotion,flow);spent+=coordination.cost;
     RH.learn(rhythmWork,g,net,prepared,motion,locomotion,flow);spent+=rhythmWork.cost;
@@ -528,9 +555,9 @@
 
     }
     const remaining=Math.max(0,b.remaining-1);
-    return {locomotion,excreted:flow.excreted,...(differentiationEvidence?{differentiationEvidence}:{}),...(remodelEvidence?{remodelEvidence}:{}),...(corridorEvidence?{corridorEvidence}:{}),...(jointEvidence?{jointEvidence}:{}),...(p.intrinsicAnatomy>0?{intrinsic:{jointChanges:prepared.intrinsicJointChanges||0,growthChanges:intrinsicGrowthChanges,roleChanges:intrinsicRoleChanges}}:{}),environmentalWear:flow.environmentalWear||0,savings:flow.maintenanceSaved,body:{...b,...(b.axolotl===57&&b.anchors?.some(i=>!next[i])?{anchors:bindAnatomy(next,pos,b.anchors)}:{}),...(loco&&(b.loco||loco.active)?{loco:LOCO.pack(next,loco.state)}:{}),...(b.rhythm||rhythmWork.state.level.some(v=>v>0)||rhythmWork.state.t[3]?{rhythm:RH.pack(next,rhythmWork.state)}:{}),...(b.cerebellum||coordination.state.level.some(v=>v>0)||coordination.state.t[6]?{cerebellum:CB.pack(next,coordination.state)}:{}),...(b.connective||connectiveWork.state.level.some(a=>a.some(v=>v>0))||connectiveWork.state.t[4]?{connective:CT.pack(next,connectiveWork.state)}:{}),...(b.skin||covering.state.level.some(x=>x>0)||covering.state.t[10]?{skin:SKIN.pack(next,covering.state)}:{}),...(senseState&&(b.rec||senseState.level.some(x=>x>0)||senseState.t[15])?{rec:SENSE.pack(next,senseState)}:{}),...(immuneState&&(b.imm||immuneState.level.some(x=>x>0)||immuneState.t[7])?{imm:IMM.pack(next,immuneState)}:{}),...(brain&&(b.cns||brain.level.some(x=>x>0)||brain.t[13])?{cns:CNS.pack(next,brain)}:{}),...(kidney&&(b.renal||kidney.level.some(x=>x>0))?{renal:R.pack(next,kidney)}:{}),...(death&&(b.apo||death.damage.some(x=>x>0)||death.t[1])?{apo:AP.pack(next,death)}:{}),...(liver&&(b.hep||liver.level.some(x=>x>0)||liver.units.some(x=>x>0))?{hep:H.pack(next,liver)}:{}),...(hormone&&(b.endo||hormone.state.m.some(x=>x>0))?{endo:E.pack(next,hormone.state)}:{}),...(circ&&(circ.candidateGroups||circ.pulseCycles||b.circ)?{circ:O.circulation.pack(circ)}:{}),grid:encode(next),mech:M.pack(next,pos,matrix,bodyMovement),org:O.pack(next,local),cellMind:CM.pack(next,learned.state),collective:CS.pack(next,collective.state),genetics:G.pack(next,genes),material:r(material),births,losses,specialized,needs:needs.map(r),lastMatter:matter,lastGrowth:grew,lastEnergy:r(spent),isolation:remaining?b.isolation:0,remaining},cost:r(spent)};
+    return {locomotion,excreted:flow.excreted,...(differentiationEvidence?{differentiationEvidence}:{}),...(remodelEvidence?{remodelEvidence}:{}),...(corridorEvidence?{corridorEvidence}:{}),...(jointEvidence?{jointEvidence}:{}),...(p.intrinsicAnatomy>0?{intrinsic:{jointChanges:prepared.intrinsicJointChanges||0,growthChanges:intrinsicGrowthChanges,roleChanges:intrinsicRoleChanges}}:{}),environmentalWear:flow.environmentalWear||0,savings:flow.maintenanceSaved,body:{...b,...(gills?{gills}:{}),...(b.axolotl===57&&b.anchors?.some(i=>!next[i])?{anchors:bindAnatomy(next,pos,b.anchors)}:{}),...(loco&&(b.loco||loco.active)?{loco:LOCO.pack(next,loco.state)}:{}),...(b.rhythm||rhythmWork.state.level.some(v=>v>0)||rhythmWork.state.t[3]?{rhythm:RH.pack(next,rhythmWork.state)}:{}),...(b.cerebellum||coordination.state.level.some(v=>v>0)||coordination.state.t[6]?{cerebellum:CB.pack(next,coordination.state)}:{}),...(b.connective||connectiveWork.state.level.some(a=>a.some(v=>v>0))||connectiveWork.state.t[4]?{connective:CT.pack(next,connectiveWork.state)}:{}),...(b.skin||covering.state.level.some(x=>x>0)||covering.state.t[10]?{skin:SKIN.pack(next,covering.state)}:{}),...(senseState&&(b.rec||senseState.level.some(x=>x>0)||senseState.t[15])?{rec:SENSE.pack(next,senseState)}:{}),...(immuneState&&(b.imm||immuneState.level.some(x=>x>0)||immuneState.t[7])?{imm:IMM.pack(next,immuneState)}:{}),...(brain&&(b.cns||brain.level.some(x=>x>0)||brain.t[13])?{cns:CNS.pack(next,brain)}:{}),...(kidney&&(b.renal||kidney.level.some(x=>x>0))?{renal:R.pack(next,kidney)}:{}),...(death&&(b.apo||death.damage.some(x=>x>0)||death.t[1])?{apo:AP.pack(next,death)}:{}),...(liver&&(b.hep||liver.level.some(x=>x>0)||liver.units.some(x=>x>0))?{hep:H.pack(next,liver)}:{}),...(hormone&&(b.endo||hormone.state.m.some(x=>x>0))?{endo:E.pack(next,hormone.state)}:{}),...(circ&&(circ.candidateGroups||circ.pulseCycles||b.circ)?{circ:O.circulation.pack(circ)}:{}),grid:encode(next),mech:M.pack(next,pos,matrix,bodyMovement),org:O.pack(next,local),cellMind:CM.pack(next,learned.state),collective:CS.pack(next,collective.state),genetics:G.pack(next,genes),material:r(material),births,losses,specialized,needs:needs.map(r),lastMatter:matter,lastGrowth:grew,lastEnergy:r(spent),isolation:remaining?b.isolation:0,remaining},cost:r(spent)};
   }
   function setLimit(b,limit){return LIMITS.includes(limit)?{...b,limit}:b;}
   function isolate(b,k){return [2,3,4,5,6,7].includes(k)?{...b,isolation:k,remaining:12}:{...b,isolation:0,remaining:0};}
-  root.AriMorphogenesis=Object.freeze({W,MAX,LIMITS,bindAnatomy,setLimit,names,adj,decode,kind,signal,seed,hydrate,geometry,inspect,capabilities,develop,isolate,corridors});
+  root.AriMorphogenesis=Object.freeze({W,MAX,LIMITS,bindAnatomy,ventilate,setLimit,names,adj,decode,kind,signal,seed,hydrate,geometry,inspect,capabilities,develop,isolate,corridors});
 })(globalThis);

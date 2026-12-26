@@ -26,7 +26,7 @@
       el("liveOrbitReset").hidden=false;
     }
     if(el("sharedGaitStatus"))el("sharedGaitStatus").textContent=gait?.v===51
-      ?(s.live.body.face?"R58 · Sight and feeding · ":s.live.body.axolotl===57?"R57 · Axolotl · ":s.live.body.skinRelease===55?"R56 · Continuous surface · ":s.live.body.unified===2?"R54 · Unified body · ":"R51 · ")+gait.uses+" evolved strides accepted · Last cycle "+(gait.last?"used evolved timing":"used the original controller")
+      ?(s.live.body.gills?"R59 · Gill ventilation · ":s.live.body.face?"R58 · Sight and feeding · ":s.live.body.axolotl===57?"R57 · Axolotl · ":s.live.body.skinRelease===55?"R56 · Continuous surface · ":s.live.body.unified===2?"R54 · Unified body · ":"R51 · ")+gait.uses+" evolved strides accepted · Last cycle "+(gait.last?"used evolved timing":"used the original controller")
       :"Awaiting the first shared R51 cycle.";
     if(!s){el("liveStatus").textContent=status;return;}state=s;crawlView?.ready();anatomyView?.ready();researchView?.ready();for(const id of interventions)if(el(id))el(id).disabled=["liveImprovementProbe","liveOrganProbe","liveLocomotionProbe","livePhysicsProbe","liveSelectionProbe","liveBiomechProbe","liveIntrinsicProbe","liveJointProbe","liveCorridorProbe","liveRemodelProbe","liveDifferentiationProbe","liveDevelopmentMemoryProbe","liveEconomicsProbe","liveRegulationProbe"].includes(id)&&improvementBusy;const l=s.live,clock=session?.clockStats(),boost=clock?.speed>1;
     if(clock){
@@ -59,6 +59,10 @@
     const connective=window.AriMorphogenesis.inspect(l.body).connective;
     if(el("liveConnective"))el("liveConnective").textContent=connective.labels.map((name,i)=>name+": "+connective.links[i]+" reinforced / "+connective.candidateLinks[i]+" eligible contacts · "+connective.competent[i]+" competent cells · "+pct(connective.meanStrain[i])+" local strain").join(" · ")+" · "+connective.deposited+" deposits / "+connective.shed+" remodeled units last cycle · Matter "+connective.matterUsed.toFixed(4)+" · Energy "+connective.cost.toFixed(4)+" · "+connective.activeCycles+" functional cycles.";
     const skin=window.AriMorphogenesis.inspect(l.body).skin;
+    if(el("liveGills")){
+      const g=l.body.gills;
+      el("liveGills").textContent=g?g.slice(4).filter(x=>x>0).length+" of 6 gills active · Pump effort "+pct(g[1])+" · Waste cleared "+g[2].toFixed(4)+" · Energy used "+g[3].toFixed(4)+" last cycle":"Waiting for live ventilation.";
+    }
     if(el("liveFace")){
       const face=l.body.face;
       el("liveFace").textContent=face?"Gaze · "+(face[0]===4?"no visible food":"patch "+(face[0]+1))+" · Jaw "+pct(face[5])+" open · Last bite "+face[6].toFixed(4)+" energy":"Waiting for the next active cycle.";

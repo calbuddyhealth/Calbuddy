@@ -42,3 +42,9 @@ export function enableFace(s){
   if(b.face||b.axolotl!==57||b.anchors?.length!==21||b.remaining||s.live.remaining||s.live.comm.trial)return s;
   return {...s,live:{...s.live,body:{...b,face:[4,0,0,0,0,0,0]}}};
 }
+
+export function enableGills(s){
+  const b=s.live.body;
+  if(!b.face||b.gills||b.anchors?.length!==21||b.remaining||s.live.remaining||s.live.comm.trial)return s;
+  return {...s,live:{...s.live,body:{...b,gills:Array(10).fill(0)}}};
+}
