@@ -291,6 +291,10 @@
     const corridorTrack=corridorPrior?.track?.until>=t?corridorPrior.track:null;
     const corridorEvidence=corridorEnabled?{growth:false,trial:null,monitor:corridorMonitor(g,pos,net,connectiveWork.links,corridorTrack)}:null;
     const locomotion=(p.crawlTrial || O.locomote)(g,raw.p,initialNet,organ,prepared,motion,action,isolation,gait),movement=locomotion.movement;
+    if(p.feedAfterMove){
+      p=p.feedAfterMove(stats,movement);
+      material=Math.min(12,material+r(clamp(p.ambient*23+p.harvest*12,0,2))-matter);
+    }
     const hormone=endocrine?E.plan(g,net,organ,p,b.limit||MAX,material,b.endo,isolation):null;
     const flow=O.flow(g,net,organ,p.energy,p,cues,env,isolation,plan.actions,social,genetic?genes.alleles:null,circulation?{tick:t,prior:b.circ}:null,hormone,hepatic?{prior:b.hep}:null,renal?{prior:b.renal}:null,covering.enabled?SKIN.gates(g,net,organ,covering.state):null);
     if(loco?.active)LOCO.learn(loco,g,net,prepared,motion,locomotion,flow);

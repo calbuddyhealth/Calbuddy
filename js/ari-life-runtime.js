@@ -286,6 +286,12 @@
     const s=base.hydrate(raw,seed,now),fresh=initial(s),v=raw?.seed===s.seed&&raw?.live?.v===VERSION?raw.live:null;
     if(!v)return {...s,live:{...fresh,morphology:s.growth}};
     const clean={...fresh,met:packMet(hydrateMet(v.met)),eco:typeof v.eco==="string"&&/^[A-Za-z0-9_-]{4}$/.test(v.eco)?v.eco:fresh.eco,nav:hydrateNav(v.nav),cx:hydrateCx(v.cx),body:body.hydrate(v.body),comm:communication.hydrate(v.comm),semi:signs.hydrate(v.semi)};
+    const profit=v.profit52;
+    if(profit?.v===52&&Array.isArray(profit.returns)&&profit.returns.length===8){
+      const trips=integer(profit.trips);
+      clean.profit52={v:52,trips,gains:Math.min(trips,integer(profit.gains)),
+        returns:profit.returns.map(x=>bounded(x,-.05,.05,0)),lastNet:bounded(profit.lastNet,-1,1,0)};
+    }
     const gait=v.gait51;
     if(gait?.v===51)clean.gait51={v:51,uses:integer(gait.uses),last:gait.last===true};
     if(v.hab?.v===1)clean.hab=hydrateHabitat(v.hab);
@@ -422,7 +428,7 @@
   function drive(energy,reserve,fatigue){
     return Math.min(1,Math.max(0,.74-energy)**2+0.34*Math.max(0,.20-reserve)**2+.24*fatigue**2);
   }
-  function act(s,sens,env,thinking,t,metabolicMode=null,centers=true,needCoupling=false,locality=false,intrinsic=null,economics=null){
+  function act(s,sens,env,thinking,t,metabolicMode=null,centers=true,needCoupling=false,locality=false,intrinsic=null,economics=null,rankPatch=null){
     const l=s.live,neural=forward(l.weights,sens.features),before=drive(s.energy,l.reserve,l.fatigue);
     const forecasts=sens.cues.map((cue,i)=>clamp(l.pred[i][0]*cue+l.pred[i][1]));
     const candidates=Array.from({length:5},(_,a)=>{
@@ -493,6 +499,8 @@
         intrinsicChoice={from:chosen.a,to:best.a};chosen=best;
       }
     }
+    if(rankPatch&&!critical&&!thinking&&!goal&&!l.semi.h&&!l.semi.p&&!intrinsic)
+      chosen=rankPatch(s,candidates,chosen,sens);
     return {action:chosen.a,...(intrinsic?{intrinsicChoice}:{}),forecasts,activation:neural.h.map(round),languageEligible:!critical&&candidates.some(x=>x.score!==x.baseline),languageChanged:!critical&&prior.a!==baseline,embodied:decision,predictedNet:chosen.predicted.net};
   }
   // Small inherited trait variants are tried on actual lived cycles, not copied simulations.
@@ -919,17 +927,17 @@
     const cognitive=hydrateCx(l.cx),b=cognitive.b.slice();
     if(plan.goal){b[0]=plan.goal;b[1]=1;b[2]=integer(b[2]+1);}
     const working={...s,live:{...l,cx:{...cognitive,b,s:plan.a}}};
-    const sensed=senses(s,t,environment,sensory&&!dormant,!dormant,neural,integument),metPlan=metabolic&&!dormant&&body.capabilities(l.body).n>=MET_MIN_CELLS?metabolicPlan(s,sensed,environment,thinking,t,improvements.needCoupling===true?plan.goal:0,locality):null,decisionState=signalAvailable&&!thinking?working:{...working,live:{...working.live,semi:{...l.semi,h:null,p:null}}},choice=dormant?{action:4,forecasts:sensed.cues,activation:l.activation}:act(decisionState,sensed,environment,thinking,t,metPlan?.mode??null,neural,improvements.needCoupling===true,locality,intrinsic,economics);
+    const sensed=senses(s,t,environment,sensory&&!dormant,!dormant,neural,integument),metPlan=metabolic&&!dormant&&body.capabilities(l.body).n>=MET_MIN_CELLS?metabolicPlan(s,sensed,environment,thinking,t,improvements.needCoupling===true?plan.goal:0,locality):null,decisionState=signalAvailable&&!thinking?working:{...working,live:{...working.live,semi:{...l.semi,h:null,p:null}}},choice=dormant?{action:4,forecasts:sensed.cues,activation:l.activation}:act(decisionState,sensed,environment,thinking,t,metPlan?.mode??null,neural,improvements.needCoupling===true,locality,intrinsic,economics,improvements.rankPatch);
     const a=choice.action,rest=a===4,actual=rest?0:field(s,t,environment,a);
     if(!dormant&&sensed.receptors){
       // Matched same-decision comparison with the same metabolic mode and
       // existing goals, but no specialist observations or action bias.
-      const alternative=sensed.receptors.hasInfluence?act(decisionState,sensed.baseline,environment,thinking,t,metPlan?.mode??null,neural,improvements.needCoupling===true,locality,intrinsic,economics):choice;
+      const alternative=sensed.receptors.hasInfluence?act(decisionState,sensed.baseline,environment,thinking,t,metPlan?.mode??null,neural,improvements.needCoupling===true,locality,intrinsic,economics,improvements.rankPatch):choice;
       root.AriOrganogenesis.receptors.learn(sensed.receptors,a,actual,a!==alternative.action);
     }
     let p=physiology(s,a,actual,environment,!dormant&&thinking,t,!dormant,metPlan?.mode??null,locality);
     // Capture coefficient for a same-field counterfactual at the accepted
-    // destination. Actual harvest remains from the pre-move location.
+    // destination. The shared grazing policy settles intake after movement.
     if(selectionMask&&a!==4){
       const f=body.capabilities(l.body),access=root.AriOrganogenesis.habitat({h:[f.x,f.y,0,0,0,0,0,0,0,0,f.z]},a,f.n,locality).access;
       p.captureRate=access>0?p.harvest/access:0;
@@ -948,7 +956,16 @@
       if(p.growthBudget)p.growthBudget-=.00036;
     }
     if(improvements.ecophysiology)p.locality=load;
+    if(metPlan&&improvements.pathHarvest&&!rest){
+      const potential=p.harvest;
+      p=settleEnergy(s,{...p,harvest:0},p.cost);
+      p.feedAfterMove=(from,movement)=>{
+        p.harvest=improvements.pathHarvest(from,movement,a,potential,locality);
+        return settleEnergy(s,p,p.cost);
+      };
+    }
     const gait=selectGait(s,t),development=dormant?null:body.develop(s,{...p,crawlTrial:improvements.crawlTrial,regulatoryExpression:improvements.regulatoryExpression===true,structuralRemodel:improvements.structuralRemodel===true,targetedNeural:improvements.targetedNeural===true,embodiedLocomotion:improvements.embodiedLocomotion,environmentPhysics:improvements.environmentPhysics,selectionMask,selectionMode:improvements.selectionMode,biomechMask:selectionMask?improvements.biomechMask:0,biomechMode:improvements.biomechMode,intrinsicAnatomy:intrinsic?.anatomy&&p.energy>.60&&p.reserve>=.085&&p.fatigue<.36?intrinsic.drive:0,jointMode:joint?.mode,jointNeed:joint?.need,corridorMode:corridor?.mode,corridorNeed:corridor?.need,remodelMode:remodel?.mode,remodelNeed:remodel?.need,differentiationMode:differentiation?.mode,differentiationNeed:differentiation?.need,developmentMemoryMode:improvements.developmentMemoryMode,neuralGoal:acceptedGoal,neuralExternal:!!acceptedGoal&&!plan.goal,receptorPlan:sensed.receptors},sensed.cues,environment,thinking,t,a,gait,true,true,true,true,developmental,circulation,endocrine,hepatic,renal,programmed,neural,immunity,sensory,integument,connective,cerebellar,spontaneous,bioelectric,locomotionAdaptive);
+
     if(development){if(development.locomotion.spontaneous)p.fatigue=round(clamp(p.fatigue+Math.min(.018,development.locomotion.motorCost*5)));const netCost=development.cost-(development.savings||0);if(metPlan)p=settleEnergy(s,p,p.cost+netCost);else{p.energy=round(clamp(p.energy-netCost));p.cost=round(p.cost+netCost);}}
     if(eligible&&metPlan&&improvements.bankSurplus&&(!economics||economics.invest&&p.energy>.75)){
       const banked=bankSurplus(s,p);

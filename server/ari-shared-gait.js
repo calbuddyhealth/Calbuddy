@@ -1,3 +1,4 @@
+import {selectPatch,settlePatch,pathHarvest} from './ari-profit.js';
 // Shared locomotion only. The lab's explicit experimental arms remain isolated.
 import '../js/ari-life-engine.js';
 import '../js/ari-mechanogenesis.js';
@@ -28,7 +29,14 @@ export function preferStride(old,next){
 }
 export function sharedStep(s,options={}){
   let used=false;
-  if(canUseGait(s,options)){
+  const l=s.live,trained=canUseGait(s,options);
+  // Motor fallback is independent of feeding. Protect early development,
+  // owner isolation trials and emergency recovery from starvation.
+  const profit=options.profit===true&&!options.improvements&&!options.dormant&&
+    !options.thinking&&options.metabolic!==false&&!l.body.remaining&&!l.body.isolation&&
+    s.energy+l.reserve>=.40&&l.nav?.n?.some(n=>n>0)&&
+    globalThis.AriMorphogenesis.capabilities(l.body).n>=100;
+  if(trained){
     const crawlTrial=(g,p,net,o,prepared,motion,action,isolation,gait)=>{
       // Both proposals see the same mechanics, active cells and motor work.
       // Only the selected result reaches physiology, learning and settlement.
@@ -42,7 +50,12 @@ export function sharedStep(s,options={}){
     };
     options={...options,improvements:{...L.developmentPolicy(s,{environment:'stable'}),sharedMotorProtection:true,crawlTrial}};
   }
+  if(profit){
+    const prior=options.improvements||L.developmentPolicy(s,{environment:l.remaining?l.challenge:'stable'});
+    options={...options,improvements:{...prior,pathHarvest,...(trained?{rankPatch:selectPatch}:{})}};
+  }
   const next=L.step(s,options);
+  if(profit&&next.live.lastChoice!==4)settlePatch(s,next);
   next.live.gait51={v:51,uses:Math.min(1e7,(s.live.gait51?.uses||0)+Number(used)),last:used};
   return next;
 }
