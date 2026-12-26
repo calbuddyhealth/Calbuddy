@@ -124,7 +124,7 @@
     }
     return angles.map((_,a)=>!!(mask&(1<<a)));
   }
-  function graph(g,p,full=true,adaptive=true){
+  function graph(g,p,full=true,adaptive=true,prior=null){
     const list=ids(g),adj=[],pressure=[],exposure=[],shapes=[],index=spatial(list,p);let contacts=0;
     for(const i of list){adj[i]=[];pressure[i]=0;}
     for(const i of list)for(const j of index.query(p[i],CONTACT,i)){
@@ -133,7 +133,19 @@
     }
     const checks=index.checks;
     if(full){
+      // Same cell array, before any differentiation. A membrane depends
+      // only on this point and the ordered adjacent positions. Rebuild
+      // pressure for every edge even when the membrane is unchanged.
+      const still=prior&&prior.g===g?[]:null;
+      if(still)for(const i of list){
+        const a=p[i],b=prior.p[i];
+        still[i]=a[0]===b[0]&&a[1]===b[1]&&z(a)===z(b);
+      }
       for(const i of list){
+        if(still?.[i]&&adj[i].length===prior.net.adj[i].length&&
+           adj[i].every((j,k)=>still[j]&&prior.net.adj[i][k]===j)){
+          shapes[i]=prior.net.shapes[i];exposure[i]=prior.net.exposure[i];continue;
+        }
         const openMask=openMaskFor(adj[i],p,i);
         const exposed=openMask.filter(Boolean).length/angles.length;shapes[i]=membrane(g,p,adj,i,exposed,openMask,adaptive);
         exposure[i]=shapes[i].surface;
@@ -445,58 +457,72 @@
       for(let a=0;a<3;a++)externalReaction[a]+=v[a]*f;
       for(const i of list)if(c[i]>0){externalCell[i]=(externalCell[i]||0)+c[i]*f;if(externalDirectional&&dir)externalDirectional[i]=(externalDirectional[i]||0)+(dir[i]||0)*f;}
     }
+    // Pair forces have no step-dependent inputs for a fixed pose. Cache
+    // only within this solve, and exclude joint/profile work with per-pass
+    // accounting. Each pass still applies its own noise, grip and collision test.
+    let cached=null;
+    const reusable=org?.reuseForces&&!joint&&!differentiation;
     for(let step=0;step<5;step++){
-      fx.fill(0);fy.fill(0);fz.fill(0);
-      const index=forceIndex;let rx=0,ry=0,rz=0,cs=0,cw=0;const jointMotor=joint?.flex?[[0,0],[0,0]]:null,jointDelta=joint?.flex?[null,null]:null;const external=externalMobility?[0,0,0]:null,cellReaction=externalMobility?[]:null,cellDirectional=selection?[]:null;
-      for(const i of list)for(const j of index.query(p[i],1.65,i)){
-        const dx=p[j][0]-p[i][0],dy=p[j][1]-p[i][1],dz=z(p[j])-z(p[i]),d=Math.hypot(dx,dy,dz);
-        if(d>1.65)continue;
-        const base=radius(g[i])+radius(g[j])-.025;
-        const directional=d>.001?radius(g[i])*radial(initial.shapes[i],dx/d,dy/d,dz/d)+radius(g[j])*radial(initial.shapes[j],-dx/d,-dy/d,-dz/d)-.025:base;
-        // Elastic center-spacing response, bounded against collapse or artificial inflation.
-        const target=clamp(.6*base+.4*directional,.88*base,1.10*base);
-        const same=kind(g[i])===kind(g[j]),scaffold=(matrix[i]+matrix[j])/2;
-        let rigid=org?.isolateSupport?0:Math.max(org?.stiff?.[i]||0,org?.stiff?.[j]||0);
-        // Explicit clone-only contact anisotropy. Preserve the base repulsion,
-        // cartilage compression, ligament/tendon and all active muscle forces.
-        // Deep compression always keeps the full original mineral resistance.
-        if(joint&&joint.compliance>0&&i===joint.i&&j===joint.j&&kind(g[i])===6&&kind(g[j])===6&&d<=CONTACT&&!org.isolateSupport&&org.connectiveLinks?.get(i*1024+j)?.values[0]>0&&org.connectiveLinks.get(i*1024+j).values[2]>0){
-          const reduction=rigid*clamp(joint.compliance,0,.35)*(d>=target?1:d>=.90*target?.35:0);
-          rigid-=reduction;if(reduction>0){jointForceSamples++;jointForceDelta+=Math.abs(d-target)*reduction*(d<target?3:1.5*Math.max(0,(1.65-d)/.65));}
-        }
-        const muscle=Math.max((org?.active?.[i]||0)*fiberProjection(org?.fiber?.[i],dx,dy,dz,d),(org?.active?.[j]||0)*fiberProjection(org?.fiber?.[j],dx,dy,dz,d));
-        // Stiffened contacts resist deformation; powered muscle changes tensile force.
-        const junction=org?.skinSeal&&initial.adj[i].includes(j)?Math.min(org.skinSeal[i]||0,org.skinSeal[j]||0):0;
-        const attach=org?.connectiveLinks?.get(i*1024+j)?.values,ligament=attach?.[0]||0,tendon=attach?.[1]||0,cartilage=attach?.[2]||0;
-        // Reinforce tensile links and resist compression via passive equal-and-opposite forces, never added motor energy.
-        let force=(d<target?-(target-d)*(4.2+rigid*3+.30*junction+1.8*cartilage):(d-target)*(.18+(same?.18:0)+.14*scaffold+rigid*1.5+.45*junction+1.6*ligament+1.35*tendon)*Math.max(0,(1.65-d)/.65))+(d<=CONTACT?muscle*.46:0);
-        if(differentiation&&i===differentiation.i&&j===differentiation.j&&d<=CONTACT&&ligament>=2/7&&cartilage>=2/7){
-          // Changes the strain response of the loaded branch; the opposite
-          // modulus changes equally and conversely, with fixed modulus sum.
-          // Preserve all active contraction, mineral, membrane and skin terms.
-          const delta=Math.min(differentiation.delta,.16*Math.min(1.6*ligament+1.35*tendon,1.8*cartilage)),compress=d<target,
-            change=(differentiation.harden?-1:1)*(compress?-(target-d)*(differentiation.h===0?-delta:delta):(d-target)*(differentiation.h===1?-delta:delta)*Math.max(0,(1.65-d)/.65));
-          force+=change;if(Math.abs(change)>1e-12){differentiationSamples++;differentiationForceDelta+=Math.abs(change);}
-        }
-        const ux=d>.001?dx/d:Math.cos(noise(i,j)*Math.PI*2),uy=d>.001?dy/d:Math.sin(noise(i,j)*Math.PI*2);
-        const uz=d>.001?dz/d:0;fx[i]+=force*ux;fy[i]+=force*uy;fz[i]+=force*uz;fx[j]-=force*ux;fy[j]-=force*uy;fz[j]-=force*uz;
-        if(jointMotor&&muscle>0&&d<=CONTACT){
-          // Only actual active muscle forces already included above; do not
-          // inject a torque, extra contraction, or external reaction force.
-          const ends=[joint.i,joint.j];
-          for(let h=0;h<2;h++){const id=ends[h],sign=i===id?1:j===id?-1:0;if(sign){jointMotor[h][0]+=sign*muscle*.46*ux;jointMotor[h][1]+=sign*muscle*.46*uy;}}
-        }
-        if(localGrip&&muscle>0&&d<=CONTACT&&(Number.isFinite(localGrip[i])||Number.isFinite(localGrip[j]))){
-          const gi=localGrip[i]??.5,gj=localGrip[j]??.5,delta=gj-gi,impulse=muscle*.46;
-          rx+=impulse*delta*ux;ry+=impulse*delta*uy;rz+=impulse*delta*uz;cs+=impulse*Math.abs(delta);cw+=impulse;
-          if(externalMobility&&Number.isFinite(externalMobility[i])&&Number.isFinite(externalMobility[j])){
-            // Equal-and-opposite contractile forces under unequal local
-            // fluid/substrate mobility. Uniform mobility cancels exactly.
-            const signed=impulse*(externalMobility[i]-externalMobility[j]);
-            external[0]+=signed*ux;external[1]+=signed*uy;external[2]+=signed*uz;
-            cellReaction[i]=(cellReaction[i]||0)+Math.abs(signed);cellReaction[j]=(cellReaction[j]||0)+Math.abs(signed);
-            if(cellDirectional){const projected=signed*(ux*org.axis[0]+uy*org.axis[1]+uz*org.axis[2]);cellDirectional[i]=(cellDirectional[i]||0)+projected;cellDirectional[j]=(cellDirectional[j]||0)+projected;}
+
+      const index=forceIndex;let rx=0,ry=0,rz=0,cs=0,cw=0;const jointMotor=joint?.flex?[[0,0],[0,0]]:null,jointDelta=joint?.flex?[null,null]:null;let external=externalMobility?[0,0,0]:null,cellReaction=externalMobility?[]:null,cellDirectional=selection?[]:null;
+      if(cached){
+        fx.set(cached.x);fy.set(cached.y);fz.set(cached.z);
+        ({rx,ry,rz,cs,cw,external,cellReaction,cellDirectional}=cached);
+      }else{
+        fx.fill(0);fy.fill(0);fz.fill(0);
+        for(const i of list)for(const j of index.query(p[i],1.65,i)){
+          const dx=p[j][0]-p[i][0],dy=p[j][1]-p[i][1],dz=z(p[j])-z(p[i]),d=Math.hypot(dx,dy,dz);
+          if(d>1.65)continue;
+          const base=radius(g[i])+radius(g[j])-.025;
+          const directional=d>.001?radius(g[i])*radial(initial.shapes[i],dx/d,dy/d,dz/d)+radius(g[j])*radial(initial.shapes[j],-dx/d,-dy/d,-dz/d)-.025:base;
+          // Elastic center-spacing response, bounded against collapse or artificial inflation.
+          const target=clamp(.6*base+.4*directional,.88*base,1.10*base);
+          const same=kind(g[i])===kind(g[j]),scaffold=(matrix[i]+matrix[j])/2;
+          let rigid=org?.isolateSupport?0:Math.max(org?.stiff?.[i]||0,org?.stiff?.[j]||0);
+          // Explicit clone-only contact anisotropy. Preserve the base repulsion,
+          // cartilage compression, ligament/tendon and all active muscle forces.
+          // Deep compression always keeps the full original mineral resistance.
+          if(joint&&joint.compliance>0&&i===joint.i&&j===joint.j&&kind(g[i])===6&&kind(g[j])===6&&d<=CONTACT&&!org.isolateSupport&&org.connectiveLinks?.get(i*1024+j)?.values[0]>0&&org.connectiveLinks.get(i*1024+j).values[2]>0){
+            const reduction=rigid*clamp(joint.compliance,0,.35)*(d>=target?1:d>=.90*target?.35:0);
+            rigid-=reduction;if(reduction>0){jointForceSamples++;jointForceDelta+=Math.abs(d-target)*reduction*(d<target?3:1.5*Math.max(0,(1.65-d)/.65));}
           }
+          const muscle=Math.max((org?.active?.[i]||0)*fiberProjection(org?.fiber?.[i],dx,dy,dz,d),(org?.active?.[j]||0)*fiberProjection(org?.fiber?.[j],dx,dy,dz,d));
+          // Stiffened contacts resist deformation; powered muscle changes tensile force.
+          const junction=org?.skinSeal&&initial.adj[i].includes(j)?Math.min(org.skinSeal[i]||0,org.skinSeal[j]||0):0;
+          const attach=org?.connectiveLinks?.get(i*1024+j)?.values,ligament=attach?.[0]||0,tendon=attach?.[1]||0,cartilage=attach?.[2]||0;
+          // Reinforce tensile links and resist compression via passive equal-and-opposite forces, never added motor energy.
+          let force=(d<target?-(target-d)*(4.2+rigid*3+.30*junction+1.8*cartilage):(d-target)*(.18+(same?.18:0)+.14*scaffold+rigid*1.5+.45*junction+1.6*ligament+1.35*tendon)*Math.max(0,(1.65-d)/.65))+(d<=CONTACT?muscle*.46:0);
+          if(differentiation&&i===differentiation.i&&j===differentiation.j&&d<=CONTACT&&ligament>=2/7&&cartilage>=2/7){
+            // Changes the strain response of the loaded branch; the opposite
+            // modulus changes equally and conversely, with fixed modulus sum.
+            // Preserve all active contraction, mineral, membrane and skin terms.
+            const delta=Math.min(differentiation.delta,.16*Math.min(1.6*ligament+1.35*tendon,1.8*cartilage)),compress=d<target,
+              change=(differentiation.harden?-1:1)*(compress?-(target-d)*(differentiation.h===0?-delta:delta):(d-target)*(differentiation.h===1?-delta:delta)*Math.max(0,(1.65-d)/.65));
+            force+=change;if(Math.abs(change)>1e-12){differentiationSamples++;differentiationForceDelta+=Math.abs(change);}
+          }
+          const ux=d>.001?dx/d:Math.cos(noise(i,j)*Math.PI*2),uy=d>.001?dy/d:Math.sin(noise(i,j)*Math.PI*2);
+          const uz=d>.001?dz/d:0;fx[i]+=force*ux;fy[i]+=force*uy;fz[i]+=force*uz;fx[j]-=force*ux;fy[j]-=force*uy;fz[j]-=force*uz;
+          if(jointMotor&&muscle>0&&d<=CONTACT){
+            // Only actual active muscle forces already included above; do not
+            // inject a torque, extra contraction, or external reaction force.
+            const ends=[joint.i,joint.j];
+            for(let h=0;h<2;h++){const id=ends[h],sign=i===id?1:j===id?-1:0;if(sign){jointMotor[h][0]+=sign*muscle*.46*ux;jointMotor[h][1]+=sign*muscle*.46*uy;}}
+          }
+          if(localGrip&&muscle>0&&d<=CONTACT&&(Number.isFinite(localGrip[i])||Number.isFinite(localGrip[j]))){
+            const gi=localGrip[i]??.5,gj=localGrip[j]??.5,delta=gj-gi,impulse=muscle*.46;
+            rx+=impulse*delta*ux;ry+=impulse*delta*uy;rz+=impulse*delta*uz;cs+=impulse*Math.abs(delta);cw+=impulse;
+            if(externalMobility&&Number.isFinite(externalMobility[i])&&Number.isFinite(externalMobility[j])){
+              // Equal-and-opposite contractile forces under unequal local
+              // fluid/substrate mobility. Uniform mobility cancels exactly.
+              const signed=impulse*(externalMobility[i]-externalMobility[j]);
+              external[0]+=signed*ux;external[1]+=signed*uy;external[2]+=signed*uz;
+              cellReaction[i]=(cellReaction[i]||0)+Math.abs(signed);cellReaction[j]=(cellReaction[j]||0)+Math.abs(signed);
+              if(cellDirectional){const projected=signed*(ux*org.axis[0]+uy*org.axis[1]+uz*org.axis[2]);cellDirectional[i]=(cellDirectional[i]||0)+projected;cellDirectional[j]=(cellDirectional[j]||0)+projected;}
+            }
+          }
+        }
+        if(reusable&&step<4){
+          cached={x:fx.slice(),y:fy.slice(),z:fz.slice(),rx,ry,rz,cs,cw,external,cellReaction,cellDirectional};
         }
       }
       const trial=[],continuous=bio&&step===0?[]:null;
@@ -537,6 +563,7 @@
         if(protectedJointPose(original,trial,initial,joint)&&connectedAll(list,trial,C,trialIndex)){
           if(motor)for(const i of list){drift[0]+=(trial[i][0]-p[i][0])/list.length;drift[1]+=(trial[i][1]-p[i][1])/list.length;drift[2]+=(z(trial[i])-z(p[i]))/list.length;}
           if(localGrip){const f=2**(-k);reaction[0]+=rx*f;reaction[1]+=ry*f;reaction[2]+=rz*f;contrast+=cs*f;weight+=cw*f;}
+          if(cached&&list.some(i=>p[i][0]!==trial[i][0]||p[i][1]!==trial[i][1]||z(p[i])!==z(trial[i])))cached=null;
           acceptExternal(external,cellReaction,2**(-k),cellDirectional);p=trial;forceIndex=trialIndex;accepted=true;break;
         }
         for(const i of list)trial[i]=[quant((trial[i][0]+p[i][0])/2),quant((trial[i][1]+p[i][1])/2),quant((z(trial[i])+z(p[i]))/2)];

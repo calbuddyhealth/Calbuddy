@@ -538,9 +538,9 @@
     return {support,muscle,mineralized,meanFiberCoherence:r(coherence),resourceAccess:access.map(r),spatialDependence:r(habitat(o,0,net.ids.length).dependence||0)};
   }
   // Local sensory/contractile excitation and load-dependent mineral deposition.
-  function prepare(g,p,net,o,energy,action,t,cues,isolation,gait=1,policy=null,alleles=null,developmental=true,neural=null,motorCalibration=null,rhythmPlan=null,intrinsicAnatomy=0){
+  function prepare(g,p,net,o,energy,action,t,cues,isolation,gait=1,policy=null,alleles=null,developmental=true,neural=null,motorCalibration=null,rhythmPlan=null,intrinsicAnatomy=0,sharedPaths=null){
     const pattern=GAITS[gait]||GAITS[1],stiff=o.stiff.slice(),exc=o.exc.slice(),active=[],load=[],axis=rhythmPlan?.spontaneous?rhythmPlan.axis:steer(o,action),practice=!!rhythmPlan?.spontaneous,moving=action!==4||practice;
-    const ids=net.ids,paths=integration(g,net,o,isolation),stress=developmental?developmentalStress(g,p,net,o,action):null,deposits=[];let mineralCost=0,work=0,contraction=0;
+    const ids=net.ids,paths=sharedPaths??integration(g,net,o,isolation),stress=developmental?developmentalStress(g,p,net,o,action):null,deposits=[];let mineralCost=0,work=0,contraction=0;
     for(const i of ids){
       const role=k(g[i]),ns=net.adj[i],s=signal(g[i]),q=o.nut[i]||0,conserving=policy?.[i]===0;
       load[i]=stress?stress.load[i]:clamp(net.pressure[i]*.8+(ns.length?ns.reduce((a,j)=>a+Math.abs(M.dist(p[i],p[j])-(M.radius(g[i])+M.radius(g[j])-.025)),0)/ns.length:0)*2.7);
@@ -1429,12 +1429,12 @@
   }
   // Motor signals must originate in an already connected CNS route and end
   // at integrated, supplied muscle cells, never at virtual body coordinates.
-  function cerebellarPlan(g,net,o,p,action,raw,brain,nav,isolation,noise,t,enabled=true,practice=null){
+  function cerebellarPlan(g,net,o,p,action,raw,brain,nav,isolation,noise,t,enabled=true,practice=null,sharedPaths=null){
     const state=cerebellarRead(g,raw),prior=state.t.slice(),corrections=[],controllers=[],seen=new Set();
     state.t.fill(0);for(const h of [6,7,8,9,10,11,17])state.t[h]=prior[h];
     const moving=action!==4||!!practice?.spontaneous,out={state,corrections,controllers,cost:0,enabled,affinity:[]};
     if(!enabled||isolation||!brain||p.energy<=.43)return out;
-    const ids=net.ids,n=Math.max(1,ids.length),integrated=new Set(integration(g,net,o,isolation).integrated);
+    const ids=net.ids,n=Math.max(1,ids.length),integrated=new Set((sharedPaths??integration(g,net,o,isolation)).integrated);
     const budget=Math.floor(Math.min(CEREBELLAR_COST,Math.max(0,(p.energy-.43)*.004))*1e4)/1e4;
     const local=[],eligible=i=>k(g[i])===4&&brain.state.level[i]>=4&&o.nut[i]>.36;
     const previousAttempt=clamp(nav?.attempt||0,0,.42),previousProgress=clamp(nav?.lastProgress||0,-.42,.42),
@@ -1527,12 +1527,12 @@
     const obstacle=Math.max(0,...obstacles.map(([a,b,c])=>clamp(1-(Math.hypot(x-a,y-b,z)-c)/1.7))),wall=clamp((Math.max(Math.abs(x),Math.abs(y),Math.abs(z))-6.7)/1.3);
     return clamp(.12+.24*(.5+.5*Math.sin(.47*x-.38*y+.29*z))+.28*obstacle+.18*wall,0,.8);
   }
-  function rhythmPlan(g,pos,net,o,p,env,thinking,action,raw,isolation,noise,t,enabled=true){
+  function rhythmPlan(g,pos,net,o,p,env,thinking,action,raw,isolation,noise,t,enabled=true,sharedPaths=null){
     const state=rhythmRead(g,raw),prior=state.t.slice(),neural=[],motors=[],basis=[],drag=[],controllers=[],axis=[0,0,0],out={state,neural,motors,basis,drag,controllers,axis,active:false,spontaneous:false,cost:0,gripPhase:0};
     state.t.fill(0);for(const j of [3,4,5,6,9,10,11,12,13,14,16])state.t[j]=prior[j];
     if(!enabled||isolation)return out;
     state.t[13]=Math.max(0,prior[13]-1);
-    const ids=net.ids,n=Math.max(1,ids.length),paths=integration(g,net,o,isolation),integrated=new Set(paths.integrated),budget=Math.floor(Math.min(RHYTHM_COST,Math.max(0,(p.energy-.44)*.003))*1e4)/1e4;
+    const ids=net.ids,n=Math.max(1,ids.length),paths=sharedPaths??integration(g,net,o,isolation),integrated=new Set(paths.integrated),budget=Math.floor(Math.min(RHYTHM_COST,Math.max(0,(p.energy-.44)*.003))*1e4)/1e4;
     const safeRest=!thinking&&env!=="scarcity"&&p.neuralGoal!==2&&p.energy>.59&&p.reserve>.075&&p.fatigue<.34,ready=action!==4?p.energy>.45&&p.fatigue<.82:safeRest;
     if(!integrated.size||!ready||budget<.0001){state.t[12]=r(Math.max(0,prior[12]-.045));return out;}
     const local=[],eligible=i=>k(g[i])===4&&o.nut[i]>.36;
@@ -2086,8 +2086,8 @@
     }
     return edges;
   }
-  function connectiveLinks(g,p,net,o,s,prepared=null){
-    const edges=connectiveContacts(g,p,net,o,prepared),links=new Map();
+  function connectiveLinks(g,p,net,o,s,prepared=null,edges=connectiveContacts(g,p,net,o,prepared)){
+    const links=new Map();
     for(const e of edges){const values=e.eligible.map((ok,h)=>ok?Math.min(s.density[h][e.i]||0,s.density[h][e.j]||0)/7:0);if(values.some(v=>v>0))links.set(e.key,{...e,values});}
     return {edges,links};
   }
@@ -2124,7 +2124,9 @@
       }
     }
     const cost=spent?Math.min(.0006,Math.ceil((spent*.01-1e-12)*1e4)/1e4):0;
-    const measureLinks=connectiveLinks(g,p,net,o,state,prepared).links;
+    // Density changed during deposition, but geometry, excitation and
+    // eligibility did not. Re-price links from this plan's contact list.
+    const measureLinks=connectiveLinks(g,p,net,o,state,prepared,edges).links;
     state.t[0]=deposited.size;state.t[2]=r(spent);state.t[3]=cost;state.t[5]=Math.min(1e7,prior[5]+deposited.size);
     return {state,links:measureLinks,measureLinks,work,depositedUnits:deposited,matter:r(spent),cost,enabled:true};
   }

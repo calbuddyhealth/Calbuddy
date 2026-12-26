@@ -233,11 +233,14 @@
     const social=CS.signal(g,initialNet,organ,b.collective,learning&&cooperation&&workEnergy>=.20,workEnergy,{tick:t,rest:action===4,cellMind:b.cellMind});
     const sensePlan=sensory?p.receptorPlan:null,senseState=sensePlan?.state||(b.rec?SENSE.read(g,b.rec):null);
     if(!sensePlan&&senseState){const old=senseState.t.slice();senseState.t.fill(0);for(const i of [15,16,18,19,20,23])senseState.t[i]=old[i];}
-    const rhythmWork=RH.plan(g,raw.p,initialNet,organ,p,env,thinking,action,b.rhythm,isolation,noise,t,spontaneous&&neural);
+    // Before the mechanics solve these controllers share identical
+    // geometry, mineralization and isolation. Never reuse across cycles.
+    const sharedPaths=O.integration(g,initialNet,organ,isolation);
+    const rhythmWork=RH.plan(g,raw.p,initialNet,organ,p,env,thinking,action,b.rhythm,isolation,noise,t,spontaneous&&neural,sharedPaths);
     const brainPlan=neural?CNS.plan(g,initialNet,organ,{...p,motorPractice:rhythmWork,immuneAlerts:immunity&&!isolation?IMM.alerts(g,initialNet,organ,b.imm,b.apo):null,receptorAlerts:sensePlan?.alerts},action,b.cns,isolation,bioelectric):null;
-    const coordination=CB.plan(g,initialNet,organ,p,action,b.cerebellum,brainPlan,b.rhythm?.t?.[8]===2?{attempt:0,lastProgress:0}:s.live.nav,isolation,noise,t,cerebellar&&neural&&sensory,rhythmWork);
+    const coordination=CB.plan(g,initialNet,organ,p,action,b.cerebellum,brainPlan,b.rhythm?.t?.[8]===2?{attempt:0,lastProgress:0}:s.live.nav,isolation,noise,t,cerebellar&&neural&&sensory,rhythmWork,sharedPaths);
     const plan=CM.plan(g,initialNet,organ,b.cellMind,noise,workEnergy,learning,social,brainPlan);
-    const prepared=O.prepare(g,raw.p,initialNet,organ,workEnergy,action,t,cues,isolation,gait,plan.actions,genetic?genes.alleles:null,developmental,brainPlan,coordination.corrections,rhythmWork,p.intrinsicAnatomy||0);
+    const prepared=O.prepare(g,raw.p,initialNet,organ,workEnergy,action,t,cues,isolation,gait,plan.actions,genetic?genes.alleles:null,developmental,brainPlan,coordination.corrections,rhythmWork,p.intrinsicAnatomy||0,sharedPaths);
     if(p.habitat?.pressure>0){
       const drag=prepared.environmentDrag||[];
       prepared.environmentDrag=initialNet.ids.reduce((a,i)=>(a[i]=clamp((drag[i]||0)+.35*p.habitat.pressure*(.5+O.rhythm.medium(organ,raw.p[i])),0,.95),a),[]);
@@ -260,14 +263,14 @@
     }
     if(differentiationEvidence?.applied)spent+=differentiationEvidence.trial.fee;
     const jointPlan=p.jointMode&&developmental&&connectiveWork.enabled&&!isolation?O.joints.plan(g,raw.p,initialNet,organ,prepared,p,connectiveWork.links,s.live.jointLab,p.jointMode,action,t,p.jointNeed):null;
-    const motion=M.relax(g,raw.p,raw.e,noise,cues,workEnergy,isolation===5,{...prepared,isolateSupport:isolation===6,skinSeal:covering.gates?.seal,connectiveLinks:connectiveWork.links,...(differentiationEvidence?.profile?{differentiationProfile:differentiationEvidence.profile}:{}),...(jointPlan?.contact?{jointContact:jointPlan.contact}:{})},adaptive,initialNet),matrix=motion.e;
+    const motion=M.relax(g,raw.p,raw.e,noise,cues,workEnergy,isolation===5,{...prepared,reuseForces:!!p.protectMotor,isolateSupport:isolation===6,skinSeal:covering.gates?.seal,connectiveLinks:connectiveWork.links,...(differentiationEvidence?.profile?{differentiationProfile:differentiationEvidence.profile}:{}),...(jointPlan?.contact?{jointContact:jointPlan.contact}:{})},adaptive,initialNet),matrix=motion.e;
     // Within the same solve cell states and roles are unchanged. When
     // quantization left every point unchanged, reuse the initial graph.
     const sameGeometry=p.economics&&initialNet.ids.every(i=>{
       const a=view.p[i],b=motion.p[i];
       return a[0]===b[0]&&a[1]===b[1]&&a[2]===b[2];
     });
-    let pos=motion.p,net=sameGeometry?initialNet:M.graph(g,pos,true,adaptive),bodyMovement=motion.movement,remodelEvidence=null;
+    let pos=motion.p,net=sameGeometry?initialNet:M.graph(g,pos,true,adaptive,p.protectMotor?view:null),bodyMovement=motion.movement,remodelEvidence=null;
     if(differentiationEvidence?.profile)differentiationEvidence=O.differentiation.profileFinish(g,pos,net,differentiationEvidence,motion);
     // Existing successful mechanics have absolute precedence. The optional
     // remodeling trial happens AFTER the ordinary solve and never enters the
