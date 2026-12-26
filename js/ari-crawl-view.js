@@ -20,7 +20,7 @@
     const bg=ctx.createRadialGradient(595,210,10,560,230,660);
     bg.addColorStop(0,'#123d52');bg.addColorStop(1,'#050e21');
     ctx.fillStyle=bg;ctx.fillRect(0,0,1100,490);
-    label("ARI   /   49      •      AXIAL VIEW",38,49,"#94c5df",19);
+    label(s.title||"ARI   /   49      •      AXIAL VIEW",38,49,"#94c5df",19);
     label(s.moving?'CONTRACTION   '+s.bandName:'REST',810,49,'#75f5d1',19);
     const ground=297,phase=(travel+s.d*t)*px;
     for(let i=0;i<230;i++){

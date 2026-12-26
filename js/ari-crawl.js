@@ -5,12 +5,13 @@
   const O=root.AriOrganogenesis, N=10, L=.16, round=x=>Math.round(x*1e4)/1e4;
   const sum=a=>a.reduce((x,y)=>x+y,0);
   const widths=[3.7,4.6,5.5];
-  function stroke(drive,grip,width,reverse=false,lengths=null){
+  function stroke(drive,grip,width,reverse=false,lengths=null,wave=null){
     const frames=[];
     let offset=0,prev=null;
     for(let k=0;k<=48;k++){
       const phase=(reverse?1-k/48:k/48)*(N+2*width)-width;
       const strain=drive.map((power,i)=>{
+        if(wave)return power*wave[k][i];
         const u=Math.abs(N-i-.5-phase)/width;
         return u>=1?0:power*(1+Math.cos(Math.PI*u))/2;
       });
@@ -30,7 +31,7 @@
     }
     return frames;
   }
-  function create({gripScale=1,observeMotor,anatomical=false}={}){
+  function create({gripScale=1,observeMotor,anatomical=false,profile=null}={}){
     const counts=[0,0,0],score=[0,0,0];
     let last=null;
     function crawl(g,p,net,o,prepared,motion,action,isolation){
@@ -75,11 +76,12 @@
         }
       }
       const budget=Math.min(.33,work*65);
+      const wave=moving&&profile?profile({drive:drive.slice(),grip:grip.slice(),width:widths[band],work,lengths}):null;
       function solve(spacing){
-        let f=stroke(drive,grip,widths[band],false,spacing);
+        let f=stroke(drive,grip,widths[band],false,spacing,wave);
         for(let j=0;j<4&&Math.abs(f.at(-1).offset)>budget;j++){
           const ratio=budget/Math.abs(f.at(-1).offset);
-          f=stroke(drive.map(v=>v*ratio**(j+1)),grip,widths[band],false,spacing);
+          f=stroke(drive.map(v=>v*ratio**(j+1)),grip,widths[band],false,spacing,wave);
         }
         return f;
       }

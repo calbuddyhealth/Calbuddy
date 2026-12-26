@@ -14,7 +14,17 @@
   <h1>Artificial Life Laboratory</h1>
   <p id="lifeLabAccess" role="status" class="lab-access">Verifying owner access…</p>
   <section id="lifeLabWorkspace" hidden>
-<div class="lab-command"><div class="lab-report-bar"><div><strong>Lab report</strong><span>Live state + results on this device</span></div><button type="button" class="lab-download" id="labExportAll" disabled><span aria-hidden="true">↓</span> Download report</button></div><p id="labExportStatus" class="lab-note lab-export-status" role="status" hidden></p><div class="lab-tabs" role="tablist" aria-label="Laboratory sections"><button type="button" id="lab-tab-overview" role="tab" aria-controls="lab-panel-overview" aria-selected="true" tabindex="0">Overview</button><button type="button" id="lab-tab-body" role="tab" aria-controls="lab-panel-body" aria-selected="false" tabindex="-1">Body</button><button type="button" id="lab-tab-language" role="tab" aria-controls="lab-panel-language" aria-selected="false" tabindex="-1">Language</button><button type="button" id="lab-tab-experiments" role="tab" aria-controls="lab-panel-experiments" aria-selected="false" tabindex="-1">Experiments</button></div></div><section class="lab-view" id="lab-panel-overview" role="tabpanel" aria-labelledby="lab-tab-overview"><section class="lab-chamber lab-panel live-organism-panel lab-overview" id="live-organism"><div class="lab-section-head"><h2>Shared Ari</h2><span class="lab-state">Global organism</span></div><p id="liveStatus" role="status">Verifying owner access…</p><details class="lab-fold" id="anatomyPanel"><summary>Release 50 · Compare muscle remodeling</summary>
+<div class="lab-command"><div class="lab-report-bar"><div><strong>Lab report</strong><span>Live state + results on this device</span></div><button type="button" class="lab-download" id="labExportAll" disabled><span aria-hidden="true">↓</span> Download report</button></div><p id="labExportStatus" class="lab-note lab-export-status" role="status" hidden></p><div class="lab-tabs" role="tablist" aria-label="Laboratory sections"><button type="button" id="lab-tab-overview" role="tab" aria-controls="lab-panel-overview" aria-selected="true" tabindex="0">Overview</button><button type="button" id="lab-tab-body" role="tab" aria-controls="lab-panel-body" aria-selected="false" tabindex="-1">Body</button><button type="button" id="lab-tab-language" role="tab" aria-controls="lab-panel-language" aria-selected="false" tabindex="-1">Language</button><button type="button" id="lab-tab-experiments" role="tab" aria-controls="lab-panel-experiments" aria-selected="false" tabindex="-1">Experiments</button></div></div><section class="lab-view" id="lab-panel-overview" role="tabpanel" aria-labelledby="lab-tab-overview"><section class="lab-chamber lab-panel live-organism-panel lab-overview" id="live-organism"><div class="lab-section-head"><h2>Shared Ari</h2><span class="lab-state">Global organism</span></div><p id="liveStatus" role="status">Verifying owner access…</p><details class="lab-fold" id="researchPanel"><summary>Release 51 · Compare research gaits</summary>
+<div class="lab-fold-content">
+<p class="lab-note">Six cycles each on four local copies. Compare uniform sections, actual muscle spacing and R50 remodeling with one research gait. The animation shows the research copy. Closing the panel stops the trial.</p>
+<div class="lab-actions"><label>Gait <select id="researchGait"><option value="elite">Evolved timing</option><option value="sns">Worm timing</option><option value="speed">Speed Bot layout</option><option value="hybrid">Combined</option><option value="guarded">Limited timing</option></select></label>
+<button type="button" id="researchRun" disabled>Run comparison</button><button type="button" id="researchStop" disabled class="lab-secondary">Stop</button></div>
+<canvas hidden id="researchCanvas" width="1100" height="490" style="width:100%;height:auto;border-radius:16px" aria-label="Research copy contracting and gripping the surface"></canvas>
+<div style="overflow-x:auto"><table hidden id="researchResults" style="width:100%;text-align:left;font-variant-numeric:tabular-nums;border-spacing:10px"><thead><tr><th>Gait</th><th>To food</th><th>Harvest</th><th>Spent</th><th>Stored</th><th>Muscles</th></tr></thead><tbody></tbody></table></div>
+<p class="lab-note" id="researchStatus" role="status">Choose a gait to compare. Energy spent and stored are simulation units.</p>
+<p class="lab-note">Adapted from Shane Riddle’s SNS worm simulation and the EvoGym Speed Bot example. The movement model uses Ari’s muscles and habitat.</p>
+</div></details>
+<details class="lab-fold" id="anatomyPanel"><summary>Release 50 · Compare muscle remodeling</summary>
 <div class="lab-fold-content">
 <p class="lab-note">Eight cycles on three local copies. R49 uses uniform sections. Spacing uses the positions of active muscles. R50 also lets pairs of those cells shift after repeated successful strides. Rings mark edited cells at their actual positions. Continue runs another comparison from the selected copy. Close this panel to discard it.</p>
 <canvas id="anatomyCanvas" width="1120" height="560" hidden style="width:100%;height:auto;border-radius:16px" aria-label="Top view of cellular positions and matched movement results"></canvas>
@@ -154,9 +164,10 @@
 <script src="js/ari-body-perception.js?v=1.24.0"></script>
 <script src="js/ari-shared-life-session.js?v=1.3.0"></script>
 <script src="js/ari-semi-ui.js?v=1.2.0"></script>
-<script src="js/ari-crawl-view.js?v=49.0"></script>
+<script src="js/ari-crawl-view.js?v=51.0"></script>
 <script src="js/ari-anatomy-view.js?v=50.0"></script>
-<script src="js/ari-live-lab.js?v=50.0"></script>
+<script src="js/ari-research-view.js?v=51.0"></script>
+<script src="js/ari-live-lab.js?v=51.0"></script>
 <script src="js/ari-lab-report.js?v=1.38.0"></script>
 <script src="js/ari-life-lab.js?v=1.3.0"></script>
 </body></html>
