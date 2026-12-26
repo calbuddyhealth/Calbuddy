@@ -63,7 +63,13 @@
       <div class="lab-actions"><button id="liveCommTrial" type="button" disabled>Start visibility trial</button><button id="liveCommStopTrial" type="button" class="lab-secondary" disabled>Stop trial</button></div>
       <p id="liveCommControl" class="lab-note"></p>
       <div class="genesis-scroll" role="region" aria-label="Recent communication outcomes" tabindex="0"><table class="genesis-table"><thead><tr><th>Tick</th><th>Pattern</th><th>Need</th><th>Output</th><th>Response</th><th>Need reduction</th><th>Net reward</th></tr></thead><tbody id="liveCommTrace"></tbody></table></div>
-</div></details></section></section><section class="lab-view" id="lab-panel-experiments" role="tabpanel" aria-labelledby="lab-tab-experiments" hidden><section class="lab-panel live-organism-panel "><h2>Trials</h2><p>Live tests affect shared Ari. Local copies stay on this device.</p><details class="lab-fold" id="researchPanel"><summary>Release 51 · Compare research gaits</summary>
+</div></details></section></section><section class="lab-view" id="lab-panel-experiments" role="tabpanel" aria-labelledby="lab-tab-experiments" hidden><section class="lab-panel live-organism-panel "><h2>Trials</h2><p>Live tests affect shared Ari. Local copies stay on this device.</p><details class="lab-fold" id="cellTrial"><summary>R53 · Unified body</summary><div class="lab-fold-content">
+<p class="lab-note">Compare 12 cycles on two local copies. The second arranges existing cells into a head, limbs and tail. Both views use the same cell positions. Shared Ari stays unchanged.</p>
+<div class="lab-actions"><button type="button" id="cellStart">Run comparison</button><button type="button" class="lab-secondary" id="cellStop" disabled>Stop</button><button type="button" class="lab-secondary" id="cellLayer" disabled>3D cells</button><button type="button" class="lab-secondary" id="cellReset">Reset view</button></div>
+<canvas hidden id="cellPose" width="720" height="460" style="width:100%;height:auto;touch-action:none;border-radius:16px;background:#081b31" tabindex="0" aria-label="Unified trial body. Drag to rotate or pinch to zoom."></canvas>
+<p id="cellReadout" class="lab-note" role="status">Run on two private copies of the current body.</p>
+<div class="genesis-scroll"><table class="genesis-table"><thead><tr><th>Measure</th><th>Current</th><th>Unified</th></tr></thead><tbody id="cellRows"></tbody></table></div>
+</div></details><details class="lab-fold" id="researchPanel"><summary>Release 51 · Compare research gaits</summary>
 <div class="lab-fold-content">
 <p class="lab-note">Six cycles each on four local copies. Compare uniform sections, actual muscle spacing and R50 remodeling with one research gait. The animation shows the research copy. Closing the panel stops the trial.</p>
 <div class="lab-actions"><label>Gait <select id="researchGait"><option value="elite">Evolved timing</option><option value="sns">Worm timing</option><option value="speed">Speed Bot layout</option><option value="hybrid">Combined</option><option value="guarded">Limited timing</option></select></label>
@@ -156,7 +162,7 @@
 <script src="js/ari-life-engine.js?v=1.0.0"></script>
 <script src="js/ari-mechanogenesis.js?v=51.1"></script>
 <script src="js/ari-organogenesis.js?v=51.1"></script>
-<script src="js/ari-morphogenesis.js?v=51.1"></script>
+<script src="js/ari-morphogenesis.js?v=53.0"></script>
 <script src="js/ari-communication.js?v=1.3.0"></script>
 <script src="js/ari-semiogenesis.js?v=1.1.0"></script>
 <script src="js/ari-life-renderer.js?v=1.12.0"></script>
@@ -170,7 +176,8 @@
 <script src="js/ari-crawl-view.js?v=51.0"></script>
 <script src="js/ari-anatomy-view.js?v=50.0"></script>
 <script src="js/ari-research-view.js?v=51.0"></script>
-<script src="js/ari-live-lab.js?v=52.1"></script>
+<script src="js/ari-unified-view.js?v=53.0"></script>
+<script src="js/ari-live-lab.js?v=53.0"></script>
 <script src="js/ari-lab-report.js?v=51.1"></script>
 <script src="js/ari-life-lab.js?v=52.1"></script>
 </body></html>

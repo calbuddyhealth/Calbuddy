@@ -3,6 +3,7 @@
   "use strict";
   const el=id=>document.getElementById(id),pct=x=>Number.isFinite(x)?Math.round(x*100)+"%":"—";
   let session=null,state=null,dispose=null,probeHistory=[],reviewArmed=false,reviewBusy=false,reviewController=null,backgroundBusy=false,improvementBusy=false,habitatView=false;
+  const cellView=window.AriUnifiedView?.mount(()=>session&&state);
   const researchView=window.AriResearchView?.mount(()=>session&&state);
   const anatomyView=window.AriAnatomyView?.mount(()=>session&&state);
   const crawlView=window.AriCrawlView?.mount(()=>session&&state);
@@ -166,7 +167,7 @@
   document.addEventListener("visibilitychange",()=>{if(document.hidden&&reviewArmed)reviewToggle(false,"Funded review stopped on leaving the tab.");});
   function lock(){
     if(el("sharedGaitStatus"))el("sharedGaitStatus").textContent="";
-    crawlView?.reset();anatomyView?.reset();researchView?.reset();
+    cellView?.reset();crawlView?.reset();anatomyView?.reset();researchView?.reset();
     reviewToggle(false,"Local cognition active; paid review off.");el("liveReviewToggle").disabled=true;
     session?.close();session=null;dispose?.();dispose=null;state=null;probeHistory=[];
     el("liveLanguageDictionary").replaceChildren();
