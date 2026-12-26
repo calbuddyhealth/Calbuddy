@@ -94,5 +94,14 @@ test("owner probe runs three clones, leaves shared body intact and rejects signe
   assert.equal(writes.length,1,get("liveProbeStatus").textContent);
   assert.equal(writes[0][0].experiment,"release47-regulation-research");
   assert.ok(writes[0][0].rows.length>20);assert.deepEqual(body,before);
-  const pending=run();ctx.AriLiveLab.lock();await pending;assert.equal(writes.length,1);
+  await get("liveEconomicsProbe").click();
+  assert.equal(writes.length,2);assert.equal(writes[1][0].experiment,"release48-energy-neural-research");
+  assert.ok(writes[1][0].rows.some(r=>r.label.startsWith("R48")));
+  assert.ok(writes[1][0].rows.some(r=>r.label.startsWith("R47")));
+  assert.deepEqual(body,before);
+  get("liveEconomicsMotor").checked=true;
+  await get("liveEconomicsProbe").click();
+  assert.equal(writes[2][0].experiment,"release48-motor-protection");
+  assert.deepEqual(body,before);
+  const pending=get("liveEconomicsProbe").click();ctx.AriLiveLab.lock();await pending;assert.equal(writes.length,3);
 });

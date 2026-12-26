@@ -420,7 +420,7 @@
   function drive(energy,reserve,fatigue){
     return Math.min(1,Math.max(0,.74-energy)**2+0.34*Math.max(0,.20-reserve)**2+.24*fatigue**2);
   }
-  function act(s,sens,env,thinking,t,metabolicMode=null,centers=true,needCoupling=false,locality=false,intrinsic=null){
+  function act(s,sens,env,thinking,t,metabolicMode=null,centers=true,needCoupling=false,locality=false,intrinsic=null,economics=null){
     const l=s.live,neural=forward(l.weights,sens.features),before=drive(s.energy,l.reserve,l.fatigue);
     const forecasts=sens.cues.map((cue,i)=>clamp(l.pred[i][0]*cue+l.pred[i][1]));
     const candidates=Array.from({length:5},(_,a)=>{
@@ -438,7 +438,11 @@
       const safe=s.energy>.65&&s.energy+l.reserve>.85;
       const prepare=safe&&a===4&&event===2?.035*pending[4]/100:safe&&a===4&&event===3?.04*pending[4]/100:0;
       const searchNeed=locality&&a!==4?Number(locality)*clamp((.95-s.energy-l.reserve)/.45)*.035*forecasts[a]*(1-unit(l.hab?.pollution?.[a])):0;
-      const baseline=4*reduction + (a===4?0:.032*forecasts[a])+novelty+.025*clamp(neural.q[a],-1,1)+searchNeed;
+      // Reuse the candidate forecast. Never pay a movement bonus for
+      // pollutants or negative returns, and preserve rest during fatigue.
+      const margin=economics?.invest&&l.fatigue<.13&&!l.semi.h&&!l.semi.p&&a!==4
+        ?.25*economics.urgency*clamp(predicted.net,0,.025)*(1-unit(l.hab?.pollution?.[a])):0;
+      const baseline=margin+4*reduction + (a===4?0:.032*forecasts[a])+novelty+.025*clamp(neural.q[a],-1,1)+searchNeed;
       // Routed physical signals bias the existing safety-constrained policy;
       // no movement command, free harvest, or override of emergency metabolism.
       const sensed=sens.receptors,perceptual=sensed?.hasInfluence?(a===4?.018*sensed.distress-.003*sensed.strain:-.030*sensed.risk[a]-.006*sensed.strain):0;
@@ -591,6 +595,59 @@
       slot===8?{differentiationMode:"profileExact",developmentMemoryMode:"profileRecall"}:{};
     return {...flags,...structural,ecophysiology:true,intrinsicMode:"softCombined",
       jointMode:"protectedAdaptive",corridorMode:"protectedAdaptive"};
+  }
+  // R48 runs on owner clones. Forecast eight cycles using recent realized
+  // margins, the learned metabolic forecast and its absolute error.
+  function economicsPolicy(s,options={}){
+    const l=s.live,prior=regulationPolicy(s,"integrated",options);
+    if(!prior.bankSurplus||options.environment&&options.environment!=="stable")return developmentPolicy(s,options);
+    const f=body.capabilities(l.body);
+    if(f.n<MET_MIN_CELLS)return developmentPolicy(s,options);
+    const m=hydrateMet(l.met),old=l.economics||{},stock=s.energy+l.reserve;
+    const need=Math.max(...l.body.needs),risk=clamp((old.gaps||0)/3);
+    const maintenance=.005+8*.000045;
+    const forecast=round(stock+8*clamp(.75*m.meanNet+.25*m.pred,-.012,.012)-2*m.error);
+    const recovery=m.meanNet>0?Math.ceil(maintenance/m.meanNet):null;
+    const ready=f.cns.coverage>0&&f.integratedMuscleFraction>=.45&&!m.unmet&&
+      f.nutrients>=.80&&f.waste<.12&&l.fatigue<.18;
+    const threshold=.80+.025*risk+.02*Math.max(0,-(old.value||0))+.01*(1-need);
+    const affordable=ready&&!old.pending&&forecast-maintenance>=threshold&&
+      (recovery!==null&&recovery<=24||stock-maintenance>=.87);
+    const invest=ready&&stock>=.86&&forecast>=.84;
+    const flags={...prior,economics:{forecast,recovery,affordable,ready,invest,
+      urgency:clamp((.94-stock)/.20),load:clamp((stock-.84)/.10)*clamp(.5+(old.returnRate||0)*30)}};
+    if(!affordable||!invest)flags.localGrowth=false;
+    // Keep structural alternatives in their R47 arms. In this arm avoid
+    // repeated full-body counterfactuals on stagnant or unproven returns.
+    if(!affordable||!invest||!(old.value>0)){
+      delete flags.remodelMode;delete flags.differentiationMode;delete flags.developmentMemoryMode;
+    }
+    if(!invest){
+      delete flags.intrinsicMode;delete flags.jointMode;delete flags.corridorMode;
+      flags.ecophysiology=false;
+    }
+    return flags;
+  }
+  function economicsOutcome(s,next,plan){
+    const l=next.live,f=body.capabilities(l.body),prev=s.live.economics||{};
+    const stock=next.energy+l.reserve,delta=stock-s.energy-s.live.reserve;
+    const e={gaps:f.cns.coverage>0?0:Math.min(8,(prev.gaps||0)+1),
+      returnRate:round(.875*(prev.returnRate||0)+.125*delta),
+      value:prev.value||0,observed:prev.observed||0,forecast:plan.forecast,
+      recovery:plan.recovery,blocked:(prev.blocked||0)+Number(!plan.affordable)};
+    const trial=prev.pending;
+    if(trial&&s.tick===trial.last){
+      const reached=f.cns.coverage>0;
+      const failed=trial.failed||f.integratedMuscle<trial.muscle||(!reached&&prev.gaps>0);
+      if(next.tick>=trial.end){
+        // Observational feedback, not a causal estimate of a birth's value.
+        const reward=failed?-1:clamp((stock-trial.stock)*20,-1,1);
+        e.value=round(.75*e.value+.25*reward);e.observed++;
+      }else e.pending={...trial,last:next.tick,failed};
+    }
+    if(l.body.lastGrowth&&!e.pending)e.pending={last:next.tick,end:next.tick+8,
+      stock:round(s.energy+s.live.reserve),muscle:body.capabilities(s.live.body).integratedMuscle,failed:false};
+    return e;
   }
   function growthReady(s,p,f){
     const l=s.live,b=l.body,prior=l.growthRecovery;
@@ -844,7 +901,8 @@
     // the live guard. This preserves true Release 35 matched controls.
     improvements=improvements??developmentPolicy(s,{dormant,thinking,environment:env});
     const eligible=!dormant&&!thinking&&env==="stable"&&!l.body.remaining;
-    const load=improvements.ecophysiology&&eligible?survivalLoad(s):0;
+    const economics=eligible&&metabolic&&neural?improvements.economics:null;
+    const load=improvements.ecophysiology&&eligible?survivalLoad(s)*(economics?.load??1):0;
     if(improvements.ecophysiology){
       const prior=developmentPolicy(s,{dormant,thinking,environment:env});
       improvements={...improvements,selectionMask:load?15:prior.selectionMask,
@@ -859,12 +917,12 @@
     const cognitive=hydrateCx(l.cx),b=cognitive.b.slice();
     if(plan.goal){b[0]=plan.goal;b[1]=1;b[2]=integer(b[2]+1);}
     const working={...s,live:{...l,cx:{...cognitive,b,s:plan.a}}};
-    const sensed=senses(s,t,environment,sensory&&!dormant,!dormant,neural,integument),metPlan=metabolic&&!dormant&&body.capabilities(l.body).n>=MET_MIN_CELLS?metabolicPlan(s,sensed,environment,thinking,t,improvements.needCoupling===true?plan.goal:0,locality):null,decisionState=signalAvailable&&!thinking?working:{...working,live:{...working.live,semi:{...l.semi,h:null,p:null}}},choice=dormant?{action:4,forecasts:sensed.cues,activation:l.activation}:act(decisionState,sensed,environment,thinking,t,metPlan?.mode??null,neural,improvements.needCoupling===true,locality,intrinsic);
+    const sensed=senses(s,t,environment,sensory&&!dormant,!dormant,neural,integument),metPlan=metabolic&&!dormant&&body.capabilities(l.body).n>=MET_MIN_CELLS?metabolicPlan(s,sensed,environment,thinking,t,improvements.needCoupling===true?plan.goal:0,locality):null,decisionState=signalAvailable&&!thinking?working:{...working,live:{...working.live,semi:{...l.semi,h:null,p:null}}},choice=dormant?{action:4,forecasts:sensed.cues,activation:l.activation}:act(decisionState,sensed,environment,thinking,t,metPlan?.mode??null,neural,improvements.needCoupling===true,locality,intrinsic,economics);
     const a=choice.action,rest=a===4,actual=rest?0:field(s,t,environment,a);
     if(!dormant&&sensed.receptors){
       // Matched same-decision comparison with the same metabolic mode and
       // existing goals, but no specialist observations or action bias.
-      const alternative=sensed.receptors.hasInfluence?act(decisionState,sensed.baseline,environment,thinking,t,metPlan?.mode??null,neural,improvements.needCoupling===true,locality,intrinsic):choice;
+      const alternative=sensed.receptors.hasInfluence?act(decisionState,sensed.baseline,environment,thinking,t,metPlan?.mode??null,neural,improvements.needCoupling===true,locality,intrinsic,economics):choice;
       root.AriOrganogenesis.receptors.learn(sensed.receptors,a,actual,a!==alternative.action);
     }
     let p=physiology(s,a,actual,environment,!dormant&&thinking,t,!dormant,metPlan?.mode??null,locality);
@@ -881,10 +939,21 @@
     // metabolism, parent selection, crowding, apoptosis and material limits.
     if(eligible&&metPlan&&developmental&&improvements.localGrowth&&
        growthReady(s,p,body.capabilities(l.body)))p.growthBudget=p.net;
+    if(economics){
+      p.economics=true;
+      p.protectMotor=improvements.protectMotor===true;
+      if(p.growthBudget)p.growthBudget-=.00036;
+    }
     if(improvements.ecophysiology)p.locality=load;
     const gait=selectGait(s,t),development=dormant?null:body.develop(s,{...p,regulatoryExpression:improvements.regulatoryExpression===true,structuralRemodel:improvements.structuralRemodel===true,targetedNeural:improvements.targetedNeural===true,embodiedLocomotion:improvements.embodiedLocomotion,environmentPhysics:improvements.environmentPhysics,selectionMask,selectionMode:improvements.selectionMode,biomechMask:selectionMask?improvements.biomechMask:0,biomechMode:improvements.biomechMode,intrinsicAnatomy:intrinsic?.anatomy&&p.energy>.60&&p.reserve>=.085&&p.fatigue<.36?intrinsic.drive:0,jointMode:joint?.mode,jointNeed:joint?.need,corridorMode:corridor?.mode,corridorNeed:corridor?.need,remodelMode:remodel?.mode,remodelNeed:remodel?.need,differentiationMode:differentiation?.mode,differentiationNeed:differentiation?.need,developmentMemoryMode:improvements.developmentMemoryMode,neuralGoal:acceptedGoal,neuralExternal:!!acceptedGoal&&!plan.goal,receptorPlan:sensed.receptors},sensed.cues,environment,thinking,t,a,gait,true,true,true,true,developmental,circulation,endocrine,hepatic,renal,programmed,neural,immunity,sensory,integument,connective,cerebellar,spontaneous,bioelectric,locomotionAdaptive);
     if(development){if(development.locomotion.spontaneous)p.fatigue=round(clamp(p.fatigue+Math.min(.018,development.locomotion.motorCost*5)));const netCost=development.cost-(development.savings||0);if(metPlan)p=settleEnergy(s,p,p.cost+netCost);else{p.energy=round(clamp(p.energy-netCost));p.cost=round(p.cost+netCost);}}
-    if(eligible&&metPlan&&improvements.bankSurplus)p=bankSurplus(s,p);
+    if(eligible&&metPlan&&improvements.bankSurplus&&(!economics||economics.invest&&p.energy>.75)){
+      const banked=bankSurplus(s,p);
+      if(economics){
+        const transfer=round(Math.min(p.energy-.75,(banked.reserve-p.reserve)*.5));
+        p={...p,energy:round(p.energy-transfer),reserve:round(p.reserve+transfer)};
+      }else p=banked;
+    }
     const before=drive(s.energy,l.reserve,l.fatigue),after=drive(p.energy,p.reserve,p.fatigue);
     const memory=s.memory.slice(),visits=s.visits.slice(),pred=l.pred.map(x=>x.slice());
     let error=l.forecastError,discoveries=s.discoveries;
@@ -940,6 +1009,7 @@
       live.morphology=round(clamp(l.morphology+.013*(clamp(.5*next.growth+.3*(1-live.fatigue)+.2*(1-error))-l.morphology)));
       if(live.activeCycles%4===0)live.observations=[...l.observations,[t,p.energy,p.reserve,p.fatigue,a,ENV.indexOf(env),thinking?1:0]].slice(-10);
     }
+    if(economics)live.economics=economicsOutcome(s,next,economics);
     if(differentiation&&development?.differentiationEvidence){
       const e=development.differentiationEvidence,O=root.AriOrganogenesis;
       let chosen=next,evidence=e,memoryResult=null;
@@ -1108,5 +1178,5 @@
     }
     return rows;
   }
-  root.AriLifeRuntime=Object.freeze({DEVELOPMENT_RELEASE,developmentPolicy,regulationPolicy,survivalLoad,growthReady,bankSurplus,release36Policy,release37Policy,release38Policy,release39Policy,selectionExperimentPolicy,biomechanicsExperimentPolicy,intrinsicExperimentPolicy,jointExperimentPolicy,corridorExperimentPolicy,remodelExperimentPolicy,remodelGate,differentiationExperimentPolicy,developmentalMemoryPolicy,differentiationGate,differentiationProfileGate,differentiationHorizon,habitatStatus,habitatFor,setHabitat,metabolicStatus,autonomousNeeds,autonomousPlan,autonomousStatus,beginAutonomousReview,finishAutonomousReview,conversationEvidence,recordConversation,cognitiveSummary,cognitiveDemand,setCapacity,organProbe,field,ecology,advanceEcology,selectGait,region,receiveSign,revealSign,respond,communicationTrial,suspendCommunication,isolate,VERSION,STEP_MS,RESERVE_MAX,create,hydrate,step,catchUp,touch,thinkingSignal,challenge,drive,senses,physiology,act});
+  root.AriLifeRuntime=Object.freeze({DEVELOPMENT_RELEASE,developmentPolicy,economicsPolicy,economicsOutcome,regulationPolicy,survivalLoad,growthReady,bankSurplus,release36Policy,release37Policy,release38Policy,release39Policy,selectionExperimentPolicy,biomechanicsExperimentPolicy,intrinsicExperimentPolicy,jointExperimentPolicy,corridorExperimentPolicy,remodelExperimentPolicy,remodelGate,differentiationExperimentPolicy,developmentalMemoryPolicy,differentiationGate,differentiationProfileGate,differentiationHorizon,habitatStatus,habitatFor,setHabitat,metabolicStatus,autonomousNeeds,autonomousPlan,autonomousStatus,beginAutonomousReview,finishAutonomousReview,conversationEvidence,recordConversation,cognitiveSummary,cognitiveDemand,setCapacity,organProbe,field,ecology,advanceEcology,selectGait,region,receiveSign,revealSign,respond,communicationTrial,suspendCommunication,isolate,VERSION,STEP_MS,RESERVE_MAX,create,hydrate,step,catchUp,touch,thinkingSignal,challenge,drive,senses,physiology,act});
 })(globalThis);

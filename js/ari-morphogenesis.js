@@ -261,7 +261,13 @@
     if(differentiationEvidence?.applied)spent+=differentiationEvidence.trial.fee;
     const jointPlan=p.jointMode&&developmental&&connectiveWork.enabled&&!isolation?O.joints.plan(g,raw.p,initialNet,organ,prepared,p,connectiveWork.links,s.live.jointLab,p.jointMode,action,t,p.jointNeed):null;
     const motion=M.relax(g,raw.p,raw.e,noise,cues,workEnergy,isolation===5,{...prepared,isolateSupport:isolation===6,skinSeal:covering.gates?.seal,connectiveLinks:connectiveWork.links,...(differentiationEvidence?.profile?{differentiationProfile:differentiationEvidence.profile}:{}),...(jointPlan?.contact?{jointContact:jointPlan.contact}:{})},adaptive,initialNet),matrix=motion.e;
-    let pos=motion.p,net=M.graph(g,pos,true,adaptive),bodyMovement=motion.movement,remodelEvidence=null;
+    // Within the same solve cell states and roles are unchanged. When
+    // quantization left every point unchanged, reuse the initial graph.
+    const sameGeometry=p.economics&&initialNet.ids.every(i=>{
+      const a=view.p[i],b=motion.p[i];
+      return a[0]===b[0]&&a[1]===b[1]&&a[2]===b[2];
+    });
+    let pos=motion.p,net=sameGeometry?initialNet:M.graph(g,pos,true,adaptive),bodyMovement=motion.movement,remodelEvidence=null;
     if(differentiationEvidence?.profile)differentiationEvidence=O.differentiation.profileFinish(g,pos,net,differentiationEvidence,motion);
     // Existing successful mechanics have absolute precedence. The optional
     // remodeling trial happens AFTER the ordinary solve and never enters the
@@ -392,6 +398,16 @@
     }
     const standardViable=change&&(activity>=.5||change.best===2||change.best===3);
     if(!standardViable&&upgradeChange&&p.energy>.68&&p.reserve>.085&&p.fatigue<.30)change=upgradeChange;
+    // Veto a role change that would strand an integrated muscle. Check
+    // only the winning proposal on the same accepted contact geometry.
+    if(p.protectMotor&&change&&p.energy>.47&&(activity>=.5||change.best===2||change.best===3||change.conservationSafe)
+        &&[3,4,6,7].includes(kind(g[change.i]))){
+      const previous=net===initialNet?prepared.paths:O.integration(g,net,local,isolation);
+      const trial=g.slice();
+      trial[change.i]=cell(change.best,signal(next[change.i]));
+      const after=new Set(O.integration(trial,net,local,isolation).integrated);
+      if(previous.integrated.some(id=>!after.has(id)))change=null;
+    }
     if(change&&p.energy>.47&&(activity>=.5||change.best===2||change.best===3||change.conservationSafe)){intrinsicRoleChanges=change.intrinsicRole?1:0;CNS.reset(brain,change.i);RH.reset(rhythmWork.state,change.i);LOCO.reset(loco?.state,change.i);CB.reset(coordination.state,change.i);next[change.i]=cell(change.best,signal(next[change.i]));if(change.best===6)local.stiff[change.i]=0;if(change.best!==6)local.stiff[change.i]=0;if(hormone&&![2,4,5].includes(change.best))hormone.state.m[change.i]=0;if(liver&&![2,5].includes(change.best))liver.level[change.i]=0;if(kidney&&![3,5].includes(change.best))kidney.level[change.i]=0;IMM.reset(immuneState,change.i);SENSE.reset(senseState,change.i);if(brain&&change.best!==4){brain.level[change.i]=0;brain.gain[change.i]=32;}specialized++;spent+=.001;}
     // Local damage accumulates after resource and waste regulation. Unresolved,
     // severe injury may trigger one connectivity-checked programmed death.
@@ -423,7 +439,7 @@
       }
     }
     // Growth competes with homeostasis. New tissue must have matter, energy and a local supply path.
-    else if((activity>=.75||p.growthBudget>=spent+.005)&&n<Math.min(MAX,b.limit||MAX)&&material>=1&&p.energy>.60&&p.energy+p.reserve>.74&&Math.max(...needs)>.19){
+    else if((activity>=.75||(p.growthBudget>=spent+.005&&(!p.economics||brainPlan?.state.t[3]>0)))&&n<Math.min(MAX,b.limit||MAX)&&material>=1&&p.energy>.60&&p.energy+p.reserve>.74&&Math.max(...needs)>.19){
       let best=null,baseBest=null,bestParentBank=null;const corridorBank=corridorEnabled?[]:null,keepParent=corridorEnabled&&["protected","protectedAdaptive"].includes(p.corridorMode);
       // Identity slots are unrelated to physical placement. A daughter buds from a viable surface.
       let free=next.findIndex((v,i)=>!v&&i!==C);
