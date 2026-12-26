@@ -1,0 +1,19 @@
+#ariFormSwitch{left:auto;right:4%}
+.ari-life-home-hero canvas[hidden],.ari-hero-stage button[hidden]{display:none!important}
+.life-lab{max-width:800px;padding-top:16px}
+.lab-header{margin:0 0 6px}
+.life-lab .lab-command{position:static;padding-top:0;background:none}
+.life-lab .lab-report-bar{background:none;border:none;padding:6px 0}
+.life-lab h1{font-size:30px;margin:0}
+.life-lab .lab-access:has(+ #lifeLabWorkspace:not([hidden])){display:none}
+.life-lab #live-organism{border:0;padding:0;background:none;box-shadow:none}
+#live-organism #liveStatus{font-size:12px;margin:0 0 10px;color:#9ee9ec}
+.ari-pond{border:1px solid #254562;border-radius:24px;background:radial-gradient(ellipse at 50% 40%,#123655,#061225 75%);overflow:hidden}
+#live-organism .ari-pond canvas{width:100%;height:clamp(240px,69vw,370px);margin:0;display:block;background:transparent;border:none}
+.ari-views{align-items:center;margin:8px 0}
+.ari-views button{font-size:12px;min-height:34px;padding:6px 14px}
+.ari-views .lab-note{margin:0 0 0 auto;font-size:11px}
+.ari-rate{display:flex;align-items:center;justify-content:space-between;padding:13px 4px;color:#a6bcd8;font-size:13px;border-top:1px solid #26364e;font-variant-numeric:tabular-nums}
+.ari-rate strong{color:#77ebd1}
+.life-lab .lab-overview-metrics{grid-template-columns:repeat(4,minmax(0,1fr))}
+@media(max-width:520px){.life-lab{padding-inline:12px}.life-lab .lab-overview-metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.life-lab .lab-overview-metrics>div{padding:8px 11px}}

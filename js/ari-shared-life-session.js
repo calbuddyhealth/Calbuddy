@@ -7,13 +7,14 @@
     const owner=options.owner===true,key='arixp.shared-clock.v1:'+id;let state=null,rev=-1,status='Connecting to shared Ari…',stopped=false,mode='idle',timer=null,inFlight=false,rate=1,run=null,history=[],community=0,lastSignal=0,lastTurn='',sequence=Promise.resolve(),wake=null,background=null,lastBackgroundRead=0;
     if(owner)try{const saved=JSON.parse(localStorage.getItem(key)||'[]');if(Array.isArray(saved))history=saved.filter(x=>Number.isFinite(x?.cycles)&&Number.isFinite(x?.elapsedMs)).slice(0,5);}catch{}
     const saveHistory=()=>{try{localStorage.setItem(key,JSON.stringify(history));}catch{}};
-    const clockStats=()=>{const data=run||history[0],elapsedMs=run?Date.now()-run.startedAt:data?.elapsedMs||0,cycles=data?.cycles||0,cyclesPerSecond=elapsedMs?cycles*1000/elapsedMs:0;return {speed:rate,target:data?.target||1,elapsedMs,cycles,cyclesPerSecond,achievedMultiplier:cyclesPerSecond*L.STEP_MS/1000,budgetLimitedPulses:data?.budgetLimitedPulses||0,reason:run?'running':data?.reason||null,computeMs:Number(data?.computeMs)||0,lastBatch:data?.lastBatch||null,biologicalAgeSeconds:(state?.live?.activeCycles||0)*L.STEP_MS/1000};};
+    let sample=null;
+    const clockStats=()=>{const data=run,elapsedMs=run?Date.now()-run.startedAt:sample?Date.now()-sample.time:0,cycles=run?run.cycles:sample&&state?Math.max(0,state.live.activeCycles-sample.cycles):0,cyclesPerSecond=elapsedMs?cycles*1000/elapsedMs:0;return {speed:rate,target:data?.target||1,elapsedMs,cycles,cyclesPerSecond,achievedMultiplier:cyclesPerSecond*L.STEP_MS/1000,budgetLimitedPulses:data?.budgetLimitedPulses||0,reason:run?'running':data?.reason||null,computeMs:Number(data?.computeMs)||0,lastBatch:data?.lastBatch||null,biologicalAgeSeconds:(state?.live?.activeCycles||0)*L.STEP_MS/1000};};
     function notify(){if(!stopped)onChange(state,status);}
     function accept(data){
       if(stopped||!data?.success||!data.state?.live?.body||!Number.isFinite(data.revision))return false;
       // Cached public reads cannot rewind a newer observation. Only authoritative server results are rendered.
       if(owner&&Object.hasOwn(data,'background')){background=data.background;lastBackgroundRead=Date.now();}
-      if(data.revision>=rev){rev=data.revision;state=data.state;community=Number(data.community)||0;status='Shared Ari · '+community.toLocaleString()+' community signals applied';}
+      if(data.revision>=rev){if(!sample)sample={time:Date.now(),cycles:data.state.live.activeCycles};rev=data.revision;state=data.state;community=Number(data.community)||0;status='Shared Ari · '+community.toLocaleString()+' community signals applied';}
       return true;
     }
     async function headers(){const info=await root.calbuddySupabase?.auth?.getSession?.(),token=info?.data?.session?.access_token;if(!token)throw Error('Sign in required');return {Authorization:'Bearer '+token,'Content-Type':'application/json'};}
@@ -24,7 +25,7 @@
     }
     function stopClock(reason){
       if(run){const elapsedMs=Date.now()-run.startedAt;history=[{...run,elapsedMs,reason,end:state?metrics(state):run.start},...history].slice(0,5);saveHistory();run=null;}
-      rate=1;if(wake){void wake.release().catch(()=>{});wake=null;}reschedule();
+      sample=null;rate=1;if(wake){void wake.release().catch(()=>{});wake=null;}reschedule();
     }
     function reschedule(){if(timer!==null)root.clearInterval(timer);if(!stopped)timer=root.setInterval(poll,owner?(rate===100?500:rate===10?1500:4000):15000);}
     async function poll(){
@@ -54,7 +55,7 @@
       if(stopped||!state||document.hidden)return false;if(Date.now()-lastSignal<15000){status="Signal cooldown · try again in a few seconds";notify();return false;}
       lastSignal=Date.now();const packet=intent&&Number.isInteger(intent.goal)&&intent.goal>=1&&intent.goal<=3&&Number.isInteger(intent.tick)&&intent.tick<=state.tick&&state.tick-intent.tick<=8?{op:'cognition',kind,goal:intent.goal,tick:intent.tick}:{op:'interaction',kind};void request('POST',packet).then(data=>{if(stopped)return;accept(data);status='Signal accepted · shared Ari';notify();}).catch(e=>{if(stopped)return;status=e.code==='SIGNAL_COOLDOWN'?'Signal cooldown · try again in a few seconds':'Signal not delivered';notify();});return true;
     }
-    function visibility(){if(document.hidden){if(owner&&rate>1)stopClock('tab hidden');}else void poll();}
+    function visibility(){if(document.hidden){sample=null;if(owner&&rate>1)stopClock('tab hidden');}else void poll();}
     function pagehide(){if(owner&&rate>1)stopClock('page left');}
     document.addEventListener('visibilitychange',visibility);root.addEventListener('pagehide',pagehide);reschedule();void poll();
     return Object.freeze({id,getState:()=>state,getStatus:()=>status,getPerceptionState:()=>!stopped?state:null,clockStats,clockReport:()=>({normalStepMs:L.STEP_MS,stats:clockStats(),currentRun:run&&state?{...run,end:metrics(state)}:null,recentRuns:history.slice(),scope:'shared-server-organism',communitySignalsApplied:community,background:owner?background:null}),

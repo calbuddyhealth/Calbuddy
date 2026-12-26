@@ -25,8 +25,12 @@
       :"Awaiting the first shared R51 cycle.";
     if(!s){el("liveStatus").textContent=status;return;}state=s;crawlView?.ready();anatomyView?.ready();researchView?.ready();for(const id of interventions)if(el(id))el(id).disabled=["liveImprovementProbe","liveOrganProbe","liveLocomotionProbe","livePhysicsProbe","liveSelectionProbe","liveBiomechProbe","liveIntrinsicProbe","liveJointProbe","liveCorridorProbe","liveRemodelProbe","liveDifferentiationProbe","liveDevelopmentMemoryProbe","liveEconomicsProbe","liveRegulationProbe"].includes(id)&&improvementBusy;const l=s.live,clock=session?.clockStats(),boost=clock?.speed>1;
     if(clock){
+      if(el("ariRate")){
+        el("ariRate").textContent=clock.elapsedMs>0?(60*clock.cyclesPerSecond).toFixed(1)+" cycles/min":"Measuring pace…";
+        el("ariTick").textContent="Tick "+s.tick.toLocaleString();
+      }
       el("liveClockSpeed").value=String(clock.speed);el("liveClockRate").textContent=clock.elapsedMs?clock.cyclesPerSecond.toFixed(2):"—";el("liveClockActual").textContent=clock.elapsedMs?clock.achievedMultiplier.toFixed(1)+"×":"—";el("liveClockCycles").textContent=String(clock.cycles);el("liveClockAge").textContent=(clock.biologicalAgeSeconds/3600).toFixed(2)+" h";
-      const batch=clock.lastBatch,detail=batch?" · Last batch "+batch.meanCycleMs+" ms/cycle, "+(batch.computeMs/1000).toFixed(2)+"s compute.":"",message=boost?(clock.speed===100?"Maximum sustainable":"Economy boost")+" · "+Math.ceil(Math.max(0,300000-clock.elapsedMs)/1000)+"s left"+detail+" · "+(clock.computeMs/1000).toFixed(1)+"s measured compute this run.":clock.reason?"Normal clock · Last boost: "+clock.reason+detail+" · Results saved in report.":"Normal target · 1 full cycle every 4 seconds.";
+      const batch=clock.lastBatch,detail=batch?" · Last batch "+batch.meanCycleMs+" ms/cycle, "+(batch.computeMs/1000).toFixed(2)+"s compute.":"",message=boost?(clock.speed===100?"Maximum sustainable":"Economy boost")+" · "+Math.ceil(Math.max(0,300000-clock.elapsedMs)/1000)+"s left"+detail+" · "+(clock.computeMs/1000).toFixed(1)+"s measured compute this run.":clock.reason?"Normal clock · Last boost: "+clock.reason+detail+" · Results saved in report.":"Standard requests one cycle every four seconds while visible.";
       if(el("liveClockStatus").textContent!==message)el("liveClockStatus").textContent=message;
       el("liveReviewToggle").disabled=boost;el("liveCommTrial").disabled=boost;el("liveCommStopTrial").disabled=boost;el("liveCommContact").disabled=boost;
     }
@@ -169,9 +173,20 @@
     for(const id of interventions)if(el(id))el(id).disabled=true;el("liveBackgroundToggle").disabled=true;el("liveBackgroundStatus").textContent="Verifying owner access…";el("liveBackgroundBudget").textContent="";el("liveClockSpeed").value="1";el("liveObservations").replaceChildren();el("liveCommStats").replaceChildren();el("liveCommTrace").replaceChildren();el("liveSemiLexicon").replaceChildren();el("liveSemiCombinationTable").replaceChildren();el("liveOrganProbeRows").replaceChildren();el("liveProbeStatus").textContent="";signUI?.reset();
     el("liveStatus").textContent="Owner verification required.";
   }
+  let cells=false;
+  el("labFormSwitch")?.addEventListener("click",()=>{cells=!cells;mountBodyView();});
   function mountBodyView(){
     dispose?.();dispose=null;
     if(!session)return;
+    if(window.AriForm&&el("labFormCanvas")){
+      const button=el("labFormSwitch");
+      button.textContent=cells?"Organism":"3D cells";
+      button.setAttribute("aria-pressed",String(cells));
+      el("formHint").textContent=cells?"Drag to orbit · pinch to zoom":"Animated from shared state";
+      for(const id of ["liveCanvas","liveOrbitReset","liveHabitatView"])el(id).hidden=!cells;
+      el("labFormCanvas").hidden=cells;
+      if(!cells){dispose=window.AriForm.mount(el("labFormCanvas"),()=>state,{lab:true});return;}
+    }
     dispose=window.AriLife3D?window.AriLife3D.mount(el("liveCanvas"),()=>state,{habitat:habitatView,resetButton:el("liveOrbitReset")}):window.AriLifeRenderer.mount(el("liveCanvas"),()=>state,()=>state?.live.lastChoice===4?"idle":"thinking",{habitat:habitatView});
     el("liveHabitatView")?.setAttribute("aria-pressed",String(habitatView));
     if(el("liveHabitatView"))el("liveHabitatView").textContent=habitatView?"Show body close-up":"Show habitat movement";
@@ -182,7 +197,7 @@
     if(!window.AriSharedLifeSession){el("liveStatus").textContent="Runtime unavailable. Refresh the page.";return;}
     try{const results=JSON.parse(localStorage.getItem("arixp.owner.life.probes.v1:"+id)||"[]");probeHistory=Array.isArray(results)?results.filter(x=>Number.isFinite(x?.tick)&&Array.isArray(x?.rows)).slice(0,20):[];}catch{probeHistory=[];}
     session=window.AriSharedLifeSession.open(id,update,{owner:true});
-    habitatView=false;mountBodyView();
+    cells=false;habitatView=false;mountBodyView();
     update(session.getState(),session.getStatus());
   }
   ["liveIsolateMetabolism","liveIsolateTransport","liveIsolateSensing","liveIsolateRepair","liveIsolateSupport","liveIsolateMuscle"].forEach((id,i)=>el(id).addEventListener("click",()=>{if(session&&window.confirm("Temporarily suppress this function in your shared Ari for 12 active cycles? Its cells remain intact."))session.isolate(i+2);}));

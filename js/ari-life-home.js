@@ -52,7 +52,28 @@
   function setup(){
     if(mounted)return;mounted=true;
     signUI=root.AriSemiUI?.mount(el("ariSemiExchange"),()=>session,{community:true,available:()=>canSignal()&&!!session?.getState()});
-    if(root.AriLife3D)root.AriLife3D.mount(el("ariHeroCanvas"),renderState,{habitat:true,surface:el("ariHero"),resetButton:el("ariOrbitReset")});else root.AriLifeRenderer?.mount(el("ariHeroCanvas"),renderState,()=>mode,{habitat:true});
+    const form=el("ariFormCanvas"),raw=el("ariHeroCanvas"),button=el("ariFormSwitch");
+    let cells=false,dispose=null;
+    function mountView(){
+      dispose?.();
+      if(form&&button&&root.AriForm){
+        form.hidden=cells;raw.hidden=!cells;el("ariOrbitReset").hidden=!cells;
+        button.textContent=cells?"Organism":"3D cells";
+        button.setAttribute("aria-pressed",String(cells));
+        if(!cells){dispose=root.AriForm.mount(form,renderState);return;}
+      }
+      if(raw)raw.hidden=false;
+      if(root.AriLife3D)dispose=root.AriLife3D.mount(el("ariHeroCanvas"),renderState,{habitat:true,surface:el("ariHero"),resetButton:el("ariOrbitReset")});else dispose=root.AriLifeRenderer?.mount(el("ariHeroCanvas"),renderState,()=>mode,{habitat:true});
+    }
+    mountView();
+    button?.addEventListener("click",()=>{cells=!cells;mountView();showAge();});
+    function showAge(){
+      const hint=el("ariOrbitHint");
+      if(!hint||document.hidden)return;
+      const age=state?Math.max(0,Math.round((Date.now()-state.updatedAt)/1000)):0;
+      hint.textContent=cells?"Swipe to rotate · pinch to zoom":!state?"Connecting to shared Ari":(age>45?"Last state":"Animated")+" · tick "+state.tick.toLocaleString()+" · "+(age<60?age+"s":Math.floor(age/60)+"m")+" ago";
+    }
+    root.setInterval?.(showAge,1000);
     root.AriLifeRenderer?.mount(el("ariThinkingSequence"),renderState,()=>mode);
     if(root.MutationObserver&&el("ariApp"))new root.MutationObserver(()=>{if(!canSignal()){panel(false);session?.suspendSignal();}update(state);}).observe(el("ariApp"),{attributes:true,attributeFilter:["class"]});
     el("ariHero")?.addEventListener("click",()=>respond(1));

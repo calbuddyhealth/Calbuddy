@@ -86,7 +86,7 @@
       if(!result.ownerOnly){lock("Owner access required.");return;}
       config=result.providers||{};
       try{state=life.hydrate(JSON.parse(localStorage.getItem("arixp.owner.life.specimen:"+sessionId)||"null"),"owner-specimen");history=JSON.parse(localStorage.getItem("arixp.owner.life.history:"+sessionId)||"[]");if(!Array.isArray(history))history=[];}catch{history=[];}
-      el("lifeLabAccess").textContent="Owner verified · live interventions affect your own Ari only.";
+      el("lifeLabAccess").textContent="Owner verified";
       el("lifeLabWorkspace").hidden=false;
       window.AriGenesisLab?.unlock(sessionId);
       window.AriLiveLab?.unlock(sessionId);
