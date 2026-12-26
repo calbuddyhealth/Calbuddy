@@ -19,6 +19,10 @@
     ctx.beginPath();ctx.arc(x(f.x),y(f.y),5,0,Math.PI*2);ctx.fillStyle="#6de9f6";ctx.fill();ctx.strokeStyle="#e1fbff";ctx.lineWidth=1.5;ctx.stroke();
   }
   function update(s,status){
+    const gait=s?.live?.gait51;
+    if(el("sharedGaitStatus"))el("sharedGaitStatus").textContent=gait?.v===51
+      ?"R51 · "+gait.uses+" evolved strides accepted · Last cycle "+(gait.last?"used evolved timing":"used the original controller")
+      :"Awaiting the first shared R51 cycle.";
     if(!s){el("liveStatus").textContent=status;return;}state=s;crawlView?.ready();anatomyView?.ready();researchView?.ready();for(const id of interventions)if(el(id))el(id).disabled=["liveImprovementProbe","liveOrganProbe","liveLocomotionProbe","livePhysicsProbe","liveSelectionProbe","liveBiomechProbe","liveIntrinsicProbe","liveJointProbe","liveCorridorProbe","liveRemodelProbe","liveDifferentiationProbe","liveDevelopmentMemoryProbe","liveEconomicsProbe","liveRegulationProbe"].includes(id)&&improvementBusy;const l=s.live,clock=session?.clockStats(),boost=clock?.speed>1;
     if(clock){
       el("liveClockSpeed").value=String(clock.speed);el("liveClockRate").textContent=clock.elapsedMs?clock.cyclesPerSecond.toFixed(2):"—";el("liveClockActual").textContent=clock.elapsedMs?clock.achievedMultiplier.toFixed(1)+"×":"—";el("liveClockCycles").textContent=String(clock.cycles);el("liveClockAge").textContent=(clock.biologicalAgeSeconds/3600).toFixed(2)+" h";
@@ -157,6 +161,7 @@
   });
   document.addEventListener("visibilitychange",()=>{if(document.hidden&&reviewArmed)reviewToggle(false,"Funded review stopped on leaving the tab.");});
   function lock(){
+    if(el("sharedGaitStatus"))el("sharedGaitStatus").textContent="";
     crawlView?.reset();anatomyView?.reset();researchView?.reset();
     reviewToggle(false,"Local cognition active; paid review off.");el("liveReviewToggle").disabled=true;
     session?.close();session=null;dispose?.();dispose=null;state=null;probeHistory=[];

@@ -286,6 +286,8 @@
     const s=base.hydrate(raw,seed,now),fresh=initial(s),v=raw?.seed===s.seed&&raw?.live?.v===VERSION?raw.live:null;
     if(!v)return {...s,live:{...fresh,morphology:s.growth}};
     const clean={...fresh,met:packMet(hydrateMet(v.met)),eco:typeof v.eco==="string"&&/^[A-Za-z0-9_-]{4}$/.test(v.eco)?v.eco:fresh.eco,nav:hydrateNav(v.nav),cx:hydrateCx(v.cx),body:body.hydrate(v.body),comm:communication.hydrate(v.comm),semi:signs.hydrate(v.semi)};
+    const gait=v.gait51;
+    if(gait?.v===51)clean.gait51={v:51,uses:integer(gait.uses),last:gait.last===true};
     if(v.hab?.v===1)clean.hab=hydrateHabitat(v.hab);
     clean.lastCycleAt=bounded(v.lastCycleAt,0,now,s.updatedAt);
     for(const k of ["fatigue","drive","forecastError","morphology","lastAmbient","lastHarvest","lastCost"])clean[k]=unit(v[k],fresh[k]);
@@ -939,6 +941,7 @@
     // metabolism, parent selection, crowding, apoptosis and material limits.
     if(eligible&&metPlan&&developmental&&improvements.localGrowth&&
        growthReady(s,p,body.capabilities(l.body)))p.growthBudget=p.net;
+    if(eligible&&improvements.sharedMotorProtection===true)p.protectMotor=true;
     if(economics){
       p.economics=true;
       p.protectMotor=improvements.protectMotor===true;

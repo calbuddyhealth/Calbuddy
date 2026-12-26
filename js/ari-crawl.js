@@ -31,7 +31,7 @@
     }
     return frames;
   }
-  function create({gripScale=1,observeMotor,anatomical=false,profile=null}={}){
+  function create({gripScale=1,observeMotor,anatomical=false,profile=null,motorBand=null}={}){
     const counts=[0,0,0],score=[0,0,0];
     let last=null;
     function crawl(g,p,net,o,prepared,motion,action,isolation){
@@ -46,6 +46,9 @@
         const values=score.map((q,i)=>q+.08*Math.sqrt(Math.log(sum(counts)+1)/counts[i]));
         band=values.indexOf(Math.max(...values));
       }
+      // Shared Ari uses its persisted motor learner rather than a new
+      // short-lived exploration schedule on each server invocation.
+      if(Number.isInteger(motorBand)&&motorBand>=0&&motorBand<3)band=motorBand;
       let lengths=null;
       if(moving){
         // Partition the currently recruited motor pool by axial position.

@@ -6,13 +6,13 @@ import '../js/ari-organogenesis.js';
 import '../js/ari-morphogenesis.js';
 import '../js/ari-communication.js';
 import '../js/ari-semiogenesis.js';
-import '../js/ari-life-runtime.js';
+import { sharedStep } from './ari-shared-gait.js';
 import { extractBearerToken, getOwnerConfiguration, verifyOwnerRequest } from './ari-owner-auth.js';
 const L=globalThis.AriLifeRuntime, K=10, ZERO=()=>Array(13).fill(0), finite=(v,min,max)=>Number.isInteger(v)&&v>=min&&v<=max;
 const ownerActions=new Set(['advance','challenge','capacity','isolate','respond','trial','sign','signTrial','reviewBegin','reviewFinish','habitat']);
 // The boost modes are owner-selected bounded compute envelopes, not promised multipliers.
 const clockPlans={1:{cycles:1,budgetMs:650},10:{cycles:8,budgetMs:2000},100:{cycles:32,budgetMs:4500}};
-export function runClockBatch(state,{speed=1,owner=false,background=false,step=L.step,clock=()=>performance.now()}={}){
+export function runClockBatch(state,{speed=1,owner=false,background=false,step=sharedStep,clock=()=>performance.now()}={}){
   const plan=background?clockPlans[1]:owner?clockPlans[speed]||clockPlans[1]:{cycles:8,budgetMs:650};
   const start=clock();let steps=0,mean=0,peak=0;
   for(let i=0;i<plan.cycles;i++){
