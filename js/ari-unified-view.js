@@ -2,18 +2,18 @@
   'use strict';
   // Soft union of projected cell volumes. Both layers share the same XYZ
   // points, cell IDs, radius, projection, excitation and orbit transform.
-  function draw(canvas,body,camera,xray){
+  function draw(canvas,body,camera,xray,pose=null){
     const ctx=canvas.getContext('2d'),B=root.AriMorphogenesis,M=root.AriMechanogenesis;
-    const {g,p,net,organ}=B.geometry(body);
+    const {g,p,net,organ}=pose||B.geometry(body);
     const w=canvas.width,h=canvas.height,N=w*h;
     const center=[0,1,2].map(k=>{
       const values=net.ids.map(i=>p[i][k]);return (Math.min(...values)+Math.max(...values))/2;
     });
     const radius=Math.max(...net.ids.map(i=>Math.hypot(...p[i].map((v,k)=>v-center[k]))))+1;
-    const scale=Math.min(w*.46,h*.75)/radius;
+    const scale=Math.min(w*.46,h*.75)/radius*(pose?.fit??1);
     const points=net.ids.map(i=>{
       const q=root.AriLife3D.orbitPoint(p[i].map((x,k)=>(x-center[k])*scale),camera,w,h);
-      return {...q,i,k:B.kind(g[i]),r:q.scale*M.radius(g[i])*scale};
+      return {...q,x:q.x+(pose?.x||0),y:q.y+(pose?.y||0),i,k:B.kind(g[i]),r:q.scale*M.radius(g[i])*scale};
     }).sort((a,b)=>b.z-a.z);
     ctx.clearRect(0,0,w,h);
     if(xray){
@@ -47,6 +47,40 @@
       pixels[i*4+2]=148+98*light;pixels[i*4+3]=255;
     }
     ctx.putImageData(image,0,0);
+  }
+  // Interpolate observed cell positions only. Keep pose caches outside the
+  // state, and stop rendering when the verified endpoint has been reached.
+  function liveSurface(canvas,{lab,surface,resetButton}){
+    const camera=root.AriLife3D.initialCamera();
+    let old=null,current=null,start=0,previous=-100,finished=false,dirty=true;
+    const detach=root.AriLife3D.attachOrbit(surface||canvas,camera,()=>{dirty=true;},resetButton);
+    function render(state,now,reduced){
+      const b=state.live.body,w=canvas.clientWidth,h=canvas.clientHeight;
+      if(!w||!h)return;
+      const d=Math.min(1.65,720/Math.max(w,h),root.devicePixelRatio||1);
+      const width=Math.round(w*d),height=Math.round(h*d);
+      if(canvas.width!==width||canvas.height!==height){
+        canvas.width=width;canvas.height=height;dirty=true;
+      }
+      if(!current||current.tick!==state.tick||current.seed!==state.seed){
+        old=current?.seed===state.seed?current:null;
+        const g=root.AriMorphogenesis.decode(b),M=root.AriMechanogenesis;
+        current={tick:state.tick,seed:state.seed,g,net:{ids:M.ids(g)},p:M.read(g,b.mech).p,organ:root.AriOrganogenesis.read(g,b.org)};
+        start=now;finished=false;dirty=true;
+      }
+      if(!dirty&&(finished||now-previous<80))return;
+      const t=old&&!reduced?Math.min(1,(now-start)/(lab?2600:9500)):1;
+      const f=t*t*(3-2*t),blend=(a,b)=>a+(b-a)*f;
+      const p=f===1?current.p:current.p.map((v,i)=>old.p[i]?v.map((x,k)=>blend(old.p[i][k],x)):v);
+      const pos=k=>blend(old?.organ.h[k]??current.organ.h[k],current.organ.h[k]);
+      const follow=Math.max(0,Math.min(1,2-camera.zoom));
+      const x=lab?0:width*.14*follow*Math.tanh(pos(0)/3);
+      const y=lab?0:height*(-.05+.13*follow*Math.tanh(pos(1)/3));
+      draw(canvas,b,camera,false,{...current,p,x,y,fit:lab ? .92 : .71});
+      previous=now;dirty=false;finished=t===1;
+      if(finished)old=null;
+    }
+    return {render,dispose:detach};
   }
   function mount(read){
     const el=id=>document.getElementById(id),panel=el('cellTrial'),canvas=el('cellPose');
@@ -99,5 +133,5 @@
     document.addEventListener('visibilitychange',()=>{if(document.hidden&&worker)el('cellStop').click();});
     return {reset};
   }
-  root.AriUnifiedView=Object.freeze({draw,mount});
+  root.AriUnifiedView=Object.freeze({draw,mount,liveSurface});
 })(globalThis);

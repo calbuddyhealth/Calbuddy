@@ -7,6 +7,7 @@ import '../js/ari-morphogenesis.js';
 import '../js/ari-communication.js';
 import '../js/ari-semiogenesis.js';
 import { sharedStep } from './ari-shared-gait.js';
+import { adoptBody } from './ari-live-body.js';
 import { extractBearerToken, getOwnerConfiguration, verifyOwnerRequest } from './ari-owner-auth.js';
 const L=globalThis.AriLifeRuntime, K=10, ZERO=()=>Array(13).fill(0), finite=(v,min,max)=>Number.isInteger(v)&&v>=min&&v<=max;
 const ownerActions=new Set(['advance','challenge','capacity','isolate','respond','trial','sign','signTrial','reviewBegin','reviewFinish','habitat']);
@@ -125,6 +126,7 @@ async function evolve(store,command=null){
       // Full update steps only; never parallelize or fabricate clock credits.
       // Preserve active human communication and pending explicit goals.
       const protectedWindow=owner&&!background&&speed>1&&(state.live.comm.trial||state.live.cx.s[16]||state.live.cx.b[0]);
+      if(process.env.VERCEL_ENV==="production")state=adoptBody(state);
       const batch=runClockBatch(state,{speed:protectedWindow?1:speed,owner,background});state=batch.state;steps=batch.steps;clock={...batch.clock,protectedWindow:!!protectedWindow};
     }
     // Wall timestamp is real, not accumulated accelerated simulated age.

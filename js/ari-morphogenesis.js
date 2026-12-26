@@ -16,12 +16,13 @@
     if(b?.v!==1||typeof b.grid!=="string"||![W*W,MAX].includes(b.grid.length))return seed();
     const g=decode(b).map(x=>x>=8&&x<64?x:0);g[C]=cell(1,g[C]?signal(g[C]):.7);
     // Migrate existing coordinates without changing cell IDs or specialization.
-    const rhythm=RH.read(g,b.rhythm),cerebellum=CB.read(g,b.cerebellum),connective=CT.read(g,b.connective),covering=SKIN.read(g,b.skin),sense=SENSE.read(g,b.rec),immunity=IMM.read(g,b.imm),brain=CNS.read(g,b.cns),renal=R.read(g,b.renal),death=AP.read(g,b.apo),liver=H.read(g,b.hep),hormone=E.read(g,b.endo),raw=M.read(g,b.mech),organ=O.read(g,b.org),mind=CM.read(g,b.cellMind),society=CS.read(g,b.collective),genes=G.read(g,b.genetics),net=M.graph(g,raw.p);
+    // Reload only checks connectivity. Compute membrane and pressure once on first use.
+    const rhythm=RH.read(g,b.rhythm),cerebellum=CB.read(g,b.cerebellum),connective=CT.read(g,b.connective),covering=SKIN.read(g,b.skin),sense=SENSE.read(g,b.rec),immunity=IMM.read(g,b.imm),brain=CNS.read(g,b.cns),renal=R.read(g,b.renal),death=AP.read(g,b.apo),liver=H.read(g,b.hep),hormone=E.read(g,b.endo),raw=M.read(g,b.mech),organ=O.read(g,b.org),mind=CM.read(g,b.cellMind),society=CS.read(g,b.collective),genes=G.read(g,b.genetics),net=M.graph(g,raw.p,false);
     const visited=new Set([C]),queue=[C];
     for(let k=0;k<queue.length;k++)for(const j of net.adj[queue[k]])if(!visited.has(j)&&queue.length<MAX){visited.add(j);queue.push(j);}
     for(let i=0;i<g.length;i++)if(!visited.has(i)){if(g[i]&&b.hep)H.retire(liver,i);g[i]=0;}
     const isolation=[2,3,4,5,6,7].includes(b.isolation)?b.isolation:0, remaining=isolation?int(b.remaining,12):0;
-    return {...(b.unified===1?{unified:1}:{}),v:1,scale:1,limit:LIMITS.includes(b.limit)?b.limit:MAX,grid:encode(g),mech:M.pack(g,raw.p,raw.e,raw.movement),org:O.pack(g,organ),cellMind:CM.pack(g,mind),collective:CS.pack(g,society),genetics:G.pack(g,genes),material:num(b.material,12),births:int(b.births,1e7),losses:int(b.losses,1e7),specialized:int(b.specialized,1e7),
+    return {...([1,2].includes(b.unified)?{unified:b.unified}:{}),v:1,scale:1,limit:LIMITS.includes(b.limit)?b.limit:MAX,grid:encode(g),mech:M.pack(g,raw.p,raw.e,raw.movement),org:O.pack(g,organ),cellMind:CM.pack(g,mind),collective:CS.pack(g,society),genetics:G.pack(g,genes),material:num(b.material,12),births:int(b.births,1e7),losses:int(b.losses,1e7),specialized:int(b.specialized,1e7),
       ...(b.circ?{circ:O.circulation.pack(O.circulation.read(b.circ))}:{}),...(b.endo?{endo:E.pack(g,hormone)}:{}),...(b.hep?{hep:H.pack(g,liver)}:{}),...(b.renal?{renal:R.pack(g,renal)}:{}),...(b.apo?{apo:AP.pack(g,death)}:{}),...(b.cns?{cns:CNS.pack(g,brain)}:{}),...(b.imm?{imm:IMM.pack(g,immunity)}:{}),...(b.rec?{rec:SENSE.pack(g,sense)}:{}),...(b.skin?{skin:SKIN.pack(g,covering)}:{}),...(b.connective?{connective:CT.pack(g,connective)}:{}),...(b.cerebellum?{cerebellum:CB.pack(g,cerebellum)}:{}),...(b.rhythm?{rhythm:RH.pack(g,rhythm)}:{}),...(b.loco?{loco:LOCO.pack(g,LOCO.read(decode(b),b.loco))}:{}),needs:Array.from({length:6},(_,i)=>num(b.needs?.[i],1)),lastMatter:num(b.lastMatter,2),lastGrowth:int(b.lastGrowth,1),lastEnergy:num(b.lastEnergy,.015),isolation:remaining?isolation:0,remaining};
   }
   // Capabilities arise solely from cell type, placement and delivery; loss changes actual runtime.
@@ -241,9 +242,11 @@
     const coordination=CB.plan(g,initialNet,organ,p,action,b.cerebellum,brainPlan,b.rhythm?.t?.[8]===2?{attempt:0,lastProgress:0}:s.live.nav,isolation,noise,t,cerebellar&&neural&&sensory,rhythmWork,sharedPaths);
     const plan=CM.plan(g,initialNet,organ,b.cellMind,noise,workEnergy,learning,social,brainPlan);
     const prepared=O.prepare(g,raw.p,initialNet,organ,workEnergy,action,t,cues,isolation,gait,plan.actions,genetic?genes.alleles:null,developmental,brainPlan,coordination.corrections,rhythmWork,p.intrinsicAnatomy||0,sharedPaths);
-    if(b.unified===1&&prepared.work&&!prepared.spontaneous){
-      const ratio=Math.min(1, .0019/prepared.work);
-      if(ratio<1){for(const i of initialNet.ids)prepared.active[i]*=ratio;prepared.contraction*=ratio;prepared.work=.0019;}
+    if(b.unified&&prepared.work&&!prepared.spontaneous){
+      // Ease contraction as fatigue rises. No change to energy or fatigue accounting.
+      const limit=b.unified===2 ? .002-.00025*clamp(s.live.fatigue/.09) : .0019;
+      const ratio=Math.min(1,limit/prepared.work);
+      if(ratio<1){for(const i of initialNet.ids)prepared.active[i]*=ratio;prepared.contraction*=ratio;prepared.work=limit;}
     }
     if(p.habitat?.pressure>0){
       const drag=prepared.environmentDrag||[];
@@ -296,7 +299,7 @@
     const corridorEvidence=corridorEnabled?{growth:false,trial:null,monitor:corridorMonitor(g,pos,net,connectiveWork.links,corridorTrack)}:null;
     // Whole-body relaxation shifts the centroid even without propulsion.
     // Only active muscle traction can translate this trial body.
-    if(b.unified===1&&!prepared.spontaneous)motion.drift=[0,0,0];
+    if(b.unified&&!prepared.spontaneous)motion.drift=[0,0,0];
     const locomotion=(p.crawlTrial || O.locomote)(g,raw.p,initialNet,organ,prepared,motion,action,isolation,gait),movement=locomotion.movement;
     const hormone=endocrine?E.plan(g,net,organ,p,b.limit||MAX,material,b.endo,isolation):null;
     const flow=O.flow(g,net,organ,p.energy,p,cues,env,isolation,plan.actions,social,genetic?genes.alleles:null,circulation?{tick:t,prior:b.circ}:null,hormone,hepatic?{prior:b.hep}:null,renal?{prior:b.renal}:null,covering.enabled?SKIN.gates(g,net,organ,covering.state):null);

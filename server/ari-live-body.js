@@ -1,0 +1,23 @@
+// The shared lease owns this one-time migration. No database calls here.
+import './ari-shared-gait.js';
+import '../js/ari-cell-body.js';
+
+export function adoptBody(s){
+  const l=s.live,b=l.body;
+  if(b.unified||b.remaining||l.remaining||b.isolation||s.energy<.60||
+     l.reserve<.085||l.fatigue>.25||l.comm.trial||l.cx.s[16]||l.cx.b[0])return s;
+  const B=globalThis.AriMorphogenesis,old=B.inspect(b);
+  if(old.n<850||!old.integratedMuscle)return s;
+  try{
+    const next=globalThis.AriCellBody.develop(s);
+    const trial=next.live.body,after=B.inspect(trial);
+    if(after.n!==old.n||after.integratedMuscle<old.integratedMuscle||
+       after.transportReach<old.transportReach||after.supportReach<old.supportReach||
+       after.counts.some((v,i)=>v!==old.counts[i])||trial.grid!==b.grid)return s;
+    trial.unified=2;
+    return next;
+  }catch(error){
+    console.warn('Shared anatomy migration deferred',error.name);
+    return s;
+  }
+}

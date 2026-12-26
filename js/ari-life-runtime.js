@@ -493,6 +493,10 @@
         intrinsicChoice={from:chosen.a,to:best.a};chosen=best;
       }
     }
+    // Recover before a costly stride. Respect active goals, language and challenges.
+    if(l.body.unified===2&&!critical&&!thinking&&!goal&&!l.semi.h&&!l.semi.p&&
+       !l.remaining&&!l.body.remaining&&l.fatigue>=.086&&s.energy+l.reserve>.65)
+      chosen=candidates.find(x=>x.a===4);
     return {action:chosen.a,...(intrinsic?{intrinsicChoice}:{}),forecasts,activation:neural.h.map(round),languageEligible:!critical&&candidates.some(x=>x.score!==x.baseline),languageChanged:!critical&&prior.a!==baseline,embodied:decision,predictedNet:chosen.predicted.net};
   }
   // Small inherited trait variants are tried on actual lived cycles, not copied simulations.

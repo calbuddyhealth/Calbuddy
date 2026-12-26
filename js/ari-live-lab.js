@@ -21,8 +21,12 @@
   }
   function update(s,status){
     const gait=s?.live?.gait51;
+    if(s?.live?.body.unified===2&&!cells&&el("formHint")){
+      el("formHint").textContent="Live surface · Drag to rotate";
+      el("liveOrbitReset").hidden=false;
+    }
     if(el("sharedGaitStatus"))el("sharedGaitStatus").textContent=gait?.v===51
-      ?"R51 · "+gait.uses+" evolved strides accepted · Last cycle "+(gait.last?"used evolved timing":"used the original controller")
+      ?(s.live.body.unified===2?"R54 · Unified body · ":"R51 · ")+gait.uses+" evolved strides accepted · Last cycle "+(gait.last?"used evolved timing":"used the original controller")
       :"Awaiting the first shared R51 cycle.";
     if(!s){el("liveStatus").textContent=status;return;}state=s;crawlView?.ready();anatomyView?.ready();researchView?.ready();for(const id of interventions)if(el(id))el(id).disabled=["liveImprovementProbe","liveOrganProbe","liveLocomotionProbe","livePhysicsProbe","liveSelectionProbe","liveBiomechProbe","liveIntrinsicProbe","liveJointProbe","liveCorridorProbe","liveRemodelProbe","liveDifferentiationProbe","liveDevelopmentMemoryProbe","liveEconomicsProbe","liveRegulationProbe"].includes(id)&&improvementBusy;const l=s.live,clock=session?.clockStats(),boost=clock?.speed>1;
     if(clock){
@@ -186,7 +190,11 @@
       el("formHint").textContent=cells?"Drag to orbit · pinch to zoom":"Animated from shared state";
       for(const id of ["liveCanvas","liveOrbitReset","liveHabitatView"])el(id).hidden=!cells;
       el("labFormCanvas").hidden=cells;
-      if(!cells){dispose=window.AriForm.mount(el("labFormCanvas"),()=>state,{lab:true});return;}
+      if(!cells&&state?.live?.body.unified===2){
+        el("formHint").textContent="Live surface · Drag to rotate";
+        el("liveOrbitReset").hidden=false;
+      }
+      if(!cells){dispose=window.AriForm.mount(el("labFormCanvas"),()=>state,{lab:true,resetButton:el("liveOrbitReset")});return;}
     }
     dispose=window.AriLife3D?window.AriLife3D.mount(el("liveCanvas"),()=>state,{habitat:habitatView,resetButton:el("liveOrbitReset")}):window.AriLifeRenderer.mount(el("liveCanvas"),()=>state,()=>state?.live.lastChoice===4?"idle":"thinking",{habitat:habitatView});
     el("liveHabitatView")?.setAttribute("aria-pressed",String(habitatView));

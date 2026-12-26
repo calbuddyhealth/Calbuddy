@@ -1,8 +1,8 @@
-// A presentation layer over the shared body. Only verified habitat coordinates
-// move the center. The joint wave, limbs and breathing are illustrative.
+// Live bodies render from their actual cells. Keep the earlier illustration only for unmigrated snapshots.
 (function(root){
   'use strict';
-  function mount(canvas,read,{lab=false}={}){
+  function mount(canvas,read,{lab=false,surface,resetButton}={}){
+    let view=null;
     const ctx=canvas.getContext('2d'),reduced=root.matchMedia?.('(prefers-reduced-motion: reduce)');
     let frame,last=0,tick=-1,updated=0,x=0,y=0,dx=0,dy=0,angle=0,heading=0,phase=0,extension=.4,flare=.3;
     const sin=Math.sin,cos=Math.cos,pi=Math.PI;
@@ -18,6 +18,11 @@
       if(document.hidden||canvas.hidden||!canvas.clientWidth||now-last<(reduced?.matches?500:33))return;
       const dt=Math.min(.1,(now-last)/1000);last=now;
       const s=read(),l=s?.live,h=l?.body?.org?.h;
+      if(l?.body?.unified===2&&root.AriUnifiedView){
+        view??=root.AriUnifiedView.liveSurface(canvas,{lab,surface,resetButton});
+        view.render(s,now,reduced?.matches);return;
+      }
+      if(view){view.dispose();view=null;}
       const w=canvas.clientWidth,H=canvas.clientHeight,d=Math.min(2,root.devicePixelRatio||1);
       if(canvas.width!==Math.round(w*d)||canvas.height!==Math.round(H*d)){canvas.width=Math.round(w*d);canvas.height=Math.round(H*d);}
       ctx.setTransform(d,0,0,d,0,0);ctx.clearRect(0,0,w,H);
@@ -100,7 +105,7 @@
       ctx.restore();
     }
     frame=root.requestAnimationFrame(draw);
-    return ()=>{root.cancelAnimationFrame(frame);ctx.clearRect(0,0,canvas.width,canvas.height);};
+    return ()=>{view?.dispose();root.cancelAnimationFrame(frame);ctx.clearRect(0,0,canvas.width,canvas.height);};
   }
   root.AriForm={mount};
 })(globalThis);
