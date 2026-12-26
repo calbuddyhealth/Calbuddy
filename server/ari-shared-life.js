@@ -1,5 +1,5 @@
 // One authoritative organism, economically advanced on activity or bounded offline cycles. No external AI or raw conversation text.
-import {packState,unpackState} from './ari-body-storage.js';
+import {packPair,packState,unpackState} from './ari-body-storage.js';
 import { randomUUID, timingSafeEqual } from 'node:crypto';
 import '../js/ari-life-engine.js';
 import '../js/ari-mechanogenesis.js';
@@ -8,7 +8,7 @@ import '../js/ari-morphogenesis.js';
 import '../js/ari-communication.js';
 import '../js/ari-semiogenesis.js';
 import { sharedStep } from './ari-shared-gait.js';
-import { adoptBody, enableSkin } from './ari-live-body.js';
+import { adoptBody, enableSkin, enableAxolotl } from './ari-live-body.js';
 import { extractBearerToken, getOwnerConfiguration, verifyOwnerRequest } from './ari-owner-auth.js';
 const L=globalThis.AriLifeRuntime, K=10, ZERO=()=>Array(13).fill(0), finite=(v,min,max)=>Number.isInteger(v)&&v>=min&&v<=max;
 const ownerActions=new Set(['advance','challenge','capacity','isolate','respond','trial','sign','signTrial','reviewBegin','reviewFinish','habitat']);
@@ -38,7 +38,7 @@ export function validOwnerCommand(body){
   switch(body.action){
     case 'advance':return [1,10,100].includes(body.speed);
     case 'challenge':return ['stable','shift','scarcity'].includes(body.kind);
-    case 'capacity':return [100,250,500,1000,1500].includes(body.limit);
+    case 'capacity':return [100,250,500,1000,1500,2500,5000].includes(body.limit);
     case 'habitat':return typeof body.enabled==='boolean';
     case 'isolate':return body.kind===0||finite(body.kind,2,7);
     case 'respond':return finite(body.kind,1,4);
@@ -92,8 +92,8 @@ function db(){
   }
   const rpc=(name,body)=>call('rpc/'+name,body);
   async function read(owner=false){const sel=owner?'state,revision,consumed':'public_state,revision,consumed';const rows=await call('ari_shared_life_state?id=eq.1&select='+sel);return rows[0]||null;}
-  async function ensure(owner=false){
-    let row=await read(owner);if(row)return row;
+  async function ensure(owner=false,probe=false){
+    let row=probe?(await call('ari_shared_life_state?id=eq.1&select=revision'))[0]:await read(owner);if(row)return row;
     // Only the configured, existing owner lifetime is eligible. No new random founder on any error.
     const old=(await call('ari_life_organisms?user_id=eq.'+encodeURIComponent(cfg.ownerUserId)+'&select=state'))[0]?.state;
     if(!old||old.seed!==globalThis.AriLife.seedFor(cfg.ownerUserId)||old.version!==1)throw Error('original organism unavailable');
@@ -127,13 +127,14 @@ async function evolve(store,command=null){
       // Full update steps only; never parallelize or fabricate clock credits.
       // Preserve active human communication and pending explicit goals.
       const protectedWindow=owner&&!background&&speed>1&&(state.live.comm.trial||state.live.cx.s[16]||state.live.cx.b[0]);
-      if(process.env.VERCEL_ENV==="production")state=enableSkin(adoptBody(state));
+      if(process.env.VERCEL_ENV==="production")state=enableAxolotl(enableSkin(adoptBody(state)));
       const batch=runClockBatch(state,{speed:protectedWindow?1:speed,owner,background});state=batch.state;steps=batch.steps;clock={...batch.clock,protectedWindow:!!protectedWindow};
     }
     // Wall timestamp is real, not accumulated accelerated simulated age.
     const done=Date.now();state={...state,updatedAt:Math.min(state.updatedAt,done),live:{...state.live,lastCycleAt:Math.min(state.live.lastCycleAt,done)}};
     const projected=publicProjection(state);
-    const commit={p_token:token,p_revision:claim.revision,p_state:packState(state),p_public:packState(projected),p_consumed:totals};
+    const [p_state,p_public]=packPair(state,projected);
+    const commit={p_token:token,p_revision:claim.revision,p_state,p_public,p_consumed:totals};
     committed=await (background?store.rpc('ari_shared_background_commit',{...commit,p_slot:claim.slot}):store.rpc('ari_shared_commit',commit));
     if(!committed)throw Error('stale shared update');
     return {state:owner?state:projected,revision:Number(claim.revision)+1,community:totals.slice(0,10).map(Number).reduce((a,b)=>a+b,0),completedCycles:steps,...(owner&&!background&&clock?{clock}:{} )};
@@ -163,13 +164,13 @@ export async function handleSharedLife(req,res){
   try{
     const store=db();
     if(req.method==='GET'){
-      const row=await store.ensure(owner);
+      const row=owner?await store.ensure(true):null;
       if(owner)return res.status(200).json({success:true,...payload(row,true),background:await store.background().catch(()=>null)});
       // Shared read is cached at the edge, and advances only after recent interaction (or pending votes).
       const result=await evolve(store);res.setHeader('Cache-Control','public, s-maxage=15, stale-while-revalidate=15');
-      return res.status(200).json({success:true,...(result||payload(row,false))});
+      return res.status(200).json({success:true,...(result||payload(await store.ensure(false),false))});
     }
-    if(owner){if(body.action==='background'){if(typeof body.enabled!=='boolean')return res.status(400).json({success:false,code:'INVALID_COMMAND'});await store.rpc('ari_shared_background_toggle',{p_enabled:body.enabled});const row=await store.ensure(true);return res.status(200).json({success:true,...payload(row,true),background:await store.background()});}if(!validOwnerCommand(body))return res.status(400).json({success:false,code:'INVALID_COMMAND'});await store.ensure(true);const result=await evolve(store,{...body,background:false});if(!result)return res.status(409).json({success:false,code:'SHARED_BUSY'});return res.status(200).json({success:true,...result});}
+    if(owner){if(body.action==='background'){if(typeof body.enabled!=='boolean')return res.status(400).json({success:false,code:'INVALID_COMMAND'});await store.rpc('ari_shared_background_toggle',{p_enabled:body.enabled});const row=await store.ensure(true);return res.status(200).json({success:true,...payload(row,true),background:await store.background()});}if(!validOwnerCommand(body))return res.status(400).json({success:false,code:'INVALID_COMMAND'});await store.ensure(true,true);const result=await evolve(store,{...body,background:false});if(!result)return res.status(409).json({success:false,code:'SHARED_BUSY'});return res.status(200).json({success:true,...result});}
     const cognitive=body.op==='cognition';
     if(cognitive?(![5,6].includes(body.kind)||!finite(body.goal,1,3)||!finite(body.tick,0,1e8)):(body.op!=='interaction'||!finite(body.kind,1,K)))return res.status(400).json({success:false,code:'INVALID_SIGNAL'});
     const id=await userId(req,store.cfg);if(!id)return res.status(401).json({success:false,code:'SIGN_IN_REQUIRED'});

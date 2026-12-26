@@ -2,7 +2,7 @@
 // Each cell records its type and a quantized local delivery signal (not an energy balance).
 (function(root){
   "use strict";
-  const M=root.AriMechanogenesis,O=root.AriOrganogenesis, CM=O.cellMind, CS=O.collective, G=O.genetics, E=O.endocrine, H=O.hepatic, R=O.renal, AP=O.apoptosis, CNS=O.cns, CB=O.cerebellum, RH=O.rhythm, LOCO=O.locomotor, IMM=O.immune, SENSE=O.receptors, SKIN=O.skin, CT=O.connective, W=21, C=220, MAX=1500, LIMITS=[100,250,500,1000,1500], A="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+  const M=root.AriMechanogenesis,O=root.AriOrganogenesis, CM=O.cellMind, CS=O.collective, G=O.genetics, E=O.endocrine, H=O.hepatic, R=O.renal, AP=O.apoptosis, CNS=O.cns, CB=O.cerebellum, RH=O.rhythm, LOCO=O.locomotor, IMM=O.immune, SENSE=O.receptors, SKIN=O.skin, CT=O.connective, W=21, C=220, MAX=5000, LIMITS=[100,250,500,1000,1500,2500,5000], A="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
   const BUD_DIRECTIONS=Array.from({length:18},(_,a)=>{const vertical=1-2*(a+.5)/18;return [vertical,a*Math.PI*(3-Math.sqrt(5)),Math.sqrt(1-vertical*vertical)];});
   const names=["Empty","Stem","Metabolic","Transport","Sensory","Repair","Support","Contractile"];
   const clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x)), r=x=>Math.round(x*10000)/10000;
@@ -11,9 +11,42 @@
   const adj=Array.from({length:W*W},(_,i)=>[i%W>0?i-1:-1,i%W<W-1?i+1:-1,i>=W?i-W:-1,i<W*(W-1)?i+W:-1].filter(x=>x>=0));
   const baseDecode=b=>Array.from(b.grid,x=>A.indexOf(x)),decode=b=>O.effective(baseDecode(b),b.org), encode=g=>O.legacy(g).map(x=>A[x]).join("");
   const count=g=>g.reduce((n,x)=>n+(x>0?1:0),0);
+  // R54 placed the head at +X, dorsal face at +Z. Bind once to actual
+  // cells and follow those IDs as the muscles move and the tissue remodels.
+  const landmarks=[
+    [8,0,1,6],[9,0,0,7],
+    ...[-1,1].map(s=>[8.6,1.9*s,.75,4]),
+    ...[-1,1].flatMap(s=>[2.6,4.2,5.7].map(y=>[8,y*s,0,2])),
+    ...[-1,1].flatMap(s=>[[-9,7.5*s,0,7],[.5,7.5*s,0,7]]),
+    ...[-7,-9,-11,-13,-15,-17,-19].map(x=>[x,0,0,7])
+  ];
+  function bindAnatomy(g,p,prior){
+    const used=new Set();
+    return landmarks.map(([x,y,z,role],n)=>{
+      const old=prior?.[n];
+      let best=-1,score=Infinity;
+      if(Number.isInteger(old)&&g[old]&&p[old]&&!used.has(old))best=old;
+      else for(let i=0;i<g.length;i++){
+        if(!g[i]||!p[i]||used.has(i))continue;
+        const v=p[i],d=(v[0]-x)**2+(v[1]-y)**2+(v[2]-z)**2+(kind(g[i])===role?0:role===4||n===1?32:role===7?3:.8);
+        if(d<score){score=d;best=i;}
+      }
+      used.add(best);return best;
+    });
+  }
+  // A small spatial preference among already viable, fully paid buds.
+  // Nutrient, stress, motor, connectivity and material gates stay upstream.
+  function regionalGrowth(v){
+    const [x,y,z]=v,t=Math.abs(y);
+    if(x>6&&x<11&&t<3.4&&Math.abs(z)<1.9)return .035;
+    if(x>5&&x<10&&t>=3.4&&t<7.8&&Math.abs(z)<1.4)return .03;
+    if(x< -8&&t<1.8&&Math.abs(z)<1.8)return .025;
+    if(t>6.5&&t<9&&Math.min(Math.abs(x+9),Math.abs(x-.5))<2)return .02;
+    return 0;
+  }
   function seed(){const g=Array(W*W).fill(0);g[C]=cell(1,.7);return {v:1,scale:1,limit:1000,grid:encode(g),mech:M.pack(g,M.read(g).p,[]),org:O.pack(g,O.read(g)),cellMind:CM.pack(g,CM.read(g)),collective:CS.pack(g,CS.read(g)),genetics:G.pack(g,G.read(g)),material:1,births:0,losses:0,specialized:0,needs:[0,0,0,0,0,0],lastMatter:0,lastGrowth:0,lastEnergy:0,isolation:0,remaining:0};}
   function hydrate(b){
-    if(b?.v!==1||typeof b.grid!=="string"||![W*W,1000,MAX].includes(b.grid.length))return seed();
+    if(b?.v!==1||typeof b.grid!=="string"||![W*W,1000,1500,2500,MAX].includes(b.grid.length))return seed();
     const g=decode(b).map(x=>x>=8&&x<64?x:0);g[C]=cell(1,g[C]?signal(g[C]):.7);
     // Migrate existing coordinates without changing cell IDs or specialization.
     // Reload only checks connectivity. Compute membrane and pressure once on first use.
@@ -22,7 +55,7 @@
     for(let k=0;k<queue.length;k++)for(const j of net.adj[queue[k]])if(!visited.has(j)&&queue.length<MAX){visited.add(j);queue.push(j);}
     for(let i=0;i<g.length;i++)if(!visited.has(i)){if(g[i]&&b.hep)H.retire(liver,i);g[i]=0;}
     const isolation=[2,3,4,5,6,7].includes(b.isolation)?b.isolation:0, remaining=isolation?int(b.remaining,12):0;
-    return {...(b.skinRelease===55?{skinRelease:55}:{}),...([1,2].includes(b.unified)?{unified:b.unified}:{}),v:1,scale:1,limit:LIMITS.includes(b.limit)?b.limit:1000,grid:encode(g),mech:M.pack(g,raw.p,raw.e,raw.movement),org:O.pack(g,organ),cellMind:CM.pack(g,mind),collective:CS.pack(g,society),genetics:G.pack(g,genes),material:num(b.material,12),births:int(b.births,1e7),losses:int(b.losses,1e7),specialized:int(b.specialized,1e7),
+    return {...(b.axolotl===57?{axolotl:57,anchors:bindAnatomy(g,raw.p,b.anchors)}:{}),...(b.skinRelease===55?{skinRelease:55}:{}),...([1,2].includes(b.unified)?{unified:b.unified}:{}),v:1,scale:1,limit:LIMITS.includes(b.limit)?b.limit:1000,grid:encode(g),mech:M.pack(g,raw.p,raw.e,raw.movement),org:O.pack(g,organ),cellMind:CM.pack(g,mind),collective:CS.pack(g,society),genetics:G.pack(g,genes),material:num(b.material,12),births:int(b.births,1e7),losses:int(b.losses,1e7),specialized:int(b.specialized,1e7),
       ...(b.circ?{circ:O.circulation.pack(O.circulation.read(b.circ))}:{}),...(b.endo?{endo:E.pack(g,hormone)}:{}),...(b.hep?{hep:H.pack(g,liver)}:{}),...(b.renal?{renal:R.pack(g,renal)}:{}),...(b.apo?{apo:AP.pack(g,death)}:{}),...(b.cns?{cns:CNS.pack(g,brain)}:{}),...(b.imm?{imm:IMM.pack(g,immunity)}:{}),...(b.rec?{rec:SENSE.pack(g,sense)}:{}),...(b.skin?{skin:SKIN.pack(g,covering)}:{}),...(b.connective?{connective:CT.pack(g,connective)}:{}),...(b.cerebellum?{cerebellum:CB.pack(g,cerebellum)}:{}),...(b.rhythm?{rhythm:RH.pack(g,rhythm)}:{}),...(b.loco?{loco:LOCO.pack(g,LOCO.read(decode(b),b.loco))}:{}),needs:Array.from({length:6},(_,i)=>num(b.needs?.[i],1)),lastMatter:num(b.lastMatter,2),lastGrowth:int(b.lastGrowth,1),lastEnergy:num(b.lastEnergy,.015),isolation:remaining?isolation:0,remaining};
   }
   // Capabilities arise solely from cell type, placement and delivery; loss changes actual runtime.
@@ -456,7 +489,7 @@
       let best=null,baseBest=null,bestParentBank=null;const corridorBank=corridorEnabled?[]:null,keepParent=corridorEnabled&&["protected","protectedAdaptive"].includes(p.corridorMode);
       // Identity slots are unrelated to physical placement. A daughter buds from a viable surface.
       let free=next.findIndex((v,i)=>!v&&i!==C);
-      if(free<0&&next.length<MAX){free=next.length;const size=free<1000?1000:MAX;while(next.length<size)next.push(0);}
+      if(free<0&&next.length<MAX){free=next.length;const size=free<1000?1000:free<1500?1500:free<2500?2500:MAX;while(next.length<size)next.push(0);}
       const greatestNeed=Math.max(...needs);
       for(const i of net.ids)if(signal(next[i])>=.28&&net.pressure[i]<.62&&(hormone?.responses[i]?.[0]||0)<.4){
         const rotation=noise(i,92)*Math.PI*2,fitness=genetic?.24*localFitness(i):0,parentBank=keepParent?[]:null;
@@ -468,7 +501,7 @@
           const parents=net.index.query(candidate,M.CONTACT);if(parents.some(j=>M.dist(candidate,pos[j])<.70))continue;
           const q=Math.max(...parents.map(j=>signal(next[j])));
           if(!parents.length||q<.28)continue;
-          const value=.43*q+.28*cues[sector(candidate)]+.22*Math.max(...parents.map(j=>kind(next[j])>=2?needs[kind(next[j])-2]:greatestNeed))+.20*noise(i,a+94)+.14*Math.min(3,parents.length)-.12*net.pressure[i]+fitness+.28*(hormone?.responses[i]?.[2]||0)-.22*(hormone?.responses[i]?.[0]||0);
+          const value=(b.axolotl===57?regionalGrowth(candidate):0)+.43*q+.28*cues[sector(candidate)]+.22*Math.max(...parents.map(j=>kind(next[j])>=2?needs[kind(next[j])-2]:greatestNeed))+.20*noise(i,a+94)+.14*Math.min(3,parents.length)-.12*net.pressure[i]+fitness+.28*(hormone?.responses[i]?.[2]||0)-.22*(hormone?.responses[i]?.[0]||0);
           if(corridorBank){
             const record={candidate,q,value,parent:i,contacts:Math.min(3,parents.length),parents};
             corridorCandidates(corridorBank,record);if(parentBank)parentBank.push(record);
@@ -495,9 +528,9 @@
 
     }
     const remaining=Math.max(0,b.remaining-1);
-    return {locomotion,excreted:flow.excreted,...(differentiationEvidence?{differentiationEvidence}:{}),...(remodelEvidence?{remodelEvidence}:{}),...(corridorEvidence?{corridorEvidence}:{}),...(jointEvidence?{jointEvidence}:{}),...(p.intrinsicAnatomy>0?{intrinsic:{jointChanges:prepared.intrinsicJointChanges||0,growthChanges:intrinsicGrowthChanges,roleChanges:intrinsicRoleChanges}}:{}),environmentalWear:flow.environmentalWear||0,savings:flow.maintenanceSaved,body:{...b,...(loco&&(b.loco||loco.active)?{loco:LOCO.pack(next,loco.state)}:{}),...(b.rhythm||rhythmWork.state.level.some(v=>v>0)||rhythmWork.state.t[3]?{rhythm:RH.pack(next,rhythmWork.state)}:{}),...(b.cerebellum||coordination.state.level.some(v=>v>0)||coordination.state.t[6]?{cerebellum:CB.pack(next,coordination.state)}:{}),...(b.connective||connectiveWork.state.level.some(a=>a.some(v=>v>0))||connectiveWork.state.t[4]?{connective:CT.pack(next,connectiveWork.state)}:{}),...(b.skin||covering.state.level.some(x=>x>0)||covering.state.t[10]?{skin:SKIN.pack(next,covering.state)}:{}),...(senseState&&(b.rec||senseState.level.some(x=>x>0)||senseState.t[15])?{rec:SENSE.pack(next,senseState)}:{}),...(immuneState&&(b.imm||immuneState.level.some(x=>x>0)||immuneState.t[7])?{imm:IMM.pack(next,immuneState)}:{}),...(brain&&(b.cns||brain.level.some(x=>x>0)||brain.t[13])?{cns:CNS.pack(next,brain)}:{}),...(kidney&&(b.renal||kidney.level.some(x=>x>0))?{renal:R.pack(next,kidney)}:{}),...(death&&(b.apo||death.damage.some(x=>x>0)||death.t[1])?{apo:AP.pack(next,death)}:{}),...(liver&&(b.hep||liver.level.some(x=>x>0)||liver.units.some(x=>x>0))?{hep:H.pack(next,liver)}:{}),...(hormone&&(b.endo||hormone.state.m.some(x=>x>0))?{endo:E.pack(next,hormone.state)}:{}),...(circ&&(circ.candidateGroups||circ.pulseCycles||b.circ)?{circ:O.circulation.pack(circ)}:{}),grid:encode(next),mech:M.pack(next,pos,matrix,bodyMovement),org:O.pack(next,local),cellMind:CM.pack(next,learned.state),collective:CS.pack(next,collective.state),genetics:G.pack(next,genes),material:r(material),births,losses,specialized,needs:needs.map(r),lastMatter:matter,lastGrowth:grew,lastEnergy:r(spent),isolation:remaining?b.isolation:0,remaining},cost:r(spent)};
+    return {locomotion,excreted:flow.excreted,...(differentiationEvidence?{differentiationEvidence}:{}),...(remodelEvidence?{remodelEvidence}:{}),...(corridorEvidence?{corridorEvidence}:{}),...(jointEvidence?{jointEvidence}:{}),...(p.intrinsicAnatomy>0?{intrinsic:{jointChanges:prepared.intrinsicJointChanges||0,growthChanges:intrinsicGrowthChanges,roleChanges:intrinsicRoleChanges}}:{}),environmentalWear:flow.environmentalWear||0,savings:flow.maintenanceSaved,body:{...b,...(b.axolotl===57&&b.anchors?.some(i=>!next[i])?{anchors:bindAnatomy(next,pos,b.anchors)}:{}),...(loco&&(b.loco||loco.active)?{loco:LOCO.pack(next,loco.state)}:{}),...(b.rhythm||rhythmWork.state.level.some(v=>v>0)||rhythmWork.state.t[3]?{rhythm:RH.pack(next,rhythmWork.state)}:{}),...(b.cerebellum||coordination.state.level.some(v=>v>0)||coordination.state.t[6]?{cerebellum:CB.pack(next,coordination.state)}:{}),...(b.connective||connectiveWork.state.level.some(a=>a.some(v=>v>0))||connectiveWork.state.t[4]?{connective:CT.pack(next,connectiveWork.state)}:{}),...(b.skin||covering.state.level.some(x=>x>0)||covering.state.t[10]?{skin:SKIN.pack(next,covering.state)}:{}),...(senseState&&(b.rec||senseState.level.some(x=>x>0)||senseState.t[15])?{rec:SENSE.pack(next,senseState)}:{}),...(immuneState&&(b.imm||immuneState.level.some(x=>x>0)||immuneState.t[7])?{imm:IMM.pack(next,immuneState)}:{}),...(brain&&(b.cns||brain.level.some(x=>x>0)||brain.t[13])?{cns:CNS.pack(next,brain)}:{}),...(kidney&&(b.renal||kidney.level.some(x=>x>0))?{renal:R.pack(next,kidney)}:{}),...(death&&(b.apo||death.damage.some(x=>x>0)||death.t[1])?{apo:AP.pack(next,death)}:{}),...(liver&&(b.hep||liver.level.some(x=>x>0)||liver.units.some(x=>x>0))?{hep:H.pack(next,liver)}:{}),...(hormone&&(b.endo||hormone.state.m.some(x=>x>0))?{endo:E.pack(next,hormone.state)}:{}),...(circ&&(circ.candidateGroups||circ.pulseCycles||b.circ)?{circ:O.circulation.pack(circ)}:{}),grid:encode(next),mech:M.pack(next,pos,matrix,bodyMovement),org:O.pack(next,local),cellMind:CM.pack(next,learned.state),collective:CS.pack(next,collective.state),genetics:G.pack(next,genes),material:r(material),births,losses,specialized,needs:needs.map(r),lastMatter:matter,lastGrowth:grew,lastEnergy:r(spent),isolation:remaining?b.isolation:0,remaining},cost:r(spent)};
   }
   function setLimit(b,limit){return LIMITS.includes(limit)?{...b,limit}:b;}
   function isolate(b,k){return [2,3,4,5,6,7].includes(k)?{...b,isolation:k,remaining:12}:{...b,isolation:0,remaining:0};}
-  root.AriMorphogenesis=Object.freeze({W,MAX,LIMITS,setLimit,names,adj,decode,kind,signal,seed,hydrate,geometry,inspect,capabilities,develop,isolate,corridors});
+  root.AriMorphogenesis=Object.freeze({W,MAX,LIMITS,bindAnatomy,setLimit,names,adj,decode,kind,signal,seed,hydrate,geometry,inspect,capabilities,develop,isolate,corridors});
 })(globalThis);

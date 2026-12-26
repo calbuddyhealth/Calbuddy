@@ -4,19 +4,20 @@
   // Keep old link IDs stable. Use a disjoint range for high endpoints.
   function pairKey(i,j){
     const lo=Math.min(i,j),hi=Math.max(i,j);
+    if(hi>=1500)return 2097152+lo*3500+hi-1500;
     return hi<1024?lo*1024+hi:1048576+lo*512+(hi-1024);
   }
   const A="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_",Q=64,C=220,CONTACT=1.26;
   const clamp=(v,a=0,b=1)=>Math.max(a,Math.min(b,v)), quant=v=>Math.round(clamp(v,-30,30)*Q)/Q;
   const quantZ=v=>Math.round(clamp(Number.isFinite(v)?v:0,-8,7.75)*4)/4, z=p=>p?.[2]||0;
-  const ids=g=>g.flatMap((v,i)=>v?[i]:[]);
+  function ids(g){const out=[];for(let i=0;i<g.length;i++)if(g[i])out.push(i);return out;}
   const kind=v=>v>>3;
   const RADII=[0,.49,.50,.46,.48,.51,.49,.49];
   const radius=v=>RADII[kind(v)]||.49;
   const dist=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1],z(a)-z(b));
   function read(g,raw){
-    const p=[],e=[],list=ids(g),valid=raw?.v===1&&typeof raw.p==="string"&&raw.p.length===list.length*4&&typeof raw.e==="string"&&raw.e.length===list.length&&[...raw.p+raw.e].every(x=>A.includes(x));
-    const depth=valid&&typeof raw.z==="string"&&raw.z.length===list.length&&[...raw.z].every(x=>A.includes(x));
+    const p=[],e=[],list=ids(g),valid=raw?.v===1&&typeof raw.p==="string"&&raw.p.length===list.length*4&&typeof raw.e==="string"&&raw.e.length===list.length&&!/[^A-Za-z0-9_-]/.test(raw.p+raw.e);
+    const depth=valid&&typeof raw.z==="string"&&raw.z.length===list.length&&!/[^A-Za-z0-9_-]/.test(raw.z);
     list.forEach((i,j)=>{
       const n=k=>(A.indexOf(raw.p[j*4+k])*64+A.indexOf(raw.p[j*4+k+1])-2048)/Q;
       p[i]=valid?[quant(n(0)),quant(n(2)),depth?(A.indexOf(raw.z[j])-32)/4:0]:[quant(i%21-10),quant(Math.floor(i/21)-10),0];

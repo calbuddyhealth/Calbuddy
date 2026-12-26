@@ -2,6 +2,110 @@
   'use strict';
   // Soft union of projected cell volumes. Both layers share the same XYZ
   // points, cell IDs, radius, projection, excitation and orbit transform.
+  // Cell anchors come from the saved body. The membranes, digits and facial
+  // features are attached surface geometry, not extra simulated cells.
+  function anatomy(ctx,anchors,p,organ,skin,project,scale,camera,points){
+    if(anchors?.length!==21||anchors.some(i=>!p[i]))return null;
+    const cell=n=>p[anchors[n]],head=cell(0),jaw=cell(1);
+    const [hx,hy,hz]=head;
+    const at=(x,y,z)=>project([hx+x,hy+y,hz+z]);
+    const unit=at(0,0,0).scale*scale;
+    const inject=(v,n,r)=>{
+      const q=project(v);
+      points.push({...q,i:anchors[n],k:6,r:q.scale*scale*r});
+    };
+    // Paired cheeks, crown and snout share the same implicit surface as
+    // the skull. Their span follows the two sides of the branchial arch.
+    const span=Math.max(1.55,Math.min(2.2,(cell(8)[1]-cell(5)[1])*.21));
+    for(const y of [-span,0,span]){
+      for(const x of [.7,1.95])inject([hx+x,hy+y,hz-.12],0,1.61);
+    }
+    for(let j=14;j<=20;j++)inject(cell(j),j,1.02-(j-14)*.08);
+    const path=(v,color,width,fill=false)=>{
+      ctx.beginPath();ctx.moveTo(v[0].x,v[0].y);
+      if(fill){
+        for(let j=1;j<v.length;j++){
+          const a=v[j],b=v[(j+1)%v.length];
+          ctx.quadraticCurveTo(a.x,a.y,(a.x+b.x)/2,(a.y+b.y)/2);
+        }
+      }else for(let j=1;j<v.length;j++)ctx.lineTo(v[j].x,v[j].y);
+      if(fill){ctx.closePath();ctx.fillStyle=color;ctx.fill();}
+      else{ctx.lineWidth=width;ctx.strokeStyle=color;ctx.stroke();}
+    };
+    const dot=(q,r,color)=>{
+      ctx.beginPath();ctx.arc(q.x,q.y,r,0,Math.PI*2);ctx.fillStyle=color;ctx.fill();
+    };
+    return ()=>{
+      ctx.save();ctx.lineCap='round';ctx.lineJoin='round';
+      ctx.globalCompositeOperation='destination-over';
+      // Fin rays follow seven separate tail cells in three dimensions.
+      const edge=[],base=[];
+      for(let j=14;j<=20;j++){
+        const [x,y,z]=cell(j),h=Math.sin((j-13)*Math.PI/8);
+        edge.push(project([x,y-2.7*h,z+2.6*h]));
+        base.push(project([x,y+2.35*h,z-.55*h]));
+      }
+      const tip=cell(20);
+      for(let j=1;j<edge.length-1;j++)path([edge[j],base[j]].map(a=>({x:a.x*.87+project(cell(14+j)).x*.13,y:a.y*.87+project(cell(14+j)).y*.13})),'rgba(196,251,255,.3)',unit*.075);
+      path([...edge,project([tip[0]-3.9,tip[1],tip[2]]),...base.reverse()],'rgba(120,224,255,.47)',0,true);
+      for(let k=0;k<2;k++){
+        const s=k?1:-1;
+        for(let leg=0;leg<2;leg++){
+          const [x,y,z]=cell(10+k*2+leg),count=leg?4:5;
+          for(let d=0;d<count;d++){
+            const f=d/(count-1)-.5;
+            const end=project([x+f*3.85-(leg?.92:.58),y+s*((leg?2.82:2.38)-f*f*2.2),z-.28]);
+            path([project([x,y,z]),end],'#91d9f7',unit*.28);
+            dot(end,unit*.13,'#d6faff');
+          }
+        }
+        // Three separately anchored, tapered and feathered gills per side.
+        for(let j=0;j<3;j++){
+          ctx.globalCompositeOperation=Math.cos(camera.pitch)*Math.cos(camera.yaw)>.08?'source-over':'destination-over';
+          const n=4+k*3+j,[x,y,z]=cell(n),seal=skin[anchors[n]];
+          const x0=hx-.72+j*.99,y0=hy+s*(2.45+.24*j);
+          const dx=-3.05+j*2.65+.35*(x-hx),dy=s*(3.32+(j===1?1.31:0)+.24*Math.abs(y-hy));
+          const gill=(t,side=0)=>{
+            const arc=Math.sin(t*Math.PI);
+            return project([x0+dx*t+side-.32*arc,y0+dy*t-side*dx/dy,z*t+hz*(1-t)+.48*t+.45*arc]);
+          };
+          const stem=Array.from({length:11},(_,j)=>gill(j/10));
+          path(stem,'#b53773',unit*.36);
+          path(stem,'#ff97b7',unit*.22);
+          for(let m=2;m<=11;m++){
+            const t=m/12,root=gill(t),tip=gill(t+.094);
+            path([root,tip],'#ffb3cf',unit*(.32-.21*t));
+            for(const dir of [-1,1]){
+              const v=dir*(.63+.33*seal)*Math.sin(Math.PI*t)**.6;
+              path([root,gill(t+.05,v*.7),gill(t+.122,v)],m%2?'#ff709c':'#ff97aa',unit*(.19-.065*t));
+            }
+          }
+          ctx.globalCompositeOperation='destination-over';
+        }
+      }
+      ctx.globalCompositeOperation='source-over';
+      const face=Math.cos(camera.pitch)*Math.cos(camera.yaw);
+      if(face>.08){
+        ctx.globalAlpha=Math.min(1,face*3);
+        for(const s of [-1,1]){
+          const i=s===-1?2:3,eye=cell(i);
+          const q=at(2.12+.1*(eye[0]-hx),s*span+.08*(eye[1]-hy),.93+.1*eye[2]);
+          const r=unit*.47;
+          dot(q,r*1.19,'#c0f3ff');dot(q,r,'#242346');dot(q,r*.74,'#080d26');
+          dot({x:q.x-r*.27,y:q.y-r*.32},r*.29,'white');
+          dot({x:q.x+r*.4,y:q.y+r*.25},r*.12,'#91e4ff');
+          for(let j=0;j<3;j++)dot(at(1.2+.3*(j%2),s*(span+.15+j*.25),.8),unit*(.095-j*.013),'#9162ac');
+        }
+        const open=organ.exc[anchors[1]]||0,lip=[];
+        for(let j=-10;j<=10;j++){
+          const t=j/10;
+          lip.push(at(3.07+.12*(jaw[0]-hx)+(.43+.18*open)*(1-t*t),t*1.42,.61+.08*jaw[2]));
+        }
+        path(lip,'#493055',unit*(.112+.1*open));
+      }
+      ctx.restore();
+    };
+  }
   function draw(canvas,body,camera,xray,pose=null){
     const ctx=canvas.getContext('2d'),B=root.AriMorphogenesis,M=root.AriMechanogenesis;
     const {g,p,net,organ}=pose||B.geometry(body);
@@ -10,7 +114,13 @@
       const values=net.ids.map(i=>p[i][k]);return (Math.min(...values)+Math.max(...values))/2;
     });
     const radius=Math.max(...net.ids.map(i=>Math.hypot(...p[i].map((v,k)=>v-center[k]))))+1;
-    const scale=Math.min(w*.46,h*.75)/radius*(pose?.fit??1);
+    const anatomical=body.axolotl===57&&body.anchors?.length===21;
+    if(anatomical)center[0]+=1.15;
+    const scale=Math.min(w*(anatomical?.417:.46),h*(anatomical?.64:.75))/radius*(pose?.fit??1);
+    const project=v=>{
+      const q=root.AriLife3D.orbitPoint(v.map((x,k)=>(x-center[k])*scale),camera,w,h);
+      return {...q,x:q.x+(pose?.x||0),y:q.y+(pose?.y||0)};
+    };
     const points=net.ids.map(i=>{
       const q=root.AriLife3D.orbitPoint(p[i].map((x,k)=>(x-center[k])*scale),camera,w,h);
       return {...q,x:q.x+(pose?.x||0),y:q.y+(pose?.y||0),i,k:B.kind(g[i]),r:q.scale*M.radius(g[i])*scale};
@@ -39,11 +149,17 @@
     const field=new Float32Array(size),front=new Float32Array(size);
     const coat=new Float32Array(size),heat=new Float32Array(size),hue=new Float32Array(size);
     const skin=pose?.skin||readSkin(g,body,net.ids);
+    const details=body.axolotl===57&&anatomy(ctx,body.anchors,p,organ,skin,project,scale,camera,points);
     const leftEdge=new Int32Array(H).fill(W),rightEdge=new Int32Array(H);
     for(const q of points){
       const i=q.i,seal=skin[i],hot=q.k===7?organ.exc[i]||0:0;
       const x=q.x/stride+2,y=q.y/stride+2;
-      const radius=(q.r*2.7+q.scale*scale*(.27+.22*seal))/stride;
+      const [px,py]=p[i];
+      const arch=anatomical&&px>5.7&&Math.abs(py)>2.5;
+      const toes=anatomical&&px<4&&Math.abs(py)>5.4;
+      const mid=anatomical&&px<4&&px> -7&&Math.abs(py)<2;
+      const taper=arch?.38:toes?.65:mid?1.23:1;
+      const radius=(q.r*2.7+q.scale*scale*(.27+.22*seal))*taper/stride;
       const inv=1/(radius*radius),z=-q.z*Math.min(w,h)*1.85/stride;
       const weight=Math.exp(Math.max(-30,Math.min(30,1.25*z/unit)));
       const chroma=q.k===4?1:q.k===7?.55:q.k===5?.3:0;
@@ -97,6 +213,7 @@
       }
     }
     ctx.putImageData(image,0,0);
+    if(details)details();
   }
   function readSkin(g,body,ids){
     const result=new Float32Array(g.length);

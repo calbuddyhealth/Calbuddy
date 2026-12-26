@@ -28,3 +28,11 @@ export function enableSkin(s){
   if(b.unified!==2||b.skinRelease===55||b.remaining||s.live.remaining||s.live.comm.trial)return s;
   return {...s,live:{...s.live,body:{...b,skinRelease:55,limit:b.limit===1000?1500:b.limit}}};
 }
+
+// Lift the old default only once. Keep owner overrides and active trials intact.
+export function enableAxolotl(s){
+  const b=s.live.body;
+  if(b.axolotl===57||b.unified!==2||b.skinRelease!==55||b.remaining||s.live.remaining||s.live.comm.trial||s.live.cx.s[16]||s.live.cx.b[0])return s;
+  const B=globalThis.AriMorphogenesis,g=B.decode(b),anchors=B.bindAnatomy(g,globalThis.AriMechanogenesis.read(g,b.mech).p);
+  return {...s,live:{...s.live,body:{...b,axolotl:57,anchors,limit:b.limit===1500?5000:b.limit}}};
+}
