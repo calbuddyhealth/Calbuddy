@@ -22,11 +22,11 @@
   function update(s,status){
     const gait=s?.live?.gait51;
     if(s?.live?.body.unified===2&&!cells&&el("formHint")){
-      el("formHint").textContent="Live surface · Drag to rotate";
+      el("formHint").textContent=muscles?"Muscle cells in pink · Brighter with activation":"Live skin · Drag to rotate";
       el("liveOrbitReset").hidden=false;
     }
     if(el("sharedGaitStatus"))el("sharedGaitStatus").textContent=gait?.v===51
-      ?(s.live.body.skinRelease===55?"R55 · Living skin · ":s.live.body.unified===2?"R54 · Unified body · ":"R51 · ")+gait.uses+" evolved strides accepted · Last cycle "+(gait.last?"used evolved timing":"used the original controller")
+      ?(s.live.body.skinRelease===55?"R56 · Continuous surface · ":s.live.body.unified===2?"R54 · Unified body · ":"R51 · ")+gait.uses+" evolved strides accepted · Last cycle "+(gait.last?"used evolved timing":"used the original controller")
       :"Awaiting the first shared R51 cycle.";
     if(!s){el("liveStatus").textContent=status;return;}state=s;crawlView?.ready();anatomyView?.ready();researchView?.ready();for(const id of interventions)if(el(id))el(id).disabled=["liveImprovementProbe","liveOrganProbe","liveLocomotionProbe","livePhysicsProbe","liveSelectionProbe","liveBiomechProbe","liveIntrinsicProbe","liveJointProbe","liveCorridorProbe","liveRemodelProbe","liveDifferentiationProbe","liveDevelopmentMemoryProbe","liveEconomicsProbe","liveRegulationProbe"].includes(id)&&improvementBusy;const l=s.live,clock=session?.clockStats(),boost=clock?.speed>1;
     if(clock){
@@ -178,23 +178,28 @@
     for(const id of interventions)if(el(id))el(id).disabled=true;el("liveBackgroundToggle").disabled=true;el("liveBackgroundStatus").textContent="Verifying owner access…";el("liveBackgroundBudget").textContent="";el("liveClockSpeed").value="1";el("liveObservations").replaceChildren();el("liveCommStats").replaceChildren();el("liveCommTrace").replaceChildren();el("liveSemiLexicon").replaceChildren();el("liveSemiCombinationTable").replaceChildren();el("liveOrganProbeRows").replaceChildren();el("liveProbeStatus").textContent="";signUI?.reset();
     el("liveStatus").textContent="Owner verification required.";
   }
-  let cells=false;
-  el("labFormSwitch")?.addEventListener("click",()=>{cells=!cells;mountBodyView();});
+  let cells=false,muscles=false;
+  el("labMuscles")?.addEventListener("click",()=>{
+    cells=false;muscles=!muscles;mountBodyView();
+  });
+  el("labFormSwitch")?.addEventListener("click",()=>{cells=!cells;muscles=false;mountBodyView();});
   function mountBodyView(){
     dispose?.();dispose=null;
     if(!session)return;
     if(window.AriForm&&el("labFormCanvas")){
       const button=el("labFormSwitch");
+      el("labMuscles")?.setAttribute("aria-pressed",String(muscles));
+      if(el("labMuscles"))el("labMuscles").textContent=muscles?"Show skin":"Muscles";
       button.textContent=cells?"Organism":"3D cells";
       button.setAttribute("aria-pressed",String(cells));
       el("formHint").textContent=cells?"Drag to orbit · pinch to zoom":"Animated from shared state";
       for(const id of ["liveCanvas","liveOrbitReset","liveHabitatView"])el(id).hidden=!cells;
       el("labFormCanvas").hidden=cells;
       if(!cells&&state?.live?.body.unified===2){
-        el("formHint").textContent="Live surface · Drag to rotate";
+        el("formHint").textContent=muscles?"Muscle cells in pink · Brighter with activation":"Live skin · Drag to rotate";
         el("liveOrbitReset").hidden=false;
       }
-      if(!cells){dispose=window.AriForm.mount(el("labFormCanvas"),()=>state,{lab:true,resetButton:el("liveOrbitReset")});return;}
+      if(!cells){dispose=window.AriForm.mount(el("labFormCanvas"),()=>state,{lab:true,muscles,resetButton:el("liveOrbitReset")});return;}
     }
     dispose=window.AriLife3D?window.AriLife3D.mount(el("liveCanvas"),()=>state,{habitat:habitatView,resetButton:el("liveOrbitReset")}):window.AriLifeRenderer.mount(el("liveCanvas"),()=>state,()=>state?.live.lastChoice===4?"idle":"thinking",{habitat:habitatView});
     el("liveHabitatView")?.setAttribute("aria-pressed",String(habitatView));
@@ -206,7 +211,7 @@
     if(!window.AriSharedLifeSession){el("liveStatus").textContent="Runtime unavailable. Refresh the page.";return;}
     try{const results=JSON.parse(localStorage.getItem("arixp.owner.life.probes.v1:"+id)||"[]");probeHistory=Array.isArray(results)?results.filter(x=>Number.isFinite(x?.tick)&&Array.isArray(x?.rows)).slice(0,20):[];}catch{probeHistory=[];}
     session=window.AriSharedLifeSession.open(id,update,{owner:true});
-    cells=false;habitatView=false;mountBodyView();
+    cells=false;muscles=false;habitatView=false;mountBodyView();
     update(session.getState(),session.getStatus());
   }
   ["liveIsolateMetabolism","liveIsolateTransport","liveIsolateSensing","liveIsolateRepair","liveIsolateSupport","liveIsolateMuscle"].forEach((id,i)=>el(id).addEventListener("click",()=>{if(session&&window.confirm("Temporarily suppress this function in your shared Ari for 12 active cycles? Its cells remain intact."))session.isolate(i+2);}));

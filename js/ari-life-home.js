@@ -73,7 +73,7 @@
       const unified=state?.live.body.unified===2;
       el("ariOrbitReset").hidden=!cells&&!unified;
       const age=state?Math.max(0,Math.round((Date.now()-state.updatedAt)/1000)):0;
-      hint.textContent=cells?"Swipe to rotate · pinch to zoom":!state?"Connecting to shared Ari":(age>45?"Last state":unified?"Live cells":"Animated")+" · tick "+state.tick.toLocaleString()+" · "+(age<60?age+"s":Math.floor(age/60)+"m")+" ago";
+      hint.textContent=cells?"Swipe to rotate · pinch to zoom":!state?"Connecting to shared Ari":(age>45?"Last state":unified?"Live skin":"Animated")+" · tick "+state.tick.toLocaleString()+" · "+(age<60?age+"s":Math.floor(age/60)+"m")+" ago";
     }
     root.setInterval?.(showAge,1000);
     root.AriLifeRenderer?.mount(el("ariThinkingSequence"),renderState,()=>mode);

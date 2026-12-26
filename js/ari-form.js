@@ -1,7 +1,7 @@
 // Live bodies render from their actual cells. Keep the earlier illustration only for unmigrated snapshots.
 (function(root){
   'use strict';
-  function mount(canvas,read,{lab=false,surface,resetButton}={}){
+  function mount(canvas,read,{lab=false,surface,resetButton,muscles=false}={}){
     let view=null;
     const ctx=canvas.getContext('2d'),reduced=root.matchMedia?.('(prefers-reduced-motion: reduce)');
     let frame,last=0,tick=-1,updated=0,x=0,y=0,dx=0,dy=0,angle=0,heading=0,phase=0,extension=.4,flare=.3;
@@ -19,7 +19,7 @@
       const dt=Math.min(.1,(now-last)/1000);last=now;
       const s=read(),l=s?.live,h=l?.body?.org?.h;
       if(l?.body?.unified===2&&root.AriUnifiedView){
-        view??=root.AriUnifiedView.liveSurface(canvas,{lab,surface,resetButton});
+        view??=root.AriUnifiedView.liveSurface(canvas,{lab,surface,resetButton,muscles});
         view.render(s,now,reduced?.matches);return;
       }
       if(view){view.dispose();view=null;}

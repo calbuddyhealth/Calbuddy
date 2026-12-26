@@ -23,59 +23,91 @@
       }
       return;
     }
-    const depth=new Float32Array(N).fill(-1e5),tint=new Float32Array(N);
-    const skin=body.skinRelease===55?root.AriOrganogenesis.skin.read(g,body.skin):null;
-    const film=skin?new Uint8Array(N):null;
-    const r0=scale*camera.zoom;
-    for(const q of points){
-      const seal=skin&&net.exposure[q.i]>.17?Math.sqrt(skin.thickness[q.i]/7)*skin.integrity[q.i]/15:0;
-      const r=q.r*(1.48+.34*seal),r2=r*r,z=-q.z*Math.min(w,h)*1.85;
-      const hot=q.k===7?organ.exc[q.i]||0:0;
-      for(let y=Math.max(0,Math.floor(q.y-r));y<=Math.min(h-1,q.y+r);y++)
-        for(let x=Math.max(0,Math.floor(q.x-r));x<=Math.min(w-1,q.x+r);x++){
-          const d=r2-(x-q.x)**2-(y-q.y)**2;if(d<=0)continue;
-          const j=y*w+x,v=z+Math.sqrt(d),a=depth[j],b=Math.max(0,1-Math.abs(a-v)/r0);
-          depth[j]=Math.max(a,v)+b*b*r0*.25;
-          if(v>a){
-            tint[j]=hot;
-            if(film)film[j]=Math.round(255*seal);
-          }
-        }
+    if(pose?.muscles){
+      for(const q of points){
+        const activation=q.k===7?organ.exc[q.i]||0:0;
+        ctx.fillStyle=q.k===7?'rgb(255,'+Math.round(62+175*activation)+',112)':'rgba(95,174,214,.09)';
+        ctx.beginPath();ctx.arc(q.x,q.y,q.r,0,Math.PI*2);ctx.fill();
+      }
+      return;
     }
-    // Smooth normals on coated neighbors only, without filling holes or
-    // blending unrelated surfaces across a depth discontinuity.
-    if(film){
-      const temp=new Float32Array(N),span=Math.max(1,Math.round(r0*.28));
-      for(const step of [1,w]){
-        const src=step===1?depth:temp,dest=step===1?temp:depth;
-        for(let i=0;i<N;i++){
-          const z=src[i];dest[i]=z;
-          if(!film[i])continue;
-          let sum=z,count=1;
-          for(const dir of [-step,step])for(let j=1;j<=span;j++){
-            const at=i+j*dir;
-            if(!film[at]||Math.abs(src[at]-z)>r0)break;
-            sum+=src[at];count++;
-          }
-          dest[i]=sum/count;
+    // Compact, overlapping density kernels form one contour. Depth-weighted
+    // tissue attributes follow the front of the body as the camera rotates.
+    const stride=scale*camera.zoom<5?1:Math.max(3,Math.min(5,Math.round(scale*camera.zoom/3.8)));
+    const W=Math.ceil(w/stride)+4,H=Math.ceil(h/stride)+4,size=W*H;
+    const unit=Math.max(1,scale*camera.zoom/stride);
+    const field=new Float32Array(size),front=new Float32Array(size);
+    const coat=new Float32Array(size),heat=new Float32Array(size),hue=new Float32Array(size);
+    const skin=pose?.skin||readSkin(g,body,net.ids);
+    const leftEdge=new Int32Array(H).fill(W),rightEdge=new Int32Array(H);
+    for(const q of points){
+      const i=q.i,seal=skin[i],hot=q.k===7?organ.exc[i]||0:0;
+      const x=q.x/stride+2,y=q.y/stride+2;
+      const radius=(q.r*2.7+q.scale*scale*(.27+.22*seal))/stride;
+      const inv=1/(radius*radius),z=-q.z*Math.min(w,h)*1.85/stride;
+      const weight=Math.exp(Math.max(-30,Math.min(30,1.25*z/unit)));
+      const chroma=q.k===4?1:q.k===7?.55:q.k===5?.3:0;
+      const left=Math.max(0,Math.ceil(x-radius)),right=Math.min(W-1,x+radius);
+      for(let v=Math.max(0,Math.ceil(y-radius));v<=Math.min(H-1,y+radius);v++){
+        leftEdge[v]=Math.min(leftEdge[v],left);
+        rightEdge[v]=Math.max(rightEdge[v],Math.floor(right));
+        const row=v*W,k=1-(v-y)*(v-y)*inv;
+        for(let u=left;u<=right;u++){
+          const a=k-(u-x)*(u-x)*inv;
+          if(a<=0)continue;
+          const j=row+u,b=a*a*a,c=b*weight;
+          field[j]+=b;front[j]+=c;coat[j]+=c*seal;heat[j]+=c*hot;hue[j]+=c*chroma;
         }
       }
     }
     const image=ctx.createImageData(w,h),pixels=image.data;
-    for(let i=w;i<N-w;i++){
-      const z=depth[i];if(z<-1e4)continue;
-      const dx=(depth[i-1]-depth[i+1])*.5,dy=(depth[i-w]-depth[i+w])*.5;
-      const light=Math.max(0,(.85-.32*dx-.42*dy)/Math.hypot(1,dx,dy));
-      const coat=film?film[i]/255:0,spec=light**(10-5*coat),hot=tint[i];
-      pixels[i*4]=23+45*light+98*spec+176*hot+28*coat;
-      pixels[i*4+1]=65+133*light+47*spec+42*coat;
-      pixels[i*4+2]=148+98*light;pixels[i*4+3]=255;
+    // The log of the depth sum gives a smooth relief. A steep gradient at
+    // the contour rounds the edge without blurring the background into it.
+    const relief=new Float32Array(size);
+    for(let j=0;j<size;j++)if(front[j]>0)relief[j]=Math.log(front[j])*unit*.8;
+    const nx=new Float32Array(size),ny=new Float32Array(size);
+    for(let j=W+1;j<size-W-1;j++){
+      if(!field[j])continue;
+      nx[j]=(relief[j+1]-relief[j-1])*.5;
+      ny[j]=(relief[j+W]-relief[j-W])*.5;
+    }
+    const threshold=.57;
+    for(let y=0;y<h;y++){
+      const v=y/stride+2,fy=v-Math.floor(v),row=W*Math.floor(v);
+      const line=Math.floor(v);
+      const begin=Math.max(0,(Math.min(leftEdge[line],leftEdge[line+1])-3)*stride);
+      const end=Math.min(w,(Math.max(rightEdge[line],rightEdge[line+1])-1)*stride);
+      for(let x=begin;x<end;x++){
+        const u=x/stride+2,j=row+Math.floor(u),fx=u-Math.floor(u);
+        const a=(1-fx)*(1-fy),b=fx*(1-fy),c=(1-fx)*fy,d=fx*fy;
+        const density=a*field[j]+b*field[j+1]+c*field[j+W]+d*field[j+W+1];
+        if(density<threshold-.12)continue;
+        const sample=t=>a*t[j]+b*t[j+1]+c*t[j+W]+d*t[j+W+1];
+        const inv=1/sample(front),seal=sample(coat)*inv,hot=sample(heat)*inv,pigment=sample(hue)*inv;
+        const dx=sample(nx),dy=sample(ny);
+        const nz=1/Math.sqrt(1+dx*dx+dy*dy);
+        const light=Math.max(0,(.78+.32*dx+.54*dy)*nz),rim=(1-nz)**2;
+        const gloss=Math.max(0,(.926+.18*dx+.33*dy)*nz),square=gloss*gloss;
+        const fourth=square*square,eighth=fourth*fourth,shine=eighth*eighth*square;
+        const m=(y*w+x)*4;
+        pixels[m]=22+42*light+34*seal+96*pigment+110*hot+112*shine+60*rim;
+        pixels[m+1]=68+91*light+62*seal-36*pigment+68*shine+60*rim;
+        pixels[m+2]=136+78*light+18*seal+38*shine+44*rim;
+        pixels[m+3]=255*(.5+(density-threshold)*Math.min(10,unit*stride*.45));
+      }
     }
     ctx.putImageData(image,0,0);
   }
+  function readSkin(g,body,ids){
+    const result=new Float32Array(g.length);
+    if(!body.skin)return result;
+    const s=root.AriOrganogenesis.skin.read(g,body.skin);
+    for(const i of ids)result[i]=Math.sqrt(s.thickness[i]/7)*s.integrity[i]/15;
+    return result;
+  }
   // Interpolate observed cell positions only. Keep pose caches outside the
   // state, and stop rendering when the verified endpoint has been reached.
-  function liveSurface(canvas,{lab,surface,resetButton}){
+  function liveSurface(canvas,{lab,surface,resetButton,muscles=false}){
     const camera=root.AriLife3D.initialCamera();
     let old=null,current=null,start=0,previous=-100,finished=false,dirty=true;
     const detach=root.AriLife3D.attachOrbit(surface||canvas,camera,()=>{dirty=true;},resetButton);
@@ -91,6 +123,7 @@
         old=current?.seed===state.seed?current:null;
         const g=root.AriMorphogenesis.decode(b),M=root.AriMechanogenesis;
         current={tick:state.tick,seed:state.seed,g,net:{ids:M.ids(g)},p:M.read(g,b.mech).p,organ:root.AriOrganogenesis.read(g,b.org)};
+        current.skin=readSkin(g,b,current.net.ids);
         start=now;finished=false;dirty=true;
       }
       if(!dirty&&(finished||now-previous<80))return;
@@ -101,7 +134,8 @@
       const follow=Math.max(0,Math.min(1,2-camera.zoom));
       const x=lab?0:width*.14*follow*Math.tanh(pos(0)/3);
       const y=lab?0:height*(-.05+.13*follow*Math.tanh(pos(1)/3));
-      draw(canvas,b,camera,false,{...current,p,x,y,fit:lab ? .92 : .71});
+      const skin=f===1?current.skin:current.skin.map((v,i)=>blend(old.skin[i]??v,v));
+      draw(canvas,b,camera,false,{...current,muscles,skin,p,x,y,fit:lab ? .92 : .71});
       previous=now;dirty=false;finished=t===1;
       if(finished)old=null;
     }
