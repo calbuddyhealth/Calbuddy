@@ -48,3 +48,9 @@ export function enableGills(s){
   if(!b.face||b.gills||b.anchors?.length!==21||b.remaining||s.live.remaining||s.live.comm.trial)return s;
   return {...s,live:{...s.live,body:{...b,gills:Array(10).fill(0)}}};
 }
+
+export function enableWater(s){
+  const b=s.live.body;
+  if(!b.gills||b.water||b.anchors?.length!==21||b.remaining||s.live.remaining||s.live.comm.trial)return s;
+  return {...s,live:{...s.live,body:{...b,water:[.94,.60,0,0,0,0,0,0,0,0]}}};
+}

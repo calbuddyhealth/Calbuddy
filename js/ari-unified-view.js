@@ -175,14 +175,59 @@
       }
     }
   }
+  // Display the saved stroke between server steps without advancing time.
+  function waterPose(p,ids,b,t){
+    const w=b.water,drive=w[6],swim=w[5]===2;
+    if(!drive||!w[5])return p;
+    const root=p[b.anchors[14]],tip=p[b.anchors[20]];
+    if(!root||!tip)return p;
+    const phase=2*Math.PI*(w[4]+t*(swim?1.03:.72)),out=p.slice();
+    for(const i of ids){
+      const [x,y,z]=p[i],a=Math.min(1,Math.max(0,(root[0]+6-x)/Math.max(1,root[0]+6-tip[0])));
+      const foot=Math.min(1,Math.max(0,(Math.abs(y)-2.1)/4))*(x<4?1:0);
+      const step=phase+(x< -3?Math.PI:0)+(y>0?Math.PI:0);
+      const wave=drive*a*a*Math.sin(phase-6.28*a);
+      out[i]=swim?[x+1.2*Math.abs(wave)*a-1.55*foot*drive,y+6.1*wave-Math.sign(y)*foot*drive*1.45,z+.45*wave]:
+        [x+foot*1.65*drive*Math.cos(step),y+wave*.98,z+foot*drive*Math.max(0,Math.sin(step))];
+    }
+    return out;
+  }
+  function freshwater(ctx,w,h,t,level){
+    ctx.save();ctx.globalCompositeOperation='destination-over';
+    for(let i=0;i<46;i++){
+      const x=w*((i*.61803+.007*t)%1),y=h*((i*.373+1-(t*.009)%1)%1);
+      ctx.fillStyle='rgba(180,255,247,.32)';ctx.beginPath();ctx.arc(x,y,.55+i%4*.32,0,Math.PI*2);ctx.fill();
+    }
+    for(let i=0;i<54;i++){
+      ctx.fillStyle=['#145567','#133d54','#1b5963'][i%3];ctx.beginPath();
+      ctx.ellipse(w*(i*.38197%1),h*(.93+.056*Math.sin(i*2.7)+.01*level),w*(.012+.021*(i%5)/5),h*.023,.18*Math.sin(i),0,Math.PI*2);ctx.fill();
+    }
+    for(let i=0;i<26;i++){
+      const x=w*(i%2?.91:.01)+w*.1*(i*.61%1),y=h*(.5+.42*(i*.317%1));
+      const d=w*(.025*Math.sin(t*.9+i)+.06*Math.cos(i*3.3));
+      ctx.fillStyle=['#156270','#147982','#154961'][i%3];
+      ctx.beginPath();ctx.moveTo(x,h);ctx.quadraticCurveTo(x-w*.04,h*.78,x+d,y);
+      ctx.quadraticCurveTo(x+w*.015,h*.78,x,h);ctx.fill();
+    }
+    for(let i=0;i<6;i++){
+      const x=w*(.11+i*.18+.02*Math.cos(t*.6+i));
+      ctx.fillStyle='rgba(130,246,244,.043)';ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x+w*.052,0);
+      ctx.lineTo(x-w*.21,h*.76);ctx.lineTo(x-w*.32,h*.76);ctx.fill();
+    }
+    const sea=ctx.createLinearGradient(0,0,0,h);
+    sea.addColorStop(0,'#167f93');sea.addColorStop(.43,'#0a425e');sea.addColorStop(.87,'#09263e');sea.addColorStop(1,'#12465a');
+    ctx.fillStyle=sea;ctx.fillRect(0,0,w,h);ctx.restore();
+  }
   function draw(canvas,body,camera,xray,pose=null){
     const ctx=canvas.getContext('2d'),B=root.AriMorphogenesis,M=root.AriMechanogenesis;
-    const {g,p,net,organ}=pose||B.geometry(body);
+    const {g,p:base,net,organ}=pose||B.geometry(body);
+    const water=!xray&&!pose?.muscles&&body.water;
+    const p=water?waterPose(base,net.ids,body,pose?.seconds||0):base;
     const w=canvas.width,h=canvas.height,N=w*h;
     const center=[0,1,2].map(k=>{
-      const values=net.ids.map(i=>p[i][k]);return (Math.min(...values)+Math.max(...values))/2;
+      const values=net.ids.map(i=>base[i][k]);return (Math.min(...values)+Math.max(...values))/2;
     });
-    const radius=Math.max(...net.ids.map(i=>Math.hypot(...p[i].map((v,k)=>v-center[k]))))+1;
+    const radius=Math.max(...net.ids.map(i=>Math.hypot(...base[i].map((v,k)=>v-center[k]))))+1;
     const anatomical=body.axolotl===57&&body.anchors?.length===21;
     if(anatomical)center[0]+=1.15;
     const scale=Math.min(w*(anatomical?.417:.46),h*(anatomical?.64:.75))/radius*(pose?.fit??1);
@@ -284,6 +329,10 @@
     if(anatomical&&details)headSurface(image,body,p,project,scale,camera,pose);
     ctx.putImageData(image,0,0);
     if(details)details(pose?.seconds||0);
+    if(water){
+      freshwater(ctx,w,h,pose?.seconds||0,water[2]);
+      return;
+    }
     // Between server poses reuse the completed surface, redrawing only
     // appendages. No extra network request, simulation step or resource credit.
     if(details&&body.gills?.slice(4).some(x=>x>0))return seconds=>{
@@ -316,12 +365,12 @@
         old=current?.seed===state.seed?current:null;
         const g=root.AriMorphogenesis.decode(b),M=root.AriMechanogenesis;
         current={tick:state.tick,seed:state.seed,g,net:{ids:M.ids(g)},p:M.read(g,b.mech).p,organ:root.AriOrganogenesis.read(g,b.org)};
-        current.face=b.face;current.skin=readSkin(g,b,current.net.ids);
+        current.water=b.water;current.face=b.face;current.skin=readSkin(g,b,current.net.ids);
         start=now;finished=false;dirty=true;
       }
-      if(!dirty&&now-previous<80)return;
+      if(!dirty&&now-previous<(b.water?95:80))return;
       if(!reduced)seconds+=Math.max(0,Math.min(.15,(now-previous)/1000));
-      if(!dirty&&finished){
+      if(!dirty&&finished&&(!b.water||reduced||muscles)){
         if(repaint&&!reduced){repaint(seconds);previous=now;}
         return;
       }
@@ -331,7 +380,8 @@
       const pos=k=>blend(old?.organ.h[k]??current.organ.h[k],current.organ.h[k]);
       const follow=Math.max(0,Math.min(1,2-camera.zoom));
       const x=lab?0:width*.14*follow*Math.tanh(pos(0)/3);
-      const y=lab?0:height*(-.05+.13*follow*Math.tanh(pos(1)/3));
+      const clearance=blend(old?.water?.[2]??b.water?.[2]??0,b.water?.[2]??0);
+      const y=(lab?0:height*(-.05+.13*follow*Math.tanh(pos(1)/3)))+(b.water&&!muscles?height*follow*(.09-.18*clearance):0);
       const skin=f===1?current.skin:current.skin.map((v,i)=>blend(old.skin[i]??v,v));
       const face=current.face?.map((v,i)=>blend(old?.face?.[i]??v,v));
       // Close between successive ingestions while retaining the recorded endpoint.

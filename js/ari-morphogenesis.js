@@ -46,6 +46,54 @@
   }
   // Six branchial fans pump dissolved waste into the existing habitat ledger.
   // Phase, drive, total export, energetic cost, then six local strokes.
+  // One local water column per shared body. Oxygen is normalized to one
+  // reservoir in both compartments. Height is clearance above the local bed.
+  // [dissolved, reserve, height, stroke fatigue, phase, gait, force, uptake, use, drag]
+  function aquatic(b,pos,o,prepared,proposal,action,isolation){
+    const w=b.water;
+    if(!w||!b.gills||b.anchors?.length!==21)return null;
+    const root=pos[b.anchors[14]],tip=pos[b.anchors[20]];
+    if(!root||!tip)return null;
+    let power=0;
+    const phase=(w[4]+.32)%1;
+    for(const i of prepared.paths?.integrated||[]){
+      const x=clamp((root[0]-pos[i][0])/Math.max(1,root[0]-tip[0]));
+      if(x>0){
+        const side=pos[i][1]<root[1]?-1:1;
+        power+=(prepared.active[i]||0)*x*(1+.65*side*Math.sin(2*Math.PI*(phase-x)));
+      }
+    }
+    const drag=.16+.06*Math.sin(o.h[0]*.7+o.h[1]*.4);
+    const can=action!==4&&!isolation&&!prepared.spontaneous&&prepared.work>0&&proposal.attempted>0;
+    const aerobic=clamp((w[1]-.08)/.32);
+    const lift=can&&power>0&&aerobic>0&&w[3]<.72;
+    const swim=lift&&(w[2]>0||w[3]<.22);
+    const height=swim?clamp(w[2]+Math.min(.24,power*1.6)*aerobic):0;
+    // Losing power mid-stroke requires settling before foot contact.
+    const walk=can&&!swim&&(w[2]===0||w[3]>=.72);
+    // Existing collision-tested motor command sets the speed ceiling.
+    const speed=swim?Math.min(.33,power*1.5*(1-drag)*aerobic,prepared.work*65):0;
+    const demand=proposal.attempted;
+    if(can&&!walk&&speed<demand){
+      const attempt=Math.min(demand,speed),from=[o.h[0],o.h[1],o.h[10]||0];
+      const m=O.move(o,...prepared.axis.map(x=>x*attempt)),target=O.patchPositions[action];
+      const range=v=>Math.hypot(...target.map((x,i)=>x-v[i]));
+      Object.assign(proposal,{movement:m,attempted:r(attempt),progress:r(range(from)-range([m[0],m[1],m[4]])),thrust:r(attempt),motorCost:r(prepared.work+.003*m[3])});
+    }
+    const gait=swim?2:walk?1:0;
+    const drive=swim?clamp(power*3)*aerobic:walk?clamp(prepared.work*500):0;
+    return [w[0],w[1],r(height),r(clamp(w[3]+(swim?.16:-.17))),gait?r(phase):w[4],gait,r(drive),0,0,r(drag)];
+  }
+  function breathe(w,gills,work){
+    const use=Math.min(w[1],r(.006+Math.min(.02,work*6)+.012*w[6]));
+    const reserve=r(w[1]-use);
+    const ventilation=gills.slice(4).reduce((a,v)=>a+v,0)/6;
+    const uptake=r(Math.min(w[0],1-reserve,ventilation*.38*Math.max(0,w[0]-reserve)));
+    const remaining=w[0]-uptake;
+    w[0]=r(clamp(remaining+(.12+.10*w[2])*(1-remaining)));
+    w[1]=r(reserve+uptake);w[7]=uptake;w[8]=use;
+    return w;
+  }
   function ventilate(b,net,flow,p,work,isolation){
     if(!b.gills||b.anchors?.length!==21)return null;
     const ids=b.anchors.slice(4,10),load=ids.reduce((v,i)=>v+(flow.waste[i]||0),0)/6;
@@ -80,7 +128,7 @@
     for(let k=0;k<queue.length;k++)for(const j of net.adj[queue[k]])if(!visited.has(j)&&queue.length<MAX){visited.add(j);queue.push(j);}
     for(let i=0;i<g.length;i++)if(!visited.has(i)){if(g[i]&&b.hep)H.retire(liver,i);g[i]=0;}
     const isolation=[2,3,4,5,6,7].includes(b.isolation)?b.isolation:0, remaining=isolation?int(b.remaining,12):0;
-    return {...(b.axolotl===57&&Array.isArray(b.gills)&&b.gills.length===10&&b.gills.every(Number.isFinite)?{gills:b.gills.map(x=>clamp(x))}:{}),...(b.axolotl===57&&Array.isArray(b.face)&&b.face.length===7&&b.face.every(Number.isFinite)?{face:b.face.map((x,i)=>i===0?int(x,4):clamp(x,i===1||i===2?-1:0,1))}:{}),...(b.axolotl===57?{axolotl:57,anchors:bindAnatomy(g,raw.p,b.anchors)}:{}),...(b.skinRelease===55?{skinRelease:55}:{}),...([1,2].includes(b.unified)?{unified:b.unified}:{}),v:1,scale:1,limit:LIMITS.includes(b.limit)?b.limit:1000,grid:encode(g),mech:M.pack(g,raw.p,raw.e,raw.movement),org:O.pack(g,organ),cellMind:CM.pack(g,mind),collective:CS.pack(g,society),genetics:G.pack(g,genes),material:num(b.material,12),births:int(b.births,1e7),losses:int(b.losses,1e7),specialized:int(b.specialized,1e7),
+    return {...(b.axolotl===57&&Array.isArray(b.water)&&b.water.length===10&&b.water.every(Number.isFinite)?{water:b.water.map((v,i)=>i===5?int(v,2):clamp(v))}:{}),...(b.axolotl===57&&Array.isArray(b.gills)&&b.gills.length===10&&b.gills.every(Number.isFinite)?{gills:b.gills.map(x=>clamp(x))}:{}),...(b.axolotl===57&&Array.isArray(b.face)&&b.face.length===7&&b.face.every(Number.isFinite)?{face:b.face.map((x,i)=>i===0?int(x,4):clamp(x,i===1||i===2?-1:0,1))}:{}),...(b.axolotl===57?{axolotl:57,anchors:bindAnatomy(g,raw.p,b.anchors)}:{}),...(b.skinRelease===55?{skinRelease:55}:{}),...([1,2].includes(b.unified)?{unified:b.unified}:{}),v:1,scale:1,limit:LIMITS.includes(b.limit)?b.limit:1000,grid:encode(g),mech:M.pack(g,raw.p,raw.e,raw.movement),org:O.pack(g,organ),cellMind:CM.pack(g,mind),collective:CS.pack(g,society),genetics:G.pack(g,genes),material:num(b.material,12),births:int(b.births,1e7),losses:int(b.losses,1e7),specialized:int(b.specialized,1e7),
       ...(b.circ?{circ:O.circulation.pack(O.circulation.read(b.circ))}:{}),...(b.endo?{endo:E.pack(g,hormone)}:{}),...(b.hep?{hep:H.pack(g,liver)}:{}),...(b.renal?{renal:R.pack(g,renal)}:{}),...(b.apo?{apo:AP.pack(g,death)}:{}),...(b.cns?{cns:CNS.pack(g,brain)}:{}),...(b.imm?{imm:IMM.pack(g,immunity)}:{}),...(b.rec?{rec:SENSE.pack(g,sense)}:{}),...(b.skin?{skin:SKIN.pack(g,covering)}:{}),...(b.connective?{connective:CT.pack(g,connective)}:{}),...(b.cerebellum?{cerebellum:CB.pack(g,cerebellum)}:{}),...(b.rhythm?{rhythm:RH.pack(g,rhythm)}:{}),...(b.loco?{loco:LOCO.pack(g,LOCO.read(decode(b),b.loco))}:{}),needs:Array.from({length:6},(_,i)=>num(b.needs?.[i],1)),lastMatter:num(b.lastMatter,2),lastGrowth:int(b.lastGrowth,1),lastEnergy:num(b.lastEnergy,.015),isolation:remaining?isolation:0,remaining};
   }
   // Capabilities arise solely from cell type, placement and delivery; loss changes actual runtime.
@@ -358,12 +406,14 @@
     // Whole-body relaxation shifts the centroid even without propulsion.
     // Only active muscle traction can translate this trial body.
     if(b.unified&&!prepared.spontaneous)motion.drift=[0,0,0];
-    const locomotion=(p.crawlTrial || O.locomote)(g,raw.p,initialNet,organ,prepared,motion,action,isolation,gait),movement=locomotion.movement;
+    const locomotion=(p.crawlTrial || O.locomote)(g,raw.p,initialNet,organ,prepared,motion,action,isolation,gait);
+    const water=aquatic(b,raw.p,organ,prepared,locomotion,action,isolation),movement=locomotion.movement;
     const hormone=endocrine?E.plan(g,net,organ,p,b.limit||MAX,material,b.endo,isolation):null;
     const flow=O.flow(g,net,organ,p.energy,p,cues,env,isolation,plan.actions,social,genetic?genes.alleles:null,circulation?{tick:t,prior:b.circ}:null,hormone,hepatic?{prior:b.hep}:null,renal?{prior:b.renal}:null,covering.enabled?SKIN.gates(g,net,organ,covering.state):null);
     if(loco?.active)LOCO.learn(loco,g,net,prepared,motion,locomotion,flow);
     SKIN.finish(g,net,organ,flow,covering,prepared.load,action,locomotion,isolation);
     const gills=ventilate(b,net,flow,p,prepared.work,isolation);
+    if(water&&gills)breathe(water,gills,prepared.work);
     if(gills)spent+=gills[3];
     CT.finish(g,pos,net,flow,connectiveWork);
     CB.learn(coordination,g,net,prepared,locomotion,flow);spent+=coordination.cost;
@@ -555,9 +605,9 @@
 
     }
     const remaining=Math.max(0,b.remaining-1);
-    return {locomotion,excreted:flow.excreted,...(differentiationEvidence?{differentiationEvidence}:{}),...(remodelEvidence?{remodelEvidence}:{}),...(corridorEvidence?{corridorEvidence}:{}),...(jointEvidence?{jointEvidence}:{}),...(p.intrinsicAnatomy>0?{intrinsic:{jointChanges:prepared.intrinsicJointChanges||0,growthChanges:intrinsicGrowthChanges,roleChanges:intrinsicRoleChanges}}:{}),environmentalWear:flow.environmentalWear||0,savings:flow.maintenanceSaved,body:{...b,...(gills?{gills}:{}),...(b.axolotl===57&&b.anchors?.some(i=>!next[i])?{anchors:bindAnatomy(next,pos,b.anchors)}:{}),...(loco&&(b.loco||loco.active)?{loco:LOCO.pack(next,loco.state)}:{}),...(b.rhythm||rhythmWork.state.level.some(v=>v>0)||rhythmWork.state.t[3]?{rhythm:RH.pack(next,rhythmWork.state)}:{}),...(b.cerebellum||coordination.state.level.some(v=>v>0)||coordination.state.t[6]?{cerebellum:CB.pack(next,coordination.state)}:{}),...(b.connective||connectiveWork.state.level.some(a=>a.some(v=>v>0))||connectiveWork.state.t[4]?{connective:CT.pack(next,connectiveWork.state)}:{}),...(b.skin||covering.state.level.some(x=>x>0)||covering.state.t[10]?{skin:SKIN.pack(next,covering.state)}:{}),...(senseState&&(b.rec||senseState.level.some(x=>x>0)||senseState.t[15])?{rec:SENSE.pack(next,senseState)}:{}),...(immuneState&&(b.imm||immuneState.level.some(x=>x>0)||immuneState.t[7])?{imm:IMM.pack(next,immuneState)}:{}),...(brain&&(b.cns||brain.level.some(x=>x>0)||brain.t[13])?{cns:CNS.pack(next,brain)}:{}),...(kidney&&(b.renal||kidney.level.some(x=>x>0))?{renal:R.pack(next,kidney)}:{}),...(death&&(b.apo||death.damage.some(x=>x>0)||death.t[1])?{apo:AP.pack(next,death)}:{}),...(liver&&(b.hep||liver.level.some(x=>x>0)||liver.units.some(x=>x>0))?{hep:H.pack(next,liver)}:{}),...(hormone&&(b.endo||hormone.state.m.some(x=>x>0))?{endo:E.pack(next,hormone.state)}:{}),...(circ&&(circ.candidateGroups||circ.pulseCycles||b.circ)?{circ:O.circulation.pack(circ)}:{}),grid:encode(next),mech:M.pack(next,pos,matrix,bodyMovement),org:O.pack(next,local),cellMind:CM.pack(next,learned.state),collective:CS.pack(next,collective.state),genetics:G.pack(next,genes),material:r(material),births,losses,specialized,needs:needs.map(r),lastMatter:matter,lastGrowth:grew,lastEnergy:r(spent),isolation:remaining?b.isolation:0,remaining},cost:r(spent)};
+    return {locomotion,excreted:flow.excreted,...(differentiationEvidence?{differentiationEvidence}:{}),...(remodelEvidence?{remodelEvidence}:{}),...(corridorEvidence?{corridorEvidence}:{}),...(jointEvidence?{jointEvidence}:{}),...(p.intrinsicAnatomy>0?{intrinsic:{jointChanges:prepared.intrinsicJointChanges||0,growthChanges:intrinsicGrowthChanges,roleChanges:intrinsicRoleChanges}}:{}),environmentalWear:flow.environmentalWear||0,savings:flow.maintenanceSaved,body:{...b,...(water?{water}:{}),...(gills?{gills}:{}),...(b.axolotl===57&&b.anchors?.some(i=>!next[i])?{anchors:bindAnatomy(next,pos,b.anchors)}:{}),...(loco&&(b.loco||loco.active)?{loco:LOCO.pack(next,loco.state)}:{}),...(b.rhythm||rhythmWork.state.level.some(v=>v>0)||rhythmWork.state.t[3]?{rhythm:RH.pack(next,rhythmWork.state)}:{}),...(b.cerebellum||coordination.state.level.some(v=>v>0)||coordination.state.t[6]?{cerebellum:CB.pack(next,coordination.state)}:{}),...(b.connective||connectiveWork.state.level.some(a=>a.some(v=>v>0))||connectiveWork.state.t[4]?{connective:CT.pack(next,connectiveWork.state)}:{}),...(b.skin||covering.state.level.some(x=>x>0)||covering.state.t[10]?{skin:SKIN.pack(next,covering.state)}:{}),...(senseState&&(b.rec||senseState.level.some(x=>x>0)||senseState.t[15])?{rec:SENSE.pack(next,senseState)}:{}),...(immuneState&&(b.imm||immuneState.level.some(x=>x>0)||immuneState.t[7])?{imm:IMM.pack(next,immuneState)}:{}),...(brain&&(b.cns||brain.level.some(x=>x>0)||brain.t[13])?{cns:CNS.pack(next,brain)}:{}),...(kidney&&(b.renal||kidney.level.some(x=>x>0))?{renal:R.pack(next,kidney)}:{}),...(death&&(b.apo||death.damage.some(x=>x>0)||death.t[1])?{apo:AP.pack(next,death)}:{}),...(liver&&(b.hep||liver.level.some(x=>x>0)||liver.units.some(x=>x>0))?{hep:H.pack(next,liver)}:{}),...(hormone&&(b.endo||hormone.state.m.some(x=>x>0))?{endo:E.pack(next,hormone.state)}:{}),...(circ&&(circ.candidateGroups||circ.pulseCycles||b.circ)?{circ:O.circulation.pack(circ)}:{}),grid:encode(next),mech:M.pack(next,pos,matrix,bodyMovement),org:O.pack(next,local),cellMind:CM.pack(next,learned.state),collective:CS.pack(next,collective.state),genetics:G.pack(next,genes),material:r(material),births,losses,specialized,needs:needs.map(r),lastMatter:matter,lastGrowth:grew,lastEnergy:r(spent),isolation:remaining?b.isolation:0,remaining},cost:r(spent)};
   }
   function setLimit(b,limit){return LIMITS.includes(limit)?{...b,limit}:b;}
   function isolate(b,k){return [2,3,4,5,6,7].includes(k)?{...b,isolation:k,remaining:12}:{...b,isolation:0,remaining:0};}
-  root.AriMorphogenesis=Object.freeze({W,MAX,LIMITS,bindAnatomy,ventilate,setLimit,names,adj,decode,kind,signal,seed,hydrate,geometry,inspect,capabilities,develop,isolate,corridors});
+  root.AriMorphogenesis=Object.freeze({W,MAX,LIMITS,bindAnatomy,aquatic,breathe,ventilate,setLimit,names,adj,decode,kind,signal,seed,hydrate,geometry,inspect,capabilities,develop,isolate,corridors});
 })(globalThis);
