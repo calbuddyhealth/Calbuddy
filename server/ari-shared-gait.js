@@ -42,14 +42,19 @@ export function sharedStep(s,options={}){
     };
     options={...options,improvements:{...L.developmentPolicy(s,{environment:'stable'}),sharedMotorProtection:true,crawlTrial}};
   }
-  const next=L.step(s,options);
+  // Accelerated batches can be milliseconds apart. Each complete biological
+  // cycle still gets one motor interval. Only the server can settle a meal.
+  const B=globalThis.AriMorphogenesis,b=s.live.body;
+  const seconds=Math.max(L.STEP_MS,(options.now??s.live.lastCycleAt+L.STEP_MS)-s.updatedAt)/1000;
+  const travel=b.tank&&B.tankPose(s,seconds);
+  const feeding=travel&&b.face&&s.live.eco&&!s.live.remaining&&!b.remaining&&!b.isolation&&
+    !s.live.comm.trial&&!options.dormant;
+  const reach=feeding?B.feedingZones(s).map(q=>B.inReach(travel.pose,q)):null;
+  const next=L.step(s,{...options,tankReach:reach});
   next.live.gait51={v:51,uses:Math.min(1e7,(s.live.gait51?.uses||0)+Number(used)),last:used};
-  if(s.live.body.tank&&next.live.body.water){
-    const travel=globalThis.AriMorphogenesis.tankPose(s,(next.updatedAt-s.updatedAt)/1000);
-    if(travel){
-      if(next.live.body===s.live.body)next.live.body={...next.live.body};
-      next.live.body.tank=travel.pose;
-    }
+  if(travel&&next.live.body.water){
+    if(next.live.body===s.live.body)next.live.body={...next.live.body};
+    next.live.body.tank=travel.pose;
   }
   return next;
 }

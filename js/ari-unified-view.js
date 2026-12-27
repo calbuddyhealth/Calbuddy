@@ -573,6 +573,27 @@
     ctx.putImageData(image,0,0);
     if(details)details(pose?.seconds||0);
     if(water){
+      if(travel&&pose.zones&&anatomical&&p[body.anchors[1]]){
+        const jaw=project(p[body.anchors[1]]);
+        ctx.save();
+        for(const q of pose.zones){
+          if(!q.stock)continue;
+          const [lane,lift,depth,facing]=travel.pose;
+          const distance=Math.hypot((lane-q.x)/.105,(lift-q.y)/.17,(depth-q.z)/.25);
+          const pull=Math.max(0,Math.min(1,1.6-distance))*
+            Math.max(0,1-Math.abs(facing-q.facing)*4);
+          const cx=jaw.x*pull+(1-pull)*w*(.5+.81*(q.x-.5)+(q.facing?-.09:.09));
+          const cy=jaw.y*pull+(1-pull)*h*(.72-.43*q.y+.06*(q.z-.5));
+          const size=Math.max(2,Math.min(w,h)*(.008+.006*q.signal));
+          for(let j=0;j<Math.ceil(5*q.stock);j++){
+            const x=cx+size*2.4*Math.cos(j*2.4),y=cy+size*(Math.sin(j*2.4)*1.8+.32*Math.sin(pose.seconds+j));
+            ctx.beginPath();ctx.arc(x,y,size,0,Math.PI*2);
+            ctx.fillStyle=q.signal>.35?'#ee933f':'#ab6842';ctx.fill();
+            ctx.strokeStyle='#ffe3af';ctx.lineWidth=size*.26;ctx.stroke();
+          }
+        }
+        ctx.restore();
+      }
       if(anatomical&&body.anchors.every(i=>p[i]))freshwater(ctx,w,h,pose?.seconds||0,body,p,project,scale,pose?.tap);
       return;
     }
@@ -625,6 +646,8 @@
         old=current?.seed===state.seed?current:null;
         const g=root.AriMorphogenesis.decode(b),M=root.AriMechanogenesis;
         current={tick:state.tick,seed:state.seed,g,net:{ids:M.ids(g)},p:M.read(g,b.mech).p,organ:root.AriOrganogenesis.read(g,b.org)};
+        if(!lab&&b.tank&&state.live.eco&&!state.live.remaining&&!state.live.comm?.trial)
+          current.zones=root.AriMorphogenesis.feedingZones(state);
         current.water=b.water;current.face=b.face;current.skin=readSkin(g,b,current.net.ids);
         clockStart=now- Math.max(0,Date.now()-state.updatedAt);
         start=now;finished=false;dirty=true;
@@ -666,7 +689,8 @@
         y=height*follow*(.155-.38*lift+.045*(near-.5));
         viewCamera.heading=Math.PI*heading;
         viewCamera.yaw+=.36-.11*Math.cos(viewCamera.heading);
-        viewCamera.pitch+=.44*(1-lift);
+        if(lab)viewCamera.pitch+=.44*(1-lift);
+        else viewCamera.pitch=1.37+.06*(1-lift);
         x+=width*.026*travel.turn*Math.sin(Math.PI*heading);
         // Leave vertical space as the tail follows a turn toward the viewer.
         y*=1-.65*Math.sin(Math.PI*heading);

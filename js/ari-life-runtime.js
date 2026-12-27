@@ -946,7 +946,7 @@
     }
     return {gate:"pass",horizonCycles:checked,...(record?{trace}:{})};
   }
-  function step(s,{now=s.live.lastCycleAt+STEP_MS,dormant=false,thinking=false,signalAvailable=true,developmental=true,metabolic=true,circulation=true,endocrine=true,hepatic=true,renal=true,programmed=true,neural=true,immunity=true,sensory=true,integument=true,connective=true,cerebellar=true,spontaneous=true,bioelectric=true,locomotionAdaptive=true,improvements=null}={}){
+  function step(s,{now=s.live.lastCycleAt+STEP_MS,dormant=false,thinking=false,signalAvailable=true,developmental=true,metabolic=true,circulation=true,endocrine=true,hepatic=true,renal=true,programmed=true,neural=true,immunity=true,sensory=true,integument=true,connective=true,cerebellar=true,spontaneous=true,bioelectric=true,locomotionAdaptive=true,improvements=null,tankReach=null}={}){
     const l=s.live,t=s.tick+1,env=l.remaining>0?l.challenge:"stable",environment=dormant?"stable":env;
     // Explicit improvement flags are experimental arms; omitted flags select
     // the live guard. This preserves true Release 35 matched controls.
@@ -976,7 +976,9 @@
       const alternative=sensed.receptors.hasInfluence?act(decisionState,sensed.baseline,environment,thinking,t,metPlan?.mode??null,neural,improvements.needCoupling===true,locality,intrinsic,economics):choice;
       root.AriOrganogenesis.receptors.learn(sensed.receptors,a,actual,a!==alternative.action);
     }
-    let p=physiology(s,a,actual,environment,!dormant&&thinking,t,!dormant,metPlan?.mode??null,locality);
+    // Keep field sensing intact while limiting actual intake to the reached sector.
+    const edible=tankReach&&!tankReach[a]?0:actual;
+    let p=physiology(s,a,edible,environment,!dormant&&thinking,t,!dormant,metPlan?.mode??null,locality);
     // Capture coefficient for a same-field counterfactual at the accepted
     // destination. Actual harvest remains from the pre-move location.
     if(selectionMask&&a!==4){
@@ -1070,7 +1072,7 @@
       let chosen=next,evidence=e,memoryResult=null;
       if(e.applied||e.profile){
         const {differentiationMode,developmentMemoryMode,...controlFlags}=improvements;
-        const ordinaryOptions={dormant,thinking,signalAvailable,developmental,metabolic,circulation,endocrine,hepatic,renal,programmed,neural,immunity,sensory,integument,connective,cerebellar,spontaneous,bioelectric,locomotionAdaptive,improvements:controlFlags};
+        const ordinaryOptions={tankReach,dormant,thinking,signalAvailable,developmental,metabolic,circulation,endocrine,hepatic,renal,programmed,neural,immunity,sensory,integument,connective,cerebellar,spontaneous,bioelectric,locomotionAdaptive,improvements:controlFlags};
         const control=step(s,{...ordinaryOptions,now});
         let result=e.profile?differentiationProfileGate(next,control,e.profile,differentiation.mode==="profileExact"):{gate:differentiationGate(next,control,e.trial,["isofunctional","horizon"].includes(differentiation.mode))};
         if(result.gate==="pass"&&differentiation.mode==="horizon")result=differentiationHorizon(next,control,e.trial,ordinaryOptions,8,!!developmentMemoryMode);
@@ -1088,7 +1090,7 @@
     }
     if(["guarded","isofunctional"].includes(remodel?.mode)&&development?.remodelEvidence?.applied){
       const {remodelMode,...controlFlags}=improvements;
-      const control=step(s,{now,dormant,thinking,signalAvailable,developmental,metabolic,circulation,endocrine,hepatic,renal,programmed,neural,immunity,sensory,integument,connective,cerebellar,spontaneous,bioelectric,locomotionAdaptive,improvements:controlFlags});
+      const control=step(s,{tankReach,now,dormant,thinking,signalAvailable,developmental,metabolic,circulation,endocrine,hepatic,renal,programmed,neural,immunity,sensory,integument,connective,cerebellar,spontaneous,bioelectric,locomotionAdaptive,improvements:controlFlags});
       const gate=remodelGate(next,control,remodel.mode==="isofunctional"),chosen=gate==="pass"?next:control;
       const evidence={...development.remodelEvidence,applied:gate==="pass",gate,matchedCostDelta:gate==="pass"?next.live.lastCost-control.live.lastCost:0};
       chosen.live.remodelLab=root.AriMechanogenesis.remodelOutcome(l.remodelLab,remodel.mode,evidence,t,a,chosen.live.lastHarvest-chosen.live.lastCost,chosen.energy+chosen.live.reserve-s.energy-l.reserve);
