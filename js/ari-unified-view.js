@@ -171,6 +171,8 @@
     const cy=Math.cos(camera.yaw),sy=Math.sin(camera.yaw),cp=Math.cos(camera.pitch),sp=Math.sin(camera.pitch);
     const unit=c.scale*scale,D=Math.min(w,height)*2.8,limit=unit*6;
     const sat=x=>Math.min(1,Math.max(0,x));
+    const time=pose?.seconds||0;
+    const blink=pose?.still?0:Math.min(1,Math.max(0,1.5-Math.min(...[2.1,8.4,16.6].map(t=>Math.abs(time%21-t)))/.134));
     const eyes=[-1,1].map((side,k)=>{
       const i=ids[2+k],v=p[i]||h;
       return [1.52+.08*(v[0]-h[0]),side*2.76+.09*(v[1]-h[1]),1.29+.07*(v[2]-h[2]),side];
@@ -211,6 +213,11 @@
           const fleck=sat(.87*front+.41*sx+.27*up)**135;
           const sparkle=shine*269+fleck*146;
           r=30+41*iris+sparkle;g=18+24*iris+sparkle;blue=32+20*iris+sparkle;mix=1;
+          if(blink){
+            const lid=sat((Math.abs(up)+blink*1.17-1.03)*10);
+            const crease=sat(1-9*Math.abs(up))*blink;
+            r+=(242-87*crease-r)*lid;g+=(182-106*crease-g)*lid;blue+=(202-99*crease-blue)*lid;
+          }
         }else{
           const blush=Math.exp(-((px-2.21)**2*4+(Math.abs(py)-2.73)**2*2+(pz-.67)**2*2));
           const edge=(1-sat(front))**2,shine=gloss**18;
@@ -266,9 +273,11 @@
       const u=Math.min(1,Math.max(0,(8-x)/Math.max(1,8-tip[0]+.22*Math.max(0,-tip[0]-9.9))));
       const bend=phase-7.7*u;
       const pulse=.86+.14*Math.cos(phase*2);
-      const wave=drive*(.54+.49*u+5.25*u**3)*Math.sin(bend-.19*Math.sin(2*bend))*pulse+
-        (w.turn||0)*u*u*4.6;
+      const wave=drive*(.54+.49*u+5.25*u**3)*Math.sin(bend-.19*Math.sin(2*bend))*pulse;
       const roll=.105*drive*Math.cos(bend);
+      const curl=(w.turn||0)*(1.62*(1-u)**5+3.8*u*u);
+      y+=curl;
+      z+=.115*Math.cos(t*2.68+.21*Math.sin(t)-u)*Math.max(0,1-u*2);
       const swing=Math.max(0,Math.sin(step)),stance=Math.max(0,-Math.sin(step));
       const sweep=foot*drive;
       // Swing forward, then pull linearly back against the substrate.
@@ -285,97 +294,21 @@
   }
   // Clear, translucent water. Keep ripples on the displaced foot or tail,
   // independent of the camera angle. Nothing here advances the shared clock.
-  // Cache the planted aquarium at display resolution. Only light, surface
-  // ripples and suspended bubbles need to move between organism frames.
-  const aquariums=new WeakMap();
-  function aquarium(ctx,w,h){
-    const prior=aquariums.get(ctx);
-    if(prior?.width===w&&prior.height===h)return prior;
-    const tile=root.document?.createElement?.('canvas')||
-      (root.OffscreenCanvas?new root.OffscreenCanvas(w,h):new ctx.canvas.constructor(w,h));
-    tile.width=w;tile.height=h;
-    const c=tile.getContext('2d'),tau=Math.PI*2;
-    let seed=73;
-    const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
-    const grad=(x,y,x2,y2,...colors)=>{
-      const g=c.createLinearGradient(x,y,x2,y2);
-      colors.forEach((v,i)=>g.addColorStop(i/(colors.length-1),v));return g;
-    };
-    const oval=(x,y,a,b,color,r=0)=>{
-      c.fillStyle=color;c.beginPath();c.ellipse(x,y,a,b,r,0,tau);c.fill();
-    };
-    c.fillStyle=grad(0,0,0,h,'#fcfff9','#e5f6e9','#c2e2d6','#93c2b5','#568c81');
-    c.fillRect(0,0,w,h);
-    c.fillStyle=grad(0,0,w,0,'#43887760','#fbfff000','#fffdea4a','#fffff000','#43887757');
-    c.fillRect(0,0,w,h);
-    function grass(x,y,H,n,colors){
-      for(let i=0;i<n;i++){
-        const len=H*(.3+.7*rand()),dx=(rand()-.5)*len*.86,d=Math.min(w*.036,len*(.04+rand()*.09));
-        const a=(rand()-.5)*len*.44,k=x+dx;
-        c.fillStyle=grad(x,y,k,y-len,...colors);
-        c.beginPath();c.moveTo(x,y);
-        c.bezierCurveTo(x+a-d,y-len*.42,k-a-d,y-len*.64,k,y-len);
-        c.bezierCurveTo(k-a+d,y-len*.66,x+a+d,y-len*.33,x+d*.46,y);c.fill();
-        c.strokeStyle='#ffffcb42';c.lineWidth=.002*w;c.beginPath();c.moveTo(x,y);
-        c.bezierCurveTo(x+a,y-len*.4,k-a,y-len*.65,k,y-len);c.stroke();
-      }
-    }
-    for(let i=0;i<26;i++){
-      const x=rand()*w;
-      grass(x,.84*h,h*(.08+Math.pow(Math.abs(x/w-.5)*2,3)*.65)*(.5+rand()*.5),8,['#538e8275','#a1c89465']);
-    }
-    c.fillStyle=grad(0,.76*h,0,h,'#afaf8d','#ede2c5','#faebce');
-    c.beginPath();c.moveTo(0,.77*h);c.bezierCurveTo(.28*w,.74*h,.36*w,.86*h,.71*w,.79*h);
-    c.lineTo(w,.75*h);c.lineTo(w,h);c.lineTo(0,h);c.fill();
-    for(let i=0;i<1500;i++){
-      const a=rand(),z=rand(),r=(.00045+rand()*.003)*w*(.45+z);
-      oval(a*w,(.81+.19*z)*h,r,r*.58,rand()<.5?'#7c603b32':'#fffffff0');
-    }
-    function stone(x,y,r){
-      const a=.53+rand()*.36;
-      oval(x,y+r*a*.54,r*1.22,r*.39,'#3c4e4436');
-      oval(x,y,r,r*a,grad(x,y-r*a,x+r*.2,y+r*a,...(rand()<.5?['#ebe3ca','#9d9c8a','#666958']:['#b9bfb1','#74827c','#43534d'])),rand()*.48-.24);
-      oval(x-r*.16,y-r*a*.56,r*.54,r*.095,'#fffce32e',-.1);
-    }
-    for(let i=0;i<48;i++){
-      const x=rand();stone(x*w,h*(.81+rand()*.08),w*(.005+rand()*.026));
-    }
-    function stem(x,y,H,lean){
-      for(let i=0;i<10;i++){
-        const q=i/10,xx=x+lean*q+H*.056*Math.sin(q*6),yy=y-H*q;
-        const l=H*(.14-.055*q);
-        c.strokeStyle='#497d51';c.lineWidth=w*.004;c.beginPath();c.moveTo(xx,yy);
-        c.lineTo(x+lean*(q+.1)+H*.056*Math.sin((q+.1)*6),yy-H*.1);c.stroke();
-        for(const side of [-1,1]){
-          const angle=-side*(.28+rand()*.75);
-          oval(xx+side*l*.54,yy-l*.43,l*.74,l*.32,grad(xx,yy,xx+side*l,yy-l,'#296c56','#86b94f','#dde994'),angle);
-        }
-      }
-    }
-    for(const side of [0,1]){
-      const at=x=>w*(side?1-x:x),sign=side?-1:1;
-      grass(at(.055),h*.88,h*(side?.52:.72),14,['#175645','#3d9566','#b9db63']);
-      grass(at(.14),h*.86,h*(side?.29:.4),8,['#306f5b','#9bc950']);
-      stem(at(.04),h*.84,h*(side?.51:.34),sign*w*.071);
-      stem(at(.13),h*.89,h*.29,sign*w*.058);
-      stone(at(.052),h*.855,.091*w);stone(at(.153),h*.88,.051*w);
-      for(let i=0;i<13;i++){
-        const x=rand()*.31;
-        stone(at(x),h*(.89+rand()*.09),w*(.006+rand()*.022));
-      }
-      grass(at(.02),h*.99,h*.23,10,['#245b43','#9dc64c']);
-      grass(at(.193),h*.924,h*.093,7,['#43834f','#c8dd69']);
-    }
-    for(let i=0;i<11;i++){
-      const x=w*(.2+rand()*.94),dx=w*(.02+rand()*.1);
-      c.fillStyle=grad(x,0,x-w*.3,h*.86,'#ffffed66','#fffef200');
-      c.beginPath();c.moveTo(x,0);c.lineTo(x+dx,0);c.lineTo(x+dx-w*.24,h*.9);c.lineTo(x-w*.35,h*.9);c.fill();
-    }
-    c.fillStyle=grad(0,0,w,0,'#fff9','#fff0','#fff0','#fff0','#fff0','#fff0','#fff0','#fff0','#fff9');
-    c.fillRect(0,0,w,h);
-    aquariums.set(ctx,tile);return tile;
+  // Keep the skin alpha before drawing the water, including soft edges.
+  const masks=new WeakMap();
+  function hitTest(canvas,e){
+    const image=masks.get(canvas);
+    if(!image)return true;
+    const box=canvas.getBoundingClientRect(),{width:w,height:h,data}=image;
+    if(!box.width||!box.height)return false;
+    const x=Math.round((e.clientX-box.left)*w/box.width),y=Math.round((e.clientY-box.top)*h/box.height);
+    const r=Math.ceil(10*w/box.width);
+    for(let j=Math.max(0,y-r);j<=Math.min(h-1,y+r);j++)
+      for(let i=Math.max(0,x-r);i<=Math.min(w-1,x+r);i++)
+        if(data[4*(j*w+i)+3]>55)return true;
+    return false;
   }
-  function freshwater(ctx,w,h,t,body,p,project,scale,tap,hello){
+  function freshwater(ctx,w,h,t,body,p,project,scale,tap){
     const water=body.water,drive=water[6],phase=stridePhase(water,t),m=Math.min(w,h);
     const anchor=n=>project(p[body.anchors[n]]),unit=scale*anchor(0).scale;
     ctx.save();
@@ -385,7 +318,7 @@
       ctx.lineWidth=Math.max(.8,m*.003);
       ctx.strokeStyle='rgba(255,255,255,'+alpha+')';
       ctx.beginPath();ctx.ellipse(x,y,r,r*flatten,-.14,0,6.284);ctx.stroke();
-      ctx.strokeStyle='rgba(98,125,113,'+alpha*.58+')';
+      ctx.strokeStyle='rgba(64,137,172,'+alpha*.58+')';
       ctx.beginPath();ctx.ellipse(x,y+1.5,r+1,r*flatten+1,-.14,.2,2.85);ctx.stroke();
     }
     function drop(x,y,r){
@@ -405,26 +338,8 @@
           unit*(.22+.19*(i%3))*Math.sin(Math.PI*age)**.6*strength);
       }
     }
-    if(hello>=0&&hello<1.24){
-      const q=anchor(20);
-      const u=hello/1.24;
-      splash(q.x,q.y,u,1.45);
-      // A short fan of water rises above the tail before the ripples fade.
-      const rise=4*u*(1-u);
-      ctx.save();ctx.lineCap='round';
-      for(let i=-2;i<=2;i++){
-        const x=q.x+unit*i*(1.4+u),y=q.y-unit*rise*(6.9-Math.abs(i)*1.5);
-        drop(x,y,unit*.46*rise);
-        ctx.beginPath();ctx.moveTo(q.x,q.y);
-        ctx.quadraticCurveTo(q.x+unit*i*.5,y+unit*2,x,y+unit*.9);
-        ctx.lineWidth=unit*.34;ctx.strokeStyle='rgba(255,255,255,'+rise*.92+')';ctx.stroke();
-        ctx.lineWidth=unit*.56;ctx.strokeStyle='rgba(114,168,164,'+rise*.36+')';ctx.stroke();
-      }
-      ctx.restore();
-      if(hello>.22){const foot=anchor(11);splash(foot.x,foot.y,hello-.22,.85);}
-    }
     if(tap&&t>=tap.t&&t-tap.t<1.05)splash(tap.x*w,tap.y*h,(t-tap.t)/1.05,1);
-    if(water[5]===2&&drive&&!(hello>=0&&hello<1.24)){
+    if(water[5]===2&&drive){
       const tail=anchor(20),cycle=phase/Math.PI+2;
       splash(tail.x-unit*.8,tail.y,cycle%1,Math.min(1,1.75*drive));
     }
@@ -441,33 +356,48 @@
       shade.addColorStop(0,'rgba(89,71,72,.15)');shade.addColorStop(1,'rgba(89,71,72,0)');
       ctx.fillStyle=shade;ctx.fillRect(x-r,y-r,2*r,2*r);
     }
-    // Side view through glass. Bubbles rise in two narrow streams.
-    for(let i=0;i<23;i++){
-      const q=(i*.618+t*(.078+.014*(i%4)))%1;
-      const x=w*((i%2?.894:.095)+.032*Math.sin(i*6.71+q*9)+.013*Math.sin(t+i));
-      drop(x,h*(.837-.765*q),m*(.0038+.0031*(i%4)));
+    // Shallow, edge-free water. Taper the glints and their refracted shadows.
+    // Propagating wavefronts follow the body and disperse at the touch point.
+    const nose=anchor(0);
+    for(let i=0;i<3;i++){
+      const u=(t*.34+i/3)%1;
+      const energy=(.26+.4*drive)*Math.sin(Math.PI*u)**2;
+      const x=mid.x*.66+nose.x*.34;
+      ring(x,mid.y,unit*5+u*m*.26,energy,.54+.05*Math.sin(t));
     }
-    const floor=anchor(14),nose=anchor(0);
-    ctx.fillStyle='rgba(70,74,54,'+(.14-.09*water[2])+')';
-    ctx.beginPath();ctx.ellipse((floor.x+nose.x)*.5,h*(.81+.083*(water.near??.6)),unit*10.6,h*.019,0,0,Math.PI*2);ctx.fill();
-    for(let j=0;j<3;j++){
-      ctx.beginPath();ctx.moveTo(0,0);
-      for(let k=0;k<=60;k++){
-        const x=k/60,y=.047+j*.012+.009*Math.sin(x*13+t*1.2+j*.65)+.005*Math.sin(x*26-t);
-        ctx.lineTo(w*x,h*y);
+    if(tap&&t>=tap.t&&t-tap.t<1.6){
+      const age=(t-tap.t)/1.6;
+      for(let j=0;j<3;j++){
+        const u=age-j*.07;
+        if(u>0)ring(tap.x*w,tap.y*h,m*.35*Math.sqrt(u),.83*(1-u)**2,.94);
       }
-      ctx.lineTo(w,0);ctx.closePath();
-      ctx.lineWidth=Math.max(1,m*.003);ctx.strokeStyle='#ffffffd4';ctx.stroke();
-      ctx.fillStyle=j?'#82c3ad33':'#f7fffa';ctx.fill();
     }
-    ctx.drawImage(aquarium(ctx,w,h),0,0);
+    // Local reflections fade out before the viewport boundary.
+    ctx.lineCap='round';
+    for(let j=0;j<19;j++){
+      const a=j*2.4,b=.26+.72*((j*17)%19)/19;
+      const x=w*(.5+.43*b*Math.cos(a)+.018*Math.sin(t*.64+j));
+      const y=h*(.49+.43*b*Math.sin(a)+.013*Math.cos(t*.53+j));
+      const r=m*(.038+.021*Math.cos(j+t*.58));
+      ctx.beginPath();ctx.moveTo(x-r,y);
+      ctx.bezierCurveTo(x-r*.22,y+r*.6,x+r*.32,y-r*.45,x+r,y-r*.37);
+      const gleam=ctx.createLinearGradient(x-r,y,x+r,y);
+      gleam.addColorStop(0,'rgba(94,186,212,0)');
+      gleam.addColorStop(.46,'rgba(88,179,202,.16)');
+      gleam.addColorStop(1,'rgba(94,186,212,0)');
+      ctx.lineWidth=m*.021;ctx.strokeStyle=gleam;ctx.stroke();
+      ctx.lineWidth=m*.004;ctx.strokeStyle='rgba(255,255,255,.84)';ctx.stroke();
+      if(j%3===0)drop(x+r,y-r*.4,m*(.004+.002*Math.cos(j+t)));
+    }
+
+
     ctx.restore();
   }
   // Presentation only. The renderer never writes an emotion or advances a cycle.
-  function expression(state,hello=false){
+  function expression(state){
     const l=state.live,w=l.body.water;
     if(w?.[1]<.32||state.energy<.32)return {label:'Low reserves',color:'Amber',rgb:[255,183,62]};
-    if(hello)return {label:'Greeting',color:'Coral',rgb:[255,123,93]};
+
     if(l.fatigue>.34||state.lastAction==='rest'||w?.[5]===0)return {label:'Resting',color:'Lavender',rgb:[164,138,252]};
     if(w?.[5]===2)return {label:'Active swim',color:'Mint',rgb:[93,221,183]};
     return {label:'Exploring',color:'Pink',rgb:[255,157,193]};
@@ -479,23 +409,6 @@
       const light=pixels[i+1]-160;
       for(let c=0;c<3;c++)pixels[i+c]+=(rgb[c]+light*(rgb[c]>200?.43:.96)-pixels[i+c])*mix;
     }
-  }
-  function greeting(ctx,w,h,head,age,still){
-    const size=Math.min(w*.049,h*.064),bw=size*5.05,bh=size*2.28;
-    const x=Math.max(bw*.56,Math.min(w-bw*.56,head.x-size*.35));
-    const y=head.y<h*.31?head.y+Math.min(w,h)*.23:Math.max(bh*.72,Math.min(h-bh*.76,head.y-Math.min(w,h)*.235));
-    ctx.save();ctx.globalCompositeOperation='source-over';
-    ctx.globalAlpha=still?1:Math.min(1,age*6,(2.8-age)*3);
-    ctx.translate(x,y+(still?0:size*.1*Math.sin(age*5)));
-    ctx.fillStyle='#ffffff';ctx.shadowColor='rgba(63,41,65,.18)';ctx.shadowBlur=size*.58;ctx.shadowOffsetY=size*.2;
-    ctx.beginPath();
-    const r=bh/2,b=bw/2-r;
-    ctx.arc(b,0,r,-Math.PI/2,Math.PI/2);ctx.lineTo(.28*size,r);
-    ctx.lineTo(.08*size,r+.48*size);ctx.lineTo(-.48*size,r);
-    ctx.arc(-b,0,r,Math.PI/2,Math.PI*1.5);ctx.closePath();ctx.fill();
-    ctx.shadowColor='transparent';ctx.fillStyle='#653957';
-    ctx.font='bold '+size+'px system-ui, sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
-    ctx.fillText('Hello!',0,0);ctx.restore();
   }
   function draw(canvas,body,camera,xray,pose=null){
     const ctx=canvas.getContext('2d'),B=root.AriMorphogenesis,M=root.AriMechanogenesis;
@@ -529,7 +442,7 @@
     let bedOffset=0;
     if(travel&&water&&body.anchors?.length===21&&camera.zoom===1){
       const [,lift,near]=travel.pose;
-      const contact=Math.max(0,1-lift*4);
+      const contact=Math.max(0,1-lift*4)*(1-.78*Math.sin(Math.PI*travel.pose[3]));
       if(contact){
         const feet=body.anchors.slice(10,14).filter(i=>base[i]).map(i=>
           root.AriLife3D.orbitPoint(rotate(base[i]),camera,w,h).y);
@@ -636,11 +549,11 @@
     }
     if(anatomical&&details)headSurface(image,body,p,project,scale,camera,pose);
     if(details&&pose?.tint)tint(pixels,pose.tint);
+    if(water)masks.set(canvas,image);
     ctx.putImageData(image,0,0);
     if(details)details(pose?.seconds||0);
     if(water){
-      if(anatomical&&body.anchors.every(i=>p[i]))freshwater(ctx,w,h,pose?.seconds||0,body,p,project,scale,pose?.tap,pose?.still?-1:pose?.hello);
-      if(details&&pose?.hello>=0&&pose.hello<2.8)greeting(ctx,w,h,project(p[body.anchors[0]]),pose.hello,pose.still);
+      if(anatomical&&body.anchors.every(i=>p[i]))freshwater(ctx,w,h,pose?.seconds||0,body,p,project,scale,pose?.tap);
       return;
     }
     // Between server poses reuse the completed surface, redrawing only
@@ -662,16 +575,14 @@
     const camera=root.AriLife3D.initialCamera();
     let repaint=null,seconds=0,tap=null,clockStart=0;
     const target=surface||canvas;
-    let helloStart=-Infinity,helloPending=!lab&&!muscles,lastHello=false,color=null;
-    function greet(){helloPending=true;dirty=true;}
-    if(!lab&&!muscles)target.addEventListener?.("ari-hello",greet);
+    let color=null;
     function ripple(e){
       const box=canvas.getBoundingClientRect();
       if(box.width&&box.height)tap={x:(e.clientX-box.left)/box.width,y:(e.clientY-box.top)/box.height,t:seconds};
     }
     target.addEventListener?.("pointerdown",ripple,{passive:true});
     let old=null,current=null,start=0,previous=-100,finished=false,dirty=true;
-    const detach=root.AriLife3D.attachOrbit(surface||canvas,camera,()=>{dirty=true;},resetButton);
+    const detach=!lab?()=>{}:root.AriLife3D.attachOrbit(surface||canvas,camera,()=>{dirty=true;},resetButton);
     function render(state,now,reduced){
       const b=state.live.body,w=canvas.clientWidth,h=canvas.clientHeight;
       if(!w||!h)return;
@@ -688,9 +599,6 @@
         clockStart=now- Math.max(0,Date.now()-state.updatedAt);
         start=now;finished=false;dirty=true;
       }
-      if(helloPending){helloPending=false;helloStart=now;}
-      const age=(now-helloStart)/1000,hello=age>=0&&age<2.8;
-      if(hello!==lastHello){dirty=true;lastHello=hello;}
       if(!dirty&&now-previous<(b.water?95:80))return;
       if(!reduced)seconds+=Math.max(0,Math.min(.15,(now-previous)/1000));
       if(!dirty&&finished&&(!b.water||reduced||muscles)){
@@ -711,9 +619,13 @@
       const face=current.face?.map((v,i)=>blend(old?.face?.[i]??v,v));
       // Close between successive ingestions while retaining the recorded endpoint.
       if(face&&old?.face?.[6]&&face[6])face[5]*=1-.9*Math.sin(Math.PI*t)**4;
-      const targetColor=expression(state,hello).rgb;
+      const targetColor=expression(state).rgb;
       color=!color||reduced?targetColor:color.map((v,k)=>v+.26*(targetColor[k]-v));
-      if(hello&&!reduced&&face&&age<.8)face[5]=Math.max(face[5],.65*Math.sin(age*Math.PI*2.5)**2);
+      if(face&&tap&&!reduced){
+        const attention=Math.max(0,1-(seconds-tap.t)/1.6);
+        face[1]+=((tap.x-.5)*2-face[1])*attention;
+        face[2]+=((.5-tap.y)*2-face[2])*attention;
+      }
       const viewCamera=b.water&&!muscles?{...camera,pitch:camera.pitch+.38}:camera;
       const elapsed=reduced?0:Math.max(0,(now-clockStart)/1000);
       const travel=!muscles&&b.tank&&root.AriMorphogenesis.tankPose(state,elapsed);
@@ -721,20 +633,23 @@
       if(travel){
         const [lane,lift,near,heading]=travel.pose;
         const r=Math.min(1,height/width*1.55);
-        fit=(.455+.113*near)*(1+(1-follow)*.14);
-        const span=.98-fit*.95*r;
+        fit=(lab?.455+.113*near:.539+.119*near)*(1+(1-follow)*.14);
+        const span=.95-fit*.98*r;
         travel.reach=Math.min(2.5,span*.099*width/(4*.74*fit*Math.min(.417*width,.64*height)/16));
         x=width*follow*span*(lane-.5);
-        y=height*follow*(.195-.43*lift+.045*(near-.5));
+        y=height*follow*(.155-.38*lift+.045*(near-.5));
         viewCamera.heading=Math.PI*heading;
         viewCamera.yaw+=.36-.11*Math.cos(viewCamera.heading);
-        viewCamera.pitch+=.44*(1-lift)+.21*Math.sin(heading*Math.PI);
+        viewCamera.pitch+=.44*(1-lift);
+        x+=width*.026*travel.turn*Math.sin(Math.PI*heading);
+        // Leave vertical space as the tail follows a turn toward the viewer.
+        y*=1-.65*Math.sin(Math.PI*heading);
       }
-      repaint=draw(canvas,b,viewCamera,false,{...current,seconds,travel,hello:hello?age:-1,still:reduced,tint:color,tap:reduced?null:tap,face,muscles,skin,p,x,y,fit});
+      repaint=draw(canvas,b,viewCamera,false,{...current,seconds,travel,still:reduced,tint:color,tap:reduced?null:tap,face,muscles,skin,p,x,y,fit});
       previous=now;dirty=false;finished=t===1;
       if(finished)old=null;
     }
-    return {render,dispose(){target.removeEventListener?.("ari-hello",greet);target.removeEventListener?.("pointerdown",ripple);detach();}};
+    return {render,dispose(){target.removeEventListener?.("pointerdown",ripple);detach();}};
   }
   function mount(read){
     const el=id=>document.getElementById(id),panel=el('cellTrial'),canvas=el('cellPose');
@@ -787,5 +702,5 @@
     document.addEventListener('visibilitychange',()=>{if(document.hidden&&worker)el('cellStop').click();});
     return {reset};
   }
-  root.AriUnifiedView=Object.freeze({draw,mount,liveSurface,expression});
+  root.AriUnifiedView=Object.freeze({draw,mount,liveSurface,expression,hitTest});
 })(globalThis);

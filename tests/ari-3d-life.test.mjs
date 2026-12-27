@@ -48,8 +48,8 @@ test("one-finger drag rotates, drag suppresses contact, pinch zooms and reset is
  fire("pointerdown",{pointerId:1,clientX:20,clientY:20});fire("pointerdown",{pointerId:2,clientX:80,clientY:20});fire("pointermove",{pointerId:2,clientX:140,clientY:20});assert.ok(c.zoom>1);
  fire("keydown",{key:"Home"});assert.deepEqual(c,V.initialCamera());detach();
 });
-test("public and owner camera both load; report includes true depth",()=>{
+test("fixed public view and owner camera both load; report includes true depth",()=>{
  const home=fs.readFileSync(new URL("../home.html",import.meta.url),"utf8"),lab=fs.readFileSync(new URL("../ari-artificial-life-lab.html",import.meta.url),"utf8");
- assert.match(home,/id="ariOrbitReset"/);assert.match(lab,/id="liveOrbitReset"/);assert.match(home,/ari-life-3d\.js/);assert.match(lab,/ari-life-3d\.js/);
+ assert.doesNotMatch(home,/id="ariOrbitReset"/);assert.match(lab,/id="liveOrbitReset"/);assert.match(home,/ari-life-3d\.js/);assert.match(lab,/ari-life-3d\.js/);
  const r=AriLabReport.liveReport(L.create("report-3d",0),"local");assert.equal(r.modelRevision,16);assert.equal(r.summary.depthLayers,1);
 });

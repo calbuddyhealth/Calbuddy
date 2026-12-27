@@ -11,7 +11,7 @@
 <link rel="stylesheet" href="assets/css/base.css?v=16" />
 <link rel="stylesheet" href="assets/css/animations.css?v=16" />
 <link rel="stylesheet" href="assets/css/home.css?v=2.8.0" />
-<link rel="stylesheet" href="assets/css/ari-life.css?v=1.3.0" />
+<link rel="stylesheet" href="assets/css/ari-life.css?v=67.0" />
 <link rel="stylesheet" href="assets/css/home-thread-ux.css?v=1.1.0" />
 <link rel="stylesheet" href="assets/css/support-ari.css?v=2.0.0" />
 <link rel="stylesheet" href="assets/css/home-menu-polish.css?v=2.1.0" />
@@ -19,10 +19,6 @@
 <link rel="stylesheet" href="assets/css/ari-signals.css?v=1.1.0" />
 <link rel="stylesheet" href="assets/css/ari-quota-ui.css?v=1.0.0" />
 <link rel="stylesheet" href="assets/css/ari-form.css?v=52.1">
-<style>
-#ariHero{width:min(96%,780px);height:min(100%,520px,84vw);border-radius:22px;overflow:hidden;box-shadow:0 9px 28px #31564b18;isolation:isolate}
-#ariHero::after{content:"";position:absolute;inset:0;border:2px solid #ffffffb8;border-radius:inherit;pointer-events:none;box-shadow:inset 0 0 12px #ffffff6b}
-</style>
 </head>
 <body class="ari-home-page">
 <main class="ari-v1-home welcome-mode" id="ariApp">
@@ -55,7 +51,7 @@
 <a href="account.html" class="ari-nav-link nav-account"><span class="ari-nav-copy"><span class="ari-nav-title">ACCOUNT SETTINGS</span><span class="ari-nav-description">PROFILE, PRIVACY AND SECURITY</span></span><span class="ari-nav-dot" aria-hidden="true"></span></a>
 </div></nav>
 <div id="menuOverlay" class="menu-overlay" onclick="toggleMenu()" aria-hidden="true"></div>
-<section class="ari-welcome" id="ariWelcome"><div class="ari-hero-stage"><button id="ariHero" class="ari-life-home-hero" type="button" aria-label="Interact with Ari" aria-describedby="ariOrbitHint"><canvas id="ariFormCanvas" aria-hidden="true"></canvas><canvas hidden id="ariHeroCanvas" aria-hidden="true"></canvas><span class="ari-life-caption" id="ariLifeCaption" aria-hidden="true">ARI</span></button><button type="button" id="ariFormSwitch" class="ari-orbit-reset" aria-pressed="false">3D cells</button><button hidden type="button" id="ariOrbitReset" class="ari-orbit-reset" aria-controls="ariHeroCanvas">Reset view</button><span id="ariOrbitHint" class="ari-orbit-hint">Connecting to shared Ari</span>    <span id="ariHelloStatus" role="status" style="position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden"></span><div class="ari-communicate" id="ariCommunicate" hidden>
+<section class="ari-welcome" id="ariWelcome"><div class="ari-hero-stage"><button id="ariHero" class="ari-life-home-hero" type="button" aria-label="Chat with Ari" aria-controls="ariInput" aria-describedby="ariOrbitHint"><canvas id="ariFormCanvas" aria-hidden="true"></canvas><canvas hidden id="ariHeroCanvas" aria-hidden="true"></canvas><span class="ari-life-caption" id="ariLifeCaption" aria-hidden="true">ARI</span></button><span id="ariOrbitHint" class="ari-orbit-hint">Connecting to shared Ari</span>    <div class="ari-communicate" id="ariCommunicate" hidden>
   <button type="button" class="ari-communicate-toggle" id="ariInteractToggle" aria-expanded="false" aria-controls="ariInteractPanel">Interact with Ari</button>
   <div class="ari-interact-panel" id="ariInteractPanel" hidden>
     <div class="ari-interact-head"><strong>Interact with Ari</strong><button type="button" id="ariInteractClose" aria-label="Close interaction panel">×</button></div>
@@ -63,7 +59,7 @@
     <div class="ari-interact-actions"><button type="button" data-ari-life-response="1">Contact</button><button type="button" data-ari-life-response="2">Offer resources</button><button type="button" data-ari-life-response="3">Support recovery</button><button type="button" data-ari-life-response="4">Clarify resource field</button></div>
     <div id="ariSemiExchange"></div>
     <p id="ariMood"></p>
-    <button type="button" hidden class="ari-sound-toggle" id="ariHelloVoice" aria-pressed="false">Spoken hello off</button>
+    <button type="button" class="ari-sound-toggle" id="ariFormSwitch" aria-pressed="false">3D cells</button>
     <button type="button" class="ari-sound-toggle" id="ariSoundToggle" aria-pressed="false">Signal sound off</button>
     <p class="ari-interact-note">Optional interactions with the digital organism. Signals have no assigned meanings.</p>
   </div>
@@ -88,13 +84,13 @@
 <script src="js/ari-semiogenesis.js?v=1.1.0"></script>
 <script src="js/ari-life-renderer.js?v=55.0"></script>
 <script src="js/ari-life-runtime.js?v=58.0"></script>
-<script src="js/ari-unified-view.js?v=66.0"></script>
+<script src="js/ari-unified-view.js?v=67.0"></script>
 <script src="js/ari-form.js?v=56.0"></script>
-<script src="js/ari-life-3d.js?v=55.0"></script>
+<script src="js/ari-life-3d.js?v=67.0"></script>
 <script src="js/ari-shared-life-session.js?v=52.1"></script>
 <script src="js/ari-semi-ui.js?v=1.2.0"></script>
 <script src="js/ari-body-perception.js?v=57.0"></script>
-<script src="js/ari-life-home.js?v=64.0"></script>
+<script src="js/ari-life-home.js?v=67.0"></script>
 <script src="js/home.js?v=3.5.0"></script>
 <script src="js/home-resilience.js?v=1.6.6"></script>
 <script src="js/ari-latency-hotfix.js?v=1.1.0"></script>

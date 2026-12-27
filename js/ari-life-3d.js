@@ -149,7 +149,7 @@
     if(!renderer)return ()=>{};
     let frame=0,last=0,dirty=true,disposed=false,displayPos=null,displaySeed=null,contextLost=false;
     const camera=initialCamera(),surface=options.surface||canvas,reduce=root.matchMedia?.("(prefers-reduced-motion: reduce)");
-    const detach=attachOrbit(surface,camera,()=>{dirty=true;},options.resetButton);
+    const detach=options.fixed?()=>{}:attachOrbit(surface,camera,()=>{dirty=true;},options.resetButton);
     const onLost=e=>{e.preventDefault();contextLost=true;},onRestored=()=>{try{renderer=setupGL(canvas);contextLost=!renderer;dirty=true;}catch{contextLost=true;}};
     canvas.addEventListener("webglcontextlost",onLost);canvas.addEventListener("webglcontextrestored",onRestored);
     function render(now){

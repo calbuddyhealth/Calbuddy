@@ -22,38 +22,11 @@
       osc.type="sine";osc.frequency.value=frequencies[i];gain.gain.setValueAtTime(0,t);gain.gain.linearRampToValueAtTime(.035,t+.025);gain.gain.exponentialRampToValueAtTime(.0001,t+.18);osc.connect(gain);gain.connect(audio.destination);osc.start(t);osc.stop(t+.20);
     }}
   }
-  let spoken=false,lastGreeting=-Infinity;
-  function voiceEnabled(value){
-    spoken=value;
-    const button=el("ariHelloVoice");
-    if(button){button.textContent="Spoken hello "+(value?"on":"off");button.setAttribute("aria-pressed",String(value));}
-  }
-  function speak(){
-    if(!spoken||root.speechSynthesis?.speaking||root.speechSynthesis?.pending)return;
-    try{
-      const voice=root.speechSynthesis.getVoices().find(v=>v.localService&&/^en([-_]|$)/i.test(v.lang));
-      if(!voice)throw Error("No local voice");
-      const msg=new root.SpeechSynthesisUtterance("Hello!");
-      msg.voice=voice;msg.lang=voice.lang;msg.rate=1;msg.pitch=1.15;msg.volume=.65;
-      root.speechSynthesis.speak(msg);
-    }catch{
-      voiceEnabled(false);
-      const button=el("ariHelloVoice");if(button)button.textContent="Local voice unavailable";
-    }
-  }
-  function hello(){
-    if(!state||!canSignal()||el("ariFormCanvas")?.hidden||Date.now()-lastGreeting<1500)return;
-    lastGreeting=Date.now();
-    el("ariHero")?.dispatchEvent(new Event("ari-hello"));
-    const message=el("ariHelloStatus");
-    if(message)message.textContent="Ari says hello!";
-    speak();
-  }
   function update(next){
     state=next;if(!next){const caption=el("ariLifeCaption");if(caption)caption.textContent="ARI · CONNECTING";return;}const c=next.live.comm,sequence=canSignal()?comm.sequence(c):[],code=sequence[0]||0,pattern=sequence.join(" → "),glyph=sequence.length?root.AriSemiogenesis.display(root.AriSemiogenesis.token("g:"+sequence.join(""))):"",caption=el("ariLifeCaption"),hero=el("ariHero"),toggle=el("ariInteractToggle"),status=el("ariSignalStatus");
     const mood=root.AriUnifiedView?.expression?.(next),readout=el("ariMood");
     if(readout&&mood)readout.textContent=mood.color+" · "+mood.label;
-    if(hero)hero.setAttribute("aria-label","Interact with Ari. "+(code?"Signal pattern "+pattern+".":next.live.body.rhythm?.t?.[8]===2?"Spontaneous motor practice.":next.lastAction==="rest"?"Resting.":"Exploring."));
+    if(hero)hero.setAttribute("aria-label","Chat with Ari. "+(code?"Signal pattern "+pattern+".":next.live.body.rhythm?.t?.[8]===2?"Spontaneous motor practice.":next.lastAction==="rest"?"Resting.":"Exploring."));
     if(caption)caption.textContent=code?"ARI · SIGNAL "+glyph:next.live.body.rhythm?.t?.[8]===2?"ARI · MOTOR PRACTICE":next.lastAction==="rest"?"ARI · RESTING":"ARI · EXPLORING";
     if(toggle){toggle.textContent=code?"Ari signal "+glyph+" · Interact":"Interact with Ari";toggle.dataset.signaling=String(!!code);}
     if(status){const message=code?"Signal "+glyph+" ("+pattern+") · "+sequence.map(x=>comm.PATTERNS[x]).join(" then "):"Ari is quiet.";if(status.textContent!==message)status.textContent=message;}
@@ -62,7 +35,7 @@
     try{playSignal(sequence,c.w?.[5]);}catch{/* audio is optional */}
   }
   function deactivate(){
-    voiceEnabled(false);lastGreeting=-Infinity;
+
     session?.close();session=null;priorBodyObservation=null;state=null;mode="idle";panel(false);lastSound=-1;sound=false;signUI?.reset();
     if(audio){try{void audio.close().catch(()=>{});}catch{}audio=null;}
     if(el("ariSoundToggle")){el("ariSoundToggle").textContent="Signal sound off";el("ariSoundToggle").setAttribute("aria-pressed","false");}
@@ -87,34 +60,31 @@
     function mountView(){
       dispose?.();
       if(form&&button&&root.AriForm){
-        form.hidden=cells;raw.hidden=!cells;el("ariOrbitReset").hidden=!cells;
+        form.hidden=cells;raw.hidden=!cells;
         button.textContent=cells?"Organism":"3D cells";
         button.setAttribute("aria-pressed",String(cells));
-        if(!cells){dispose=root.AriForm.mount(form,renderState,{surface:el("ariHero"),resetButton:el("ariOrbitReset")});return;}
+        if(!cells){dispose=root.AriForm.mount(form,renderState,{surface:el("ariHero")});return;}
       }
       if(raw)raw.hidden=false;
-      if(root.AriLife3D)dispose=root.AriLife3D.mount(el("ariHeroCanvas"),renderState,{habitat:true,surface:el("ariHero"),resetButton:el("ariOrbitReset")});else dispose=root.AriLifeRenderer?.mount(el("ariHeroCanvas"),renderState,()=>mode,{habitat:true});
+      if(root.AriLife3D)dispose=root.AriLife3D.mount(el("ariHeroCanvas"),renderState,{habitat:true,fixed:true,surface:el("ariHero")});else dispose=root.AriLifeRenderer?.mount(el("ariHeroCanvas"),renderState,()=>mode,{habitat:true});
     }
     mountView();
     button?.addEventListener("click",()=>{cells=!cells;mountView();showAge();});
     function showAge(){
       const hint=el("ariOrbitHint");
       if(!hint||document.hidden)return;
-      const unified=state?.live.body.unified===2;
-      el("ariOrbitReset").hidden=!cells&&!unified;
-      const age=state?Math.max(0,Math.round((Date.now()-state.updatedAt)/1000)):0;
-      hint.textContent=cells?"Swipe to rotate · pinch to zoom":!state?"Connecting to shared Ari":(age>45?"Last state":unified?"Live skin":"Animated")+" · tick "+state.tick.toLocaleString()+" · "+(age<60?age+"s":Math.floor(age/60)+"m")+" ago";
+      hint.textContent=state?"Tap Ari to chat":"Connecting to shared Ari";
     }
+    showAge();
     root.setInterval?.(showAge,1000);
     root.AriLifeRenderer?.mount(el("ariThinkingSequence"),renderState,()=>mode);
     if(root.MutationObserver&&el("ariApp"))new root.MutationObserver(()=>{if(!canSignal()){panel(false);session?.suspendSignal();}update(state);}).observe(el("ariApp"),{attributes:true,attributeFilter:["class"]});
-    el("ariHero")?.addEventListener("click",()=>{hello();respond(1);});
-    const voice=el("ariHelloVoice");
-    if(voice&&root.speechSynthesis&&root.SpeechSynthesisUtterance){
-      voice.hidden=false;
-      root.speechSynthesis.getVoices?.();
-      voice.addEventListener("click",()=>{voiceEnabled(!spoken);if(spoken)speak();});
-    }
+    el("ariHero")?.addEventListener("click",event=>{
+      if(event.detail&&!cells&&form&&root.AriUnifiedView?.hitTest?.(form,event)===false)return;
+      panel(false);
+      respond(1);
+      el("ariInput")?.focus({preventScroll:true});
+    });
     el("ariInteractToggle")?.addEventListener("click",()=>panel(el("ariInteractPanel")?.hidden));
     el("ariInteractClose")?.addEventListener("click",()=>{panel(false);el("ariInteractToggle")?.focus();});
     document.querySelectorAll("[data-ari-life-response]").forEach(b=>b.addEventListener("click",()=>respond(Number(b.dataset.ariLifeResponse))));
