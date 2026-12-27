@@ -4,7 +4,7 @@
   // points, cell IDs, radius, projection, excitation and orbit transform.
   // Cell anchors come from the saved body. The membranes, digits and facial
   // features are attached surface geometry, not extra simulated cells.
-  function anatomy(ctx,anchors,p,organ,skin,project,scale,camera,points,gills,water){
+  function anatomy(ctx,anchors,p,organ,skin,project,scale,camera,points,gills,water,digits){
     if(anchors?.length!==21||anchors.some(i=>!p[i]))return null;
     const cell=n=>p[anchors[n]],head=cell(0),jaw=cell(1);
     const [hx,hy,hz]=head;
@@ -78,15 +78,19 @@
           const [x,y,z]=cell(10+k*2+leg),count=leg?4:5;
           const swim=water?.[5]===2,drive=water?.[6]||0;
           const phase=stridePhase(water,seconds)+(k===leg?Math.PI:0);
-          const lift=swim?0:Math.max(0,Math.sin(phase))*drive;
-          const fold=swim?drive*(.8+.19*Math.sin(phase)):lift;
+          const start=k*9+(leg?5:0);
           const lengths=leg?[1.16,1.68,1.84,1.28]:[1,1.43,1.85,1.69,1.23];
           for(let d=0;d<count;d++){
             const f=d/(count-1)-.5;
-            const angle=f*(1.93-.82*fold)+(leg?.03:-.18)-fold*.73;
-            const len=lengths[d]*1.14,curl=fold*(.54+.14*Math.cos(phase+d*.38));
+            const force=digits?digits[start+d]%64/63:drive;
+            const beat=phase-.34*f;
+            const swing=Math.max(0,Math.sin(beat));
+            const fold=swim?force*(.92+.08*Math.sin(beat)):force*swing;
+            const spread=swim?0:force*(1-swing);
+            const angle=f*(1.75+.46*spread-.92*fold)+(leg?.03:-.18)-fold*.94;
+            const len=lengths[d]*1.14,curl=fold*(.91+.14*Math.cos(beat));
             const joint=u=>project([x+f*1.44+len*u*Math.sin(angle-curl*u*.46),
-              y+s*(.88+len*u*Math.cos(angle-curl*u*.46)),z-.15-curl*u*u]);
+              y+s*(.88+len*u*Math.cos(angle-curl*u*.46)),z-.15-curl*u*u+.21*spread*u]);
             const a=joint(0),b=joint(.56),end=joint(1);
             path([project([x,y,z]),a,b],'#f6a5b5',unit*.32);
             path([b,end],'#ffc0c6',unit*.22);
@@ -233,41 +237,97 @@
       // Gentle head sway, shoulder roll and an increasing caudal wave.
       const u=Math.min(1,Math.max(0,(8-x)/Math.max(1,8-tip[0])));
       const bend=phase-7.2*u;
-      const wave=drive*(.56+5.1*u**3)*Math.sin(bend);
+      const pulse=.86+.14*Math.cos(phase*2);
+      const wave=drive*(.54+.49*u+4.75*u**3)*Math.sin(bend-.19*Math.sin(2*bend))*pulse;
       const roll=.105*drive*Math.cos(bend);
-      const sweep=foot*drive;
-      out[i]=swim?[x+1.14*Math.abs(wave)*a/5-1.65*sweep-y*roll*.48,
-        y+wave-Math.sign(y)*sweep*1.16,z+y*roll+.11*wave]:
-        [x+1.25*sweep*Math.cos(step),y+drive*.52*Math.sin(phase-5*u),
-          z+sweep*Math.max(0,Math.sin(step))+.52*y*roll];
+      const swing=Math.max(0,Math.sin(step)),stance=Math.max(0,-Math.sin(step));
+      const sweep=foot*drive,reach=1.5*Math.cos(step)-.16*Math.cos(3*step);
+      const streamline=sweep*(1.12+.11*Math.sin(bend));
+      out[i]=swim?[x+1.14*Math.abs(wave)*a/5-1.84*streamline-y*roll*.48,
+        y+wave-Math.sign(y)*streamline*1.42,z+y*roll+.11*wave]:
+        [x-sweep*reach,y+drive*.65*Math.sin(phase-5*u)+Math.sign(y)*sweep*(.33*stance-.59*swing),
+          z+sweep*1.24*swing+.48*y*roll];
     }
     return out;
   }
-  function freshwater(ctx,w,h,t,level){
-    ctx.save();ctx.globalCompositeOperation='destination-over';
-    for(let i=0;i<46;i++){
-      const x=w*((i*.61803+.007*t)%1),y=h*((i*.373+1-(t*.009)%1)%1);
-      ctx.fillStyle='rgba(180,255,247,.32)';ctx.beginPath();ctx.arc(x,y,.55+i%4*.32,0,Math.PI*2);ctx.fill();
+  // Clear, translucent water. Keep ripples on the displaced foot or tail,
+  // independent of the camera angle. Nothing here advances the shared clock.
+  function freshwater(ctx,w,h,t,body,p,project,scale,tap){
+    const water=body.water,drive=water[6],phase=stridePhase(water,t),m=Math.min(w,h);
+    const anchor=n=>project(p[body.anchors[n]]),unit=scale*anchor(0).scale;
+    ctx.save();
+    ctx.globalCompositeOperation='destination-over';
+    function ring(x,y,r,alpha,flatten=.63){
+      if(alpha<=0||r<=0)return;
+      ctx.lineWidth=Math.max(.8,m*.003);
+      ctx.strokeStyle='rgba(255,255,255,'+alpha+')';
+      ctx.beginPath();ctx.ellipse(x,y,r,r*flatten,-.14,0,6.284);ctx.stroke();
+      ctx.strokeStyle='rgba(98,125,113,'+alpha*.58+')';
+      ctx.beginPath();ctx.ellipse(x,y+1.5,r+1,r*flatten+1,-.14,.2,2.85);ctx.stroke();
     }
-    for(let i=0;i<54;i++){
-      ctx.fillStyle=['#145567','#133d54','#1b5963'][i%3];ctx.beginPath();
-      ctx.ellipse(w*(i*.38197%1),h*(.93+.056*Math.sin(i*2.7)+.01*level),w*(.012+.021*(i%5)/5),h*.023,.18*Math.sin(i),0,Math.PI*2);ctx.fill();
+    function drop(x,y,r){
+      if(r<.4)return;
+      const g=ctx.createRadialGradient(x-r*.31,y-r*.42,r*.04,x,y,r);
+      g.addColorStop(0,'white');g.addColorStop(.28,'#ffffffc4');g.addColorStop(.6,'#f6fff936');
+      g.addColorStop(.86,'#7f958bb8');g.addColorStop(1,'#ffffffdf');
+      ctx.fillStyle=g;ctx.beginPath();ctx.arc(x,y,r,0,6.284);ctx.fill();
     }
-    for(let i=0;i<26;i++){
-      const x=w*(i%2?.91:.01)+w*.1*(i*.61%1),y=h*(.5+.42*(i*.317%1));
-      const d=w*(.025*Math.sin(t*.9+i)+.06*Math.cos(i*3.3));
-      ctx.fillStyle=['#156270','#147982','#154961'][i%3];
-      ctx.beginPath();ctx.moveTo(x,h);ctx.quadraticCurveTo(x-w*.04,h*.78,x+d,y);
-      ctx.quadraticCurveTo(x+w*.015,h*.78,x,h);ctx.fill();
+    function splash(x,y,age,strength){
+      ring(x,y,unit*(.7+5*age),strength*(1-age));
+      ring(x,y,unit*(.3+3.7*age),strength*(1-age)*.72);
+      for(let i=0;i<8;i++){
+        const theta=i*2.4,reach=unit*(1+age*(4.8+i%3))*strength;
+        const arc=4*age*(1-age);
+        drop(x+Math.cos(theta)*reach,y+Math.sin(theta)*reach*.63-unit*arc*(1+i%4)*strength,
+          unit*(.22+.19*(i%3))*Math.sin(Math.PI*age)**.6*strength);
+      }
     }
-    for(let i=0;i<6;i++){
-      const x=w*(.11+i*.18+.02*Math.cos(t*.6+i));
-      ctx.fillStyle='rgba(130,246,244,.043)';ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x+w*.052,0);
-      ctx.lineTo(x-w*.21,h*.76);ctx.lineTo(x-w*.32,h*.76);ctx.fill();
+    if(tap&&t>=tap.t&&t-tap.t<1.05)splash(tap.x*w,tap.y*h,(t-tap.t)/1.05,1);
+    if(water[5]===2&&drive){
+      const tail=anchor(20),cycle=phase/Math.PI+2;
+      splash(tail.x-unit*.8,tail.y,cycle%1,Math.min(1,1.75*drive));
+      const snout=anchor(0);
+      for(let j=0;j<3;j++){
+        const f=(cycle*.37+j/3)%1;
+        ring(snout.x-unit*f*9,snout.y,unit*(4.4+f*4.2),drive*(1-f)*.7,.96);
+      }
     }
-    const sea=ctx.createLinearGradient(0,0,0,h);
-    sea.addColorStop(0,'#167f93');sea.addColorStop(.43,'#0a425e');sea.addColorStop(.87,'#09263e');sea.addColorStop(1,'#12465a');
-    ctx.fillStyle=sea;ctx.fillRect(0,0,w,h);ctx.restore();
+    if(water[5]===1&&drive)for(let j=0;j<4;j++){
+      const foot=anchor(10+j),age=(phase/(2*Math.PI)+(j===0||j===3?0:.5))%1;
+      if(age<.56)ring(foot.x,foot.y,unit*(.45+age*6),drive*(1-age/.56));
+    }
+    // Offset soft shadows and refracted sun streaks give depth against a
+    // light page without painting an opaque rectangular tank.
+    const mid=anchor(14);
+    for(const j of [0,14,17]){
+      const q=anchor(j),x=(q.x+mid.x)*.5,y=q.y+unit*(1.1+water[2]*1.4),r=unit*(j===17?5:8);
+      const shade=ctx.createRadialGradient(x,y,0,x,y,r);
+      shade.addColorStop(0,'rgba(89,71,72,.15)');shade.addColorStop(1,'rgba(89,71,72,0)');
+      ctx.fillStyle=shade;ctx.fillRect(x-r,y-r,2*r,2*r);
+    }
+    for(let i=0;i<17;i++){
+      const x=w*((i*.618+.012*t)%1),y=h*((i*.4193+.035*Math.sin(i+t*.7)+1)%1);
+      drop(x,y,m*(.003+.0029*(i%3)));
+    }
+    ctx.lineCap='round';
+    // Distorted, broken arcs leave clear patches between sun reflections.
+    for(let i=0;i<27;i++){
+      const cx=w*((i*.618034+.07*Math.sin(t*.25+i*.4)+1)%1);
+      const cy=h*((i*.728+.05*Math.cos(t*.57+i)+1)%1);
+      const r=m*(.067+.045*(i%4)),a=i*1.72+.39*Math.sin(t*.59+i);
+      ctx.beginPath();
+      for(let k=0;k<=13;k++){
+        const angle=a+k*.16,curve=r*(1+.084*Math.sin(4*angle+t*.53+i));
+        const x=cx+curve*Math.cos(angle),y=cy+.66*curve*Math.sin(angle);
+        if(k)ctx.lineTo(x,y);else ctx.moveTo(x,y);
+      }
+      ctx.lineWidth=m*.015;ctx.strokeStyle='#ffffff35';ctx.stroke();
+      ctx.lineWidth=m*.004;ctx.strokeStyle=i%3?'#ffffff89':'#ffffffcd';ctx.stroke();
+    }
+    const pool=ctx.createRadialGradient(w*.51,h*.51,0,w*.51,h*.51,Math.max(w,h)*.59);
+    pool.addColorStop(0,'rgba(217,229,211,.56)');pool.addColorStop(.68,'rgba(226,227,201,.38)');
+    pool.addColorStop(1,'rgba(253,251,244,0)');
+    ctx.fillStyle=pool;ctx.fillRect(0,0,w,h);ctx.restore();
   }
   function draw(canvas,body,camera,xray,pose=null){
     const ctx=canvas.getContext('2d'),B=root.AriMorphogenesis,M=root.AriMechanogenesis;
@@ -314,7 +374,7 @@
     const field=new Float32Array(size),front=new Float32Array(size);
     const coat=new Float32Array(size),heat=new Float32Array(size),hue=new Float32Array(size);
     const skin=pose?.skin||readSkin(g,body,net.ids);
-    const details=body.axolotl===57&&anatomy(ctx,body.anchors,p,organ,skin,project,scale,camera,points,body.gills,body.water);
+    const details=body.axolotl===57&&anatomy(ctx,body.anchors,p,organ,skin,project,scale,camera,points,body.gills,body.water,body.digits);
     const leftEdge=new Int32Array(H).fill(W),rightEdge=new Int32Array(H);
     for(const q of points){
       const i=q.i,seal=skin[i],hot=q.k===7?organ.exc[i]||0:0;
@@ -382,7 +442,7 @@
     ctx.putImageData(image,0,0);
     if(details)details(pose?.seconds||0);
     if(water){
-      freshwater(ctx,w,h,pose?.seconds||0,water[2]);
+      if(anatomical&&body.anchors.every(i=>p[i]))freshwater(ctx,w,h,pose?.seconds||0,body,p,project,scale,pose?.tap);
       return;
     }
     // Between server poses reuse the completed surface, redrawing only
@@ -402,7 +462,13 @@
   // state, and stop rendering when the verified endpoint has been reached.
   function liveSurface(canvas,{lab,surface,resetButton,muscles=false}){
     const camera=root.AriLife3D.initialCamera();
-    let repaint=null,seconds=0;
+    let repaint=null,seconds=0,tap=null;
+    const target=surface||canvas;
+    function ripple(e){
+      const box=canvas.getBoundingClientRect();
+      if(box.width&&box.height)tap={x:(e.clientX-box.left)/box.width,y:(e.clientY-box.top)/box.height,t:seconds};
+    }
+    target.addEventListener?.("pointerdown",ripple,{passive:true});
     let old=null,current=null,start=0,previous=-100,finished=false,dirty=true;
     const detach=root.AriLife3D.attachOrbit(surface||canvas,camera,()=>{dirty=true;},resetButton);
     function render(state,now,reduced){
@@ -438,11 +504,11 @@
       const face=current.face?.map((v,i)=>blend(old?.face?.[i]??v,v));
       // Close between successive ingestions while retaining the recorded endpoint.
       if(face&&old?.face?.[6]&&face[6])face[5]*=1-.9*Math.sin(Math.PI*t)**4;
-      repaint=draw(canvas,b,camera,false,{...current,seconds,face,muscles,skin,p,x,y,fit:lab ? .92 : .71});
+      repaint=draw(canvas,b,camera,false,{...current,seconds,tap:reduced?null:tap,face,muscles,skin,p,x,y,fit:lab ? .92 : .71});
       previous=now;dirty=false;finished=t===1;
       if(finished)old=null;
     }
-    return {render,dispose:detach};
+    return {render,dispose(){target.removeEventListener?.("pointerdown",ripple);detach();}};
   }
   function mount(read){
     const el=id=>document.getElementById(id),panel=el('cellTrial'),canvas=el('cellPose');

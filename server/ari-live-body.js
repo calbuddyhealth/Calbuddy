@@ -54,3 +54,9 @@ export function enableWater(s){
   if(!b.gills||b.water||b.anchors?.length!==21||b.remaining||s.live.remaining||s.live.comm.trial)return s;
   return {...s,live:{...s.live,body:{...b,water:[.94,.60,0,0,0,0,0,0,0,0]}}};
 }
+
+export function enableDigits(s){
+  const b=s.live.body;
+  if(!b.water||b.digits||b.anchors?.length!==21||b.remaining||s.live.remaining||s.live.comm.trial)return s;
+  return {...s,live:{...s.live,body:{...b,digits:Array(18).fill(0)}}};
+}
