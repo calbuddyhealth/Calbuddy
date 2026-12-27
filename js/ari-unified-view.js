@@ -15,7 +15,8 @@
     for(let i=points.length-1;i>=0;i--){
       const [x,y]=p[points[i].i];
       const [rx,ry]=rest[points[i].i];
-      if((rig&&rx>7.25)||(rig&&rx<5.8&&rx> -10.5&&Math.abs(ry)>3.2)||(x>hx-2.4&&Math.abs(y-hy)>3.32)||(rx< -10&&Math.abs(ry)<3.4))points.splice(i,1);
+      const outside=rx>7.25||rx< -10||(ry/3.24)**2+(rest[points[i].i][2]/2.25)**2>1;
+      if((rig&&outside)||(x>hx-2.4&&Math.abs(y-hy)>3.32)||(rx< -10&&Math.abs(ry)<3.4))points.splice(i,1);
     }
     const inject=(v,n,r,opacity=1)=>{
       const q=project(v);
