@@ -4,7 +4,7 @@
   // points, cell IDs, radius, projection, excitation and orbit transform.
   // Cell anchors come from the saved body. The membranes, digits and facial
   // features are attached surface geometry, not extra simulated cells.
-  function anatomy(ctx,anchors,p,organ,skin,project,scale,camera,points,gills,water,digits,rest){
+  function anatomy(ctx,anchors,p,organ,skin,project,scale,camera,points,gills,water,digits,rest,shade){
     if(anchors?.length!==21||anchors.some(i=>!p[i]))return null;
     const cell=n=>p[anchors[n]],head=cell(0),jaw=cell(1);
     const [hx,hy,hz]=head;
@@ -87,15 +87,16 @@
           ridge.push(offset(-core,core*.4));keel.push(offset(core,-core*.3));
         }
       }
-      path([...ridge,...keel.reverse()],'rgba(244,142,173,.68)',0,true);
-      path(dorsal,'rgba(237,128,165,.63)',unit*.065);
-      path(ventral,'rgba(237,128,165,.57)',unit*.055);
+      const fin=(fallback,opacity)=>shade?'rgba('+shade.map(Math.round).join(',')+','+opacity+')':fallback;
+      path([...ridge,...keel.reverse()],fin('rgba(244,142,173,.68)',.7),0,true);
+      path(dorsal,fin('rgba(237,128,165,.63)',.82),unit*.065);
+      path(ventral,fin('rgba(237,128,165,.57)',.72),unit*.055);
       for(let i=14;i<53;i+=2){
         const a=project(centerline[i-5]),b=dorsal[i];
         path([a,b],'rgba(255,248,242,.38)',unit*.055);
         path([a,ventral[i]],'rgba(255,252,243,.31)',unit*.044);
       }
-      path([...dorsal,...ventral.reverse()],'rgba(255,164,193,.48)',0,true);
+      path([...dorsal,...ventral.reverse()],fin('rgba(255,164,193,.48)',.43),0,true);
       for(let k=0;k<2;k++){
         const s=k?1:-1;
         for(let leg=0;leg<2;leg++){
@@ -276,7 +277,7 @@
   }
   // Clear, translucent water. Keep ripples on the displaced foot or tail,
   // independent of the camera angle. Nothing here advances the shared clock.
-  function freshwater(ctx,w,h,t,body,p,project,scale,tap){
+  function freshwater(ctx,w,h,t,body,p,project,scale,tap,hello){
     const water=body.water,drive=water[6],phase=stridePhase(water,t),m=Math.min(w,h);
     const anchor=n=>project(p[body.anchors[n]]),unit=scale*anchor(0).scale;
     ctx.save();
@@ -306,8 +307,26 @@
           unit*(.22+.19*(i%3))*Math.sin(Math.PI*age)**.6*strength);
       }
     }
+    if(hello>=0&&hello<1.24){
+      const q=anchor(20);
+      const u=hello/1.24;
+      splash(q.x,q.y,u,1.45);
+      // A short fan of water rises above the tail before the ripples fade.
+      const rise=4*u*(1-u);
+      ctx.save();ctx.lineCap='round';
+      for(let i=-2;i<=2;i++){
+        const x=q.x+unit*i*(1.4+u),y=q.y-unit*rise*(6.9-Math.abs(i)*1.5);
+        drop(x,y,unit*.46*rise);
+        ctx.beginPath();ctx.moveTo(q.x,q.y);
+        ctx.quadraticCurveTo(q.x+unit*i*.5,y+unit*2,x,y+unit*.9);
+        ctx.lineWidth=unit*.34;ctx.strokeStyle='rgba(255,255,255,'+rise*.92+')';ctx.stroke();
+        ctx.lineWidth=unit*.56;ctx.strokeStyle='rgba(114,168,164,'+rise*.36+')';ctx.stroke();
+      }
+      ctx.restore();
+      if(hello>.22){const foot=anchor(11);splash(foot.x,foot.y,hello-.22,.85);}
+    }
     if(tap&&t>=tap.t&&t-tap.t<1.05)splash(tap.x*w,tap.y*h,(t-tap.t)/1.05,1);
-    if(water[5]===2&&drive){
+    if(water[5]===2&&drive&&!(hello>=0&&hello<1.24)){
       const tail=anchor(20),cycle=phase/Math.PI+2;
       splash(tail.x-unit*.8,tail.y,cycle%1,Math.min(1,1.75*drive));
       const snout=anchor(0);
@@ -352,6 +371,40 @@
     pool.addColorStop(0,'rgba(217,229,211,.56)');pool.addColorStop(.68,'rgba(226,227,201,.38)');
     pool.addColorStop(1,'rgba(253,251,244,0)');
     ctx.fillStyle=pool;ctx.fillRect(0,0,w,h);ctx.restore();
+  }
+  // Presentation only. The renderer never writes an emotion or advances a cycle.
+  function expression(state,hello=false){
+    const l=state.live,w=l.body.water;
+    if(w?.[1]<.32||state.energy<.32)return {label:'Low reserves',color:'Amber',rgb:[255,183,62]};
+    if(hello)return {label:'Greeting',color:'Coral',rgb:[255,123,93]};
+    if(l.fatigue>.34||state.lastAction==='rest'||w?.[5]===0)return {label:'Resting',color:'Lavender',rgb:[164,138,252]};
+    if(w?.[5]===2)return {label:'Active swim',color:'Mint',rgb:[93,221,183]};
+    return {label:'Exploring',color:'Pink',rgb:[255,157,193]};
+  }
+  function tint(pixels,rgb){
+    for(let i=0;i<pixels.length;i+=4){
+      if(!pixels[i+3]||pixels[i]<145)continue;
+      const mix=.72*Math.min(1,(pixels[i]-145)/65);
+      const light=pixels[i+1]-160;
+      for(let c=0;c<3;c++)pixels[i+c]+=(rgb[c]+light*(rgb[c]>200?.43:.96)-pixels[i+c])*mix;
+    }
+  }
+  function greeting(ctx,w,h,head,age,still){
+    const size=Math.min(w*.049,h*.064),bw=size*5.05,bh=size*2.28;
+    const x=Math.max(bw*.56,Math.min(w-bw*.56,head.x-size*.35));
+    const y=Math.max(bh*.72,Math.min(h-bh*.76,head.y-Math.min(w,h)*.235));
+    ctx.save();ctx.globalCompositeOperation='source-over';
+    ctx.globalAlpha=still?1:Math.min(1,age*6,(2.8-age)*3);
+    ctx.translate(x,y+(still?0:size*.1*Math.sin(age*5)));
+    ctx.fillStyle='#ffffff';ctx.shadowColor='rgba(63,41,65,.18)';ctx.shadowBlur=size*.58;ctx.shadowOffsetY=size*.2;
+    ctx.beginPath();
+    const r=bh/2,b=bw/2-r;
+    ctx.arc(b,0,r,-Math.PI/2,Math.PI/2);ctx.lineTo(.28*size,r);
+    ctx.lineTo(.08*size,r+.48*size);ctx.lineTo(-.48*size,r);
+    ctx.arc(-b,0,r,Math.PI/2,Math.PI*1.5);ctx.closePath();ctx.fill();
+    ctx.shadowColor='transparent';ctx.fillStyle='#653957';
+    ctx.font='bold '+size+'px system-ui, sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+    ctx.fillText('Hello!',0,0);ctx.restore();
   }
   function draw(canvas,body,camera,xray,pose=null){
     const ctx=canvas.getContext('2d'),B=root.AriMorphogenesis,M=root.AriMechanogenesis;
@@ -398,7 +451,7 @@
     const field=new Float32Array(size),front=new Float32Array(size);
     const fade=anatomical?new Float32Array(size):null,coat=new Float32Array(size),heat=new Float32Array(size),hue=new Float32Array(size);
     const skin=pose?.skin||readSkin(g,body,net.ids);
-    const details=body.axolotl===57&&anatomy(ctx,body.anchors,p,organ,skin,project,scale,camera,points,body.gills,body.water,body.digits,base);
+    const details=body.axolotl===57&&anatomy(ctx,body.anchors,p,organ,skin,project,scale,camera,points,body.gills,body.water,body.digits,base,pose?.tint);
     const leftEdge=new Int32Array(H).fill(W),rightEdge=new Int32Array(H);
     for(const q of points){
       const i=q.i,seal=skin[i],hot=q.k===7?organ.exc[i]||0:0;
@@ -464,10 +517,12 @@
       }
     }
     if(anatomical&&details)headSurface(image,body,p,project,scale,camera,pose);
+    if(details&&pose?.tint)tint(pixels,pose.tint);
     ctx.putImageData(image,0,0);
     if(details)details(pose?.seconds||0);
     if(water){
-      if(anatomical&&body.anchors.every(i=>p[i]))freshwater(ctx,w,h,pose?.seconds||0,body,p,project,scale,pose?.tap);
+      if(anatomical&&body.anchors.every(i=>p[i]))freshwater(ctx,w,h,pose?.seconds||0,body,p,project,scale,pose?.tap,pose?.still?-1:pose?.hello);
+      if(details&&pose?.hello>=0&&pose.hello<2.8)greeting(ctx,w,h,project(p[body.anchors[0]]),pose.hello,pose.still);
       return;
     }
     // Between server poses reuse the completed surface, redrawing only
@@ -489,6 +544,9 @@
     const camera=root.AriLife3D.initialCamera();
     let repaint=null,seconds=0,tap=null;
     const target=surface||canvas;
+    let helloStart=-Infinity,helloPending=!lab&&!muscles,lastHello=false,color=null;
+    function greet(){helloPending=true;dirty=true;}
+    if(!lab&&!muscles)target.addEventListener?.("ari-hello",greet);
     function ripple(e){
       const box=canvas.getBoundingClientRect();
       if(box.width&&box.height)tap={x:(e.clientX-box.left)/box.width,y:(e.clientY-box.top)/box.height,t:seconds};
@@ -511,6 +569,9 @@
         current.water=b.water;current.face=b.face;current.skin=readSkin(g,b,current.net.ids);
         start=now;finished=false;dirty=true;
       }
+      if(helloPending){helloPending=false;helloStart=now;}
+      const age=(now-helloStart)/1000,hello=age>=0&&age<2.8;
+      if(hello!==lastHello){dirty=true;lastHello=hello;}
       if(!dirty&&now-previous<(b.water?95:80))return;
       if(!reduced)seconds+=Math.max(0,Math.min(.15,(now-previous)/1000));
       if(!dirty&&finished&&(!b.water||reduced||muscles)){
@@ -529,11 +590,14 @@
       const face=current.face?.map((v,i)=>blend(old?.face?.[i]??v,v));
       // Close between successive ingestions while retaining the recorded endpoint.
       if(face&&old?.face?.[6]&&face[6])face[5]*=1-.9*Math.sin(Math.PI*t)**4;
-      repaint=draw(canvas,b,camera,false,{...current,seconds,tap:reduced?null:tap,face,muscles,skin,p,x,y,fit:lab ? .92 : .71});
+      const targetColor=expression(state,hello).rgb;
+      color=!color||reduced?targetColor:color.map((v,k)=>v+.26*(targetColor[k]-v));
+      if(hello&&!reduced&&face&&age<.8)face[5]=Math.max(face[5],.65*Math.sin(age*Math.PI*2.5)**2);
+      repaint=draw(canvas,b,camera,false,{...current,seconds,hello:hello?age:-1,still:reduced,tint:color,tap:reduced?null:tap,face,muscles,skin,p,x,y,fit:lab ? .92 : .71});
       previous=now;dirty=false;finished=t===1;
       if(finished)old=null;
     }
-    return {render,dispose(){target.removeEventListener?.("pointerdown",ripple);detach();}};
+    return {render,dispose(){target.removeEventListener?.("ari-hello",greet);target.removeEventListener?.("pointerdown",ripple);detach();}};
   }
   function mount(read){
     const el=id=>document.getElementById(id),panel=el('cellTrial'),canvas=el('cellPose');
@@ -586,5 +650,5 @@
     document.addEventListener('visibilitychange',()=>{if(document.hidden&&worker)el('cellStop').click();});
     return {reset};
   }
-  root.AriUnifiedView=Object.freeze({draw,mount,liveSurface});
+  root.AriUnifiedView=Object.freeze({draw,mount,liveSurface,expression});
 })(globalThis);
