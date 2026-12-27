@@ -19,6 +19,10 @@
 <link rel="stylesheet" href="assets/css/ari-signals.css?v=1.1.0" />
 <link rel="stylesheet" href="assets/css/ari-quota-ui.css?v=1.0.0" />
 <link rel="stylesheet" href="assets/css/ari-form.css?v=52.1">
+<style>
+#ariHero{width:min(96%,780px);height:min(100%,520px,84vw);border-radius:22px;overflow:hidden;box-shadow:0 9px 28px #31564b18;isolation:isolate}
+#ariHero::after{content:"";position:absolute;inset:0;border:2px solid #ffffffb8;border-radius:inherit;pointer-events:none;box-shadow:inset 0 0 12px #ffffff6b}
+</style>
 </head>
 <body class="ari-home-page">
 <main class="ari-v1-home welcome-mode" id="ariApp">
@@ -51,7 +55,7 @@
 <a href="account.html" class="ari-nav-link nav-account"><span class="ari-nav-copy"><span class="ari-nav-title">ACCOUNT SETTINGS</span><span class="ari-nav-description">PROFILE, PRIVACY AND SECURITY</span></span><span class="ari-nav-dot" aria-hidden="true"></span></a>
 </div></nav>
 <div id="menuOverlay" class="menu-overlay" onclick="toggleMenu()" aria-hidden="true"></div>
-<section class="ari-welcome" id="ariWelcome"><div class="ari-hero-stage"><div class="ari-hero-halo" aria-hidden="true"></div><button id="ariHero" class="ari-life-home-hero" type="button" aria-label="Interact with Ari" aria-describedby="ariOrbitHint"><canvas id="ariFormCanvas" aria-hidden="true"></canvas><canvas hidden id="ariHeroCanvas" aria-hidden="true"></canvas><span class="ari-life-caption" id="ariLifeCaption" aria-hidden="true">ARI</span></button><button type="button" id="ariFormSwitch" class="ari-orbit-reset" aria-pressed="false">3D cells</button><button hidden type="button" id="ariOrbitReset" class="ari-orbit-reset" aria-controls="ariHeroCanvas">Reset view</button><span id="ariOrbitHint" class="ari-orbit-hint">Connecting to shared Ari</span>    <span id="ariHelloStatus" role="status" style="position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden"></span><div class="ari-communicate" id="ariCommunicate" hidden>
+<section class="ari-welcome" id="ariWelcome"><div class="ari-hero-stage"><button id="ariHero" class="ari-life-home-hero" type="button" aria-label="Interact with Ari" aria-describedby="ariOrbitHint"><canvas id="ariFormCanvas" aria-hidden="true"></canvas><canvas hidden id="ariHeroCanvas" aria-hidden="true"></canvas><span class="ari-life-caption" id="ariLifeCaption" aria-hidden="true">ARI</span></button><button type="button" id="ariFormSwitch" class="ari-orbit-reset" aria-pressed="false">3D cells</button><button hidden type="button" id="ariOrbitReset" class="ari-orbit-reset" aria-controls="ariHeroCanvas">Reset view</button><span id="ariOrbitHint" class="ari-orbit-hint">Connecting to shared Ari</span>    <span id="ariHelloStatus" role="status" style="position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden"></span><div class="ari-communicate" id="ariCommunicate" hidden>
   <button type="button" class="ari-communicate-toggle" id="ariInteractToggle" aria-expanded="false" aria-controls="ariInteractPanel">Interact with Ari</button>
   <div class="ari-interact-panel" id="ariInteractPanel" hidden>
     <div class="ari-interact-head"><strong>Interact with Ari</strong><button type="button" id="ariInteractClose" aria-label="Close interaction panel">×</button></div>
@@ -84,7 +88,7 @@
 <script src="js/ari-semiogenesis.js?v=1.1.0"></script>
 <script src="js/ari-life-renderer.js?v=55.0"></script>
 <script src="js/ari-life-runtime.js?v=58.0"></script>
-<script src="js/ari-unified-view.js?v=64.0"></script>
+<script src="js/ari-unified-view.js?v=65.0"></script>
 <script src="js/ari-form.js?v=56.0"></script>
 <script src="js/ari-life-3d.js?v=55.0"></script>
 <script src="js/ari-shared-life-session.js?v=52.1"></script>
