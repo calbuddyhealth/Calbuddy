@@ -121,7 +121,12 @@
         const lane=d/(count-1)-.5,target=anchor[0]+2.6*lane;
         let best=-1,score=36;
         const last=(b.digits[out.length]>>6)-1;
-        for(const i of ids){
+        // A viable incumbent always scores below zero (36 - 40).
+        // Skip the muscle scan only when it is guaranteed to win.
+        const old=pos[last];
+        if(old&&!used.has(last)&&ids.includes(last)&&
+          (old[0]-target)**2+(old[1]-anchor[1])**2+.5*(old[2]-anchor[2])**2<=36)best=last;
+        if(best<0)for(const i of ids){
           if(used.has(i)||!pos[i])continue;
           const p=pos[i],dist=(p[0]-target)**2+(p[1]-anchor[1])**2+.5*(p[2]-anchor[2])**2;
           if(dist>36)continue;
@@ -150,10 +155,52 @@
     }
     return clamp(contact/1.8);
   }
+  // Read the same paid tissue in the shared step and the surface renderer.
+  // Four limbs, seven axial stations and the trunk. Rebuild after growth,
+  // tissue loss or anchor replacement. No independent training/state clock.
+  function skeleton(b,p,ids,stiff,matrix){
+    const a=b.anchors;
+    if(!b.tank||a?.length!==21||a.some(i=>!p[i]))return null;
+    const zones=Array.from({length:12},()=>({bone:0,tendon:0,ligament:0,pad:0}));
+    const root=p[a[14]][0],span=Math.max(1,root-p[a[20]][0]);
+    const [lig,tendon,pad]=matrix.density;
+    for(const i of ids){
+      if(!stiff[i]&&!lig[i]&&!tendon[i]&&!pad[i])continue;
+      const x=p[i][0],y=p[i][1];
+      const region=x<4&&x> -10.5&&Math.abs(y)>3
+        ?(y>0?2:0)+(x> -3?1:0)
+        :x<=root+1?4+Math.round(6*clamp((root-x)/span)):11;
+      const z=zones[region];
+      z.bone=Math.max(z.bone,stiff[i]||0);
+      z.tendon=Math.max(z.tendon,(tendon[i]||0)/7);
+      z.ligament=Math.max(z.ligament,(lig[i]||0)/7);
+      z.pad=Math.max(z.pad,(pad[i]||0)/7);
+    }
+    for(const z of zones){
+      z.support=clamp(z.bone*(.4+.35*z.tendon+.25*z.ligament));
+      z.limit=.49-.14*z.ligament-.065*z.bone+.055*z.pad;
+    }
+    return {limbs:zones.slice(0,4),tail:zones.slice(4,11),trunk:zones[11]};
+  }
+  // Project successive caudal links onto rest lengths and limit relative
+  // yaw. Preserve the original attachment and taper in the vertical plane.
+  function articulate(base,posed,a,rig){
+    let yaw=0;
+    for(let j=1;j<7;j++){
+      const i=a[14+j],prev=a[13+j],v=posed[i],q=posed[prev];
+      const length=Math.hypot(base[i][0]-base[prev][0],base[i][1]-base[prev][1],base[i][2]-base[prev][2]);
+      const limit=rig.tail[j].limit;
+      const delta=Math.atan2(v[1]-q[1],q[0]-v[0])-yaw;
+      yaw+=clamp(Math.atan2(Math.sin(delta),Math.cos(delta)),-limit,limit);
+      const dz=clamp(v[2]-q[2],-.4*length,.4*length);
+      const d=Math.sqrt(length*length-dz*dz);
+      posed[i]=[q[0]-d*Math.cos(yaw),q[1]+d*Math.sin(yaw),q[2]+dz];
+    }
+  }
   // One local water column per shared body. Oxygen is normalized to one
   // reservoir in both compartments. Height is clearance above the local bed.
   // [dissolved, reserve, height, stroke fatigue, phase, gait, force, uptake, use, drag]
-  function aquatic(b,pos,o,prepared,proposal,action,isolation,digits=null){
+  function aquatic(b,pos,o,prepared,proposal,action,isolation,digits=null,rig=null){
     const w=b.water;
     if(!w||!b.gills||b.anchors?.length!==21)return null;
     const root=pos[b.anchors[14]],tip=pos[b.anchors[20]];
@@ -167,7 +214,22 @@
         power+=(prepared.active[i]||0)*x*(1+.65*side*Math.sin(2*Math.PI*(phase-x)));
       }
     }
-    const drag=.16+.06*Math.sin(o.h[0]*.7+o.h[1]*.4);
+    // Streamlining recovers only a fraction of drag losses. Quadratic
+    // resistance increases with stroke speed. No passive thrust or extra work.
+    const resistance=.16+.06*Math.sin(o.h[0]*.7+o.h[1]*.4);
+    let drag=resistance;
+    if(rig&&power>0){
+      // A joint cannot transmit the part of the requested stroke beyond
+      // its bend limit. Mineral and connective tissue govern transmission.
+      let axial=0;
+      for(let j=0;j<7;j++){
+        const z=rig.tail[j],angle=.56*clamp(power*3)*Math.sin(2*Math.PI*(phase-j/7));
+        axial+=z.support*Math.min(1,z.limit/Math.max(.001,Math.abs(angle)))/7;
+      }
+      const tuck=rig.limbs.reduce((sum,z)=>sum+z.support,0)/4;
+      const speed=clamp(power*3);
+      drag*=1-(.24*axial+.09*tuck+.07*rig.trunk.support)/(1+speed*speed);
+    }
     const can=action!==4&&!isolation&&!prepared.spontaneous&&prepared.work>0&&proposal.attempted>0;
     const aerobic=clamp((w[1]-.08)/.32);
     const lift=can&&power>0&&aerobic>0&&w[3]<.72;
@@ -176,7 +238,11 @@
     // Losing power mid-stroke requires settling before foot contact.
     const walk=can&&!swim&&(w[2]===0||w[3]>=.72);
     // Existing collision-tested motor command sets the speed ceiling.
-    const grip=walk?digitGrip(digits,phase):null;
+    let grip=walk?digitGrip(digits,phase):null;
+    if(rig&&grip>0){
+      const bracing=rig.limbs.reduce((sum,z)=>sum+z.support,0)/4;
+      grip=clamp(grip*(1+.07*bracing));
+    }
     const speed=walk?(grip===null?Infinity:grip*.33):swim?Math.min(.33,power*1.5*(1-drag)*aerobic,prepared.work*65):0;
     const demand=proposal.attempted;
     if(can&&speed<demand){
@@ -186,7 +252,7 @@
       Object.assign(proposal,{movement:m,attempted:r(attempt),progress:r(range(from)-range([m[0],m[1],m[4]])),thrust:r(attempt),motorCost:r(prepared.work+.003*m[3])});
     }
     const gait=swim?2:walk?1:0;
-    const drive=swim?clamp(power*3)*aerobic:walk?clamp(prepared.work*500)*(grip??1):0;
+    const drive=swim?clamp(power*3*(1-drag)/(1-resistance))*aerobic:walk?clamp(prepared.work*500)*(grip??1):0;
     return [w[0],w[1],r(height),r(clamp(w[3]+(swim?.16:-.17))),gait?r(phase):w[4],gait,r(drive),0,0,r(drag)];
   }
   function breathe(w,gills,work){
@@ -513,7 +579,9 @@
     if(b.unified&&!prepared.spontaneous)motion.drift=[0,0,0];
     const locomotion=(p.crawlTrial || O.locomote)(g,raw.p,initialNet,organ,prepared,motion,action,isolation,gait);
     const digits=digitMotor(b,raw.p,prepared,initialNet,action,isolation);
-    const water=aquatic(b,raw.p,organ,prepared,locomotion,action,isolation,digits),movement=locomotion.movement;
+    const rig=connectiveWork.enabled&&action!==4&&!isolation&&!prepared.spontaneous&&prepared.work>0&&locomotion.attempted>0
+      ?skeleton(b,raw.p,initialNet.ids,prepared.stiff,connectiveWork.state):null;
+    const water=aquatic(b,raw.p,organ,prepared,locomotion,action,isolation,digits,rig),movement=locomotion.movement;
     const hormone=endocrine?E.plan(g,net,organ,p,b.limit||MAX,material,b.endo,isolation):null;
     const flow=O.flow(g,net,organ,p.energy,p,cues,env,isolation,plan.actions,social,genetic?genes.alleles:null,circulation?{tick:t,prior:b.circ}:null,hormone,hepatic?{prior:b.hep}:null,renal?{prior:b.renal}:null,covering.enabled?SKIN.gates(g,net,organ,covering.state):null);
     if(loco?.active)LOCO.learn(loco,g,net,prepared,motion,locomotion,flow);
@@ -715,5 +783,5 @@
   }
   function setLimit(b,limit){return LIMITS.includes(limit)?{...b,limit}:b;}
   function isolate(b,k){return [2,3,4,5,6,7].includes(k)?{...b,isolation:k,remaining:12}:{...b,isolation:0,remaining:0};}
-  root.AriMorphogenesis=Object.freeze({W,MAX,LIMITS,bindAnatomy,tankPose,digitMotor,digitGrip,aquatic,breathe,ventilate,setLimit,names,adj,decode,kind,signal,seed,hydrate,geometry,inspect,capabilities,develop,isolate,corridors});
+  root.AriMorphogenesis=Object.freeze({W,MAX,LIMITS,bindAnatomy,skeleton,articulate,tankPose,digitMotor,digitGrip,aquatic,breathe,ventilate,setLimit,names,adj,decode,kind,signal,seed,hydrate,geometry,inspect,capabilities,develop,isolate,corridors});
 })(globalThis);
