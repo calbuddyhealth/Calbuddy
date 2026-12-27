@@ -4,7 +4,7 @@
   // points, cell IDs, radius, projection, excitation and orbit transform.
   // Cell anchors come from the saved body. The membranes, digits and facial
   // features are attached surface geometry, not extra simulated cells.
-  function anatomy(ctx,anchors,p,organ,skin,project,scale,camera,points,gills,water,digits){
+  function anatomy(ctx,anchors,p,organ,skin,project,scale,camera,points,gills,water,digits,rest){
     if(anchors?.length!==21||anchors.some(i=>!p[i]))return null;
     const cell=n=>p[anchors[n]],head=cell(0),jaw=cell(1);
     const [hx,hy,hz]=head;
@@ -14,11 +14,11 @@
     // Keep all cells in the underlying simulation and diagnostic views.
     for(let i=points.length-1;i>=0;i--){
       const [x,y]=p[points[i].i];
-      if(x>hx-2.4&&Math.abs(y-hy)>3.32)points.splice(i,1);
+      if((x>hx-2.4&&Math.abs(y-hy)>3.32)||(rest[points[i].i][0]< -10&&Math.abs(rest[points[i].i][1])<3.4))points.splice(i,1);
     }
-    const inject=(v,n,r)=>{
+    const inject=(v,n,r,opacity=1)=>{
       const q=project(v);
-      points.push({...q,i:anchors[n],k:6,r:q.scale*scale*r});
+      points.push({...q,i:anchors[n],opacity,k:6,r:q.scale*scale*r});
     };
     // Paired cheeks, crown and snout share the same implicit surface as
     // the skull. Their span follows the two sides of the branchial arch.
@@ -26,12 +26,20 @@
     for(const y of [-span,0,span]){
       for(const x of [.7,1.95])inject([hx+x,hy+y,hz-.12],0,1.16);
     }
-    for(let j=14;j<20;j++){
-      const a=cell(j),b=cell(j+1);
-      for(let step=0;step<5;step++){
-        const t=step/5;
-        inject(a.map((v,k)=>v+(b[k]-v)*t),j,.74-(j+t-14)*.058);
-      }
+    // Smooth the seven posed caudal anchors into one continuous spine.
+    // The final control point extends along the last segment, not world X.
+    const spine=Array.from({length:7},(_,i)=>cell(14+i));
+    const extension=spine[6].map((v,k)=>v-spine[5][k]);
+    const length=Math.max(.01,Math.hypot(...extension));
+    spine.push(spine[6].map((v,k)=>v+1.7*extension[k]/length));
+    const centerline=[];
+    for(let i=0;i<=56;i++){
+      const u=i/8,j=Math.floor(u),f=u-j;
+      const at=k=>spine[Math.min(7,Math.max(0,j+k))];
+      const xyz=at(0).map((v,k)=>((1-f)**3*at(-1)[k]+(4-6*f*f+3*f**3)*v+
+        (1+3*f+3*f*f-3*f**3)*at(1)[k]+f**3*at(2)[k])/6);
+      centerline.push(xyz);
+      if(i<=38&&i%2===0)inject(xyz,14+Math.min(6,j),1.05*(1-i/43),Math.min(1,(40-i)/22));
     }
     // Bridge the chest and abdomen with cross sections sampled from the
     // posed axial cells. This keeps the belly attached during lateral flexion.
@@ -62,16 +70,32 @@
     return (seconds=0)=>{
       ctx.save();ctx.lineCap='round';ctx.lineJoin='round';
       ctx.globalCompositeOperation='destination-over';
-      // Fin rays follow seven separate tail cells in three dimensions.
-      const edge=[],base=[];
-      for(let j=14;j<=20;j++){
-        const [x,y,z]=cell(j),h=Math.sin((j-13)*Math.PI/8);
-        edge.push(project([x,y-1.58*h,z+2.55*h]));
-        base.push(project([x,y+1.28*h,z-.55*h]));
+      // Offset each ribbon across the local tangent. The central tissue
+      // fades before the thin, curved outer membrane closes at the tip.
+      const dorsal=[],ventral=[],ridge=[],keel=[];
+      for(let i=0;i<centerline.length;i++){
+        const t=i/56,[x,y,z]=centerline[i];
+        const a=centerline[Math.max(0,i-5)],b=centerline[Math.min(56,i+5)];
+        const dx=b[0]-a[0],dy=b[1]-a[1],d=Math.max(.001,Math.hypot(dx,dy));
+        const offset=(w,h)=>project([x+dy*w/d,y-dx*w/d,z+h]);
+        const flutter=(water?.[6]||0)*.07*Math.sin(stridePhase(water,seconds)-t*5);
+        const span=(1-t)**.65*(1.64+1.83*Math.sin(Math.PI*t))*(1+t*flutter);
+        dorsal.push(offset(-span,span*.97));
+        ventral.push(offset(span*.73,-span*.48));
+        if(t<=.88){
+          const core=1.57*(1-t/.89)**1.56;
+          ridge.push(offset(-core,core*.4));keel.push(offset(core,-core*.3));
+        }
       }
-      const tip=cell(20);
-      for(let j=1;j<edge.length-1;j++)path([edge[j],base[j]].map(a=>({x:a.x*.87+project(cell(14+j)).x*.13,y:a.y*.87+project(cell(14+j)).y*.13})),'rgba(255,216,219,.3)',unit*.075);
-      path([...edge,project([tip[0]-3.1,tip[1],tip[2]]),...base.reverse()],'rgba(255,161,187,.47)',0,true);
+      path([...ridge,...keel.reverse()],'rgba(244,142,173,.68)',0,true);
+      path(dorsal,'rgba(237,128,165,.63)',unit*.065);
+      path(ventral,'rgba(237,128,165,.57)',unit*.055);
+      for(let i=14;i<53;i+=2){
+        const a=project(centerline[i-5]),b=dorsal[i];
+        path([a,b],'rgba(255,248,242,.38)',unit*.055);
+        path([a,ventral[i]],'rgba(255,252,243,.31)',unit*.044);
+      }
+      path([...dorsal,...ventral.reverse()],'rgba(255,164,193,.48)',0,true);
       for(let k=0;k<2;k++){
         const s=k?1:-1;
         for(let leg=0;leg<2;leg++){
@@ -235,10 +259,10 @@
       const foot=Math.min(1,Math.max(0,(Math.abs(y)-2.1)/4.6))*(x<4?1:0);
       const step=phase+(x< -3?Math.PI:0)+(y>0?Math.PI:0);
       // Gentle head sway, shoulder roll and an increasing caudal wave.
-      const u=Math.min(1,Math.max(0,(8-x)/Math.max(1,8-tip[0])));
-      const bend=phase-7.2*u;
+      const u=Math.min(1,Math.max(0,(8-x)/Math.max(1,8-tip[0]+.22*Math.max(0,-tip[0]-9.9))));
+      const bend=phase-7.7*u;
       const pulse=.86+.14*Math.cos(phase*2);
-      const wave=drive*(.54+.49*u+4.75*u**3)*Math.sin(bend-.19*Math.sin(2*bend))*pulse;
+      const wave=drive*(.54+.49*u+5.25*u**3)*Math.sin(bend-.19*Math.sin(2*bend))*pulse;
       const roll=.105*drive*Math.cos(bend);
       const swing=Math.max(0,Math.sin(step)),stance=Math.max(0,-Math.sin(step));
       const sweep=foot*drive,reach=1.5*Math.cos(step)-.16*Math.cos(3*step);
@@ -372,9 +396,9 @@
     const W=Math.ceil(w/stride)+4,H=Math.ceil(h/stride)+4,size=W*H;
     const unit=Math.max(1,scale*camera.zoom/stride);
     const field=new Float32Array(size),front=new Float32Array(size);
-    const coat=new Float32Array(size),heat=new Float32Array(size),hue=new Float32Array(size);
+    const fade=anatomical?new Float32Array(size):null,coat=new Float32Array(size),heat=new Float32Array(size),hue=new Float32Array(size);
     const skin=pose?.skin||readSkin(g,body,net.ids);
-    const details=body.axolotl===57&&anatomy(ctx,body.anchors,p,organ,skin,project,scale,camera,points,body.gills,body.water,body.digits);
+    const details=body.axolotl===57&&anatomy(ctx,body.anchors,p,organ,skin,project,scale,camera,points,body.gills,body.water,body.digits,base);
     const leftEdge=new Int32Array(H).fill(W),rightEdge=new Int32Array(H);
     for(const q of points){
       const i=q.i,seal=skin[i],hot=q.k===7?organ.exc[i]||0:0;
@@ -398,6 +422,7 @@
           const a=k-(u-x)*(u-x)*inv;
           if(a<=0)continue;
           const j=row+u,b=a*a*a,c=b*weight;
+          if(q.opacity<1)fade[j]+=b*(1-q.opacity);
           field[j]+=b;front[j]+=c;coat[j]+=c*seal;heat[j]+=c*hot;hue[j]+=c*chroma;
         }
       }
@@ -435,7 +460,7 @@
         pixels[m]=203+33*light+19*seal+9*pigment+45*shine+21*rim;
         pixels[m+1]=123+72*light+17*seal-18*pigment+30*shine+24*rim-30*hot;
         pixels[m+2]=158+46*light+13*seal+25*shine+34*rim;
-        pixels[m+3]=255*(.5+(density-threshold)*Math.min(10,unit*stride*.45));
+        pixels[m+3]=255*Math.min(1,.5+(density-threshold)*Math.min(10,unit*stride*.45))*(fade?1-sample(fade)/density:1);
       }
     }
     if(anatomical&&details)headSurface(image,body,p,project,scale,camera,pose);
