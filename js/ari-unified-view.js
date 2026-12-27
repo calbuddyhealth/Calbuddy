@@ -4,7 +4,7 @@
   // points, cell IDs, radius, projection, excitation and orbit transform.
   // Cell anchors come from the saved body. The membranes, digits and facial
   // features are attached surface geometry, not extra simulated cells.
-  function anatomy(ctx,anchors,p,organ,skin,project,scale,camera,points,gills){
+  function anatomy(ctx,anchors,p,organ,skin,project,scale,camera,points,gills,water){
     if(anchors?.length!==21||anchors.some(i=>!p[i]))return null;
     const cell=n=>p[anchors[n]],head=cell(0),jaw=cell(1);
     const [hx,hy,hz]=head;
@@ -26,7 +26,25 @@
     for(const y of [-span,0,span]){
       for(const x of [.7,1.95])inject([hx+x,hy+y,hz-.12],0,1.16);
     }
-    for(let j=14;j<=20;j++)inject(cell(j),j,1.02-(j-14)*.08);
+    for(let j=14;j<20;j++){
+      const a=cell(j),b=cell(j+1);
+      for(let step=0;step<5;step++){
+        const t=step/5;
+        inject(a.map((v,k)=>v+(b[k]-v)*t),j,.74-(j+t-14)*.058);
+      }
+    }
+    // Bridge the chest and abdomen with cross sections sampled from the
+    // posed axial cells. This keeps the belly attached during lateral flexion.
+    for(let row=-8;row<=6;row++){
+      let y=0,z=0,n=0;
+      for(const q of points){
+        const a=p[q.i];
+        if(Math.abs(a[0]-row)<.8&&Math.abs(a[1])<2.25){y+=a[1];z+=a[2];n++;}
+      }
+      if(!n)continue;
+      const breadth=1.27+.33*Math.cos((row+1)*.27);
+      for(const side of [-1,0,1])inject([row,y/n+side*breadth,z/n],row<0?14:0,.94);
+    }
     const path=(v,color,width,fill=false)=>{
       ctx.beginPath();ctx.moveTo(v[0].x,v[0].y);
       if(fill){
@@ -48,21 +66,31 @@
       const edge=[],base=[];
       for(let j=14;j<=20;j++){
         const [x,y,z]=cell(j),h=Math.sin((j-13)*Math.PI/8);
-        edge.push(project([x,y-2.7*h,z+2.6*h]));
-        base.push(project([x,y+2.35*h,z-.55*h]));
+        edge.push(project([x,y-1.58*h,z+2.55*h]));
+        base.push(project([x,y+1.28*h,z-.55*h]));
       }
       const tip=cell(20);
       for(let j=1;j<edge.length-1;j++)path([edge[j],base[j]].map(a=>({x:a.x*.87+project(cell(14+j)).x*.13,y:a.y*.87+project(cell(14+j)).y*.13})),'rgba(255,216,219,.3)',unit*.075);
-      path([...edge,project([tip[0]-3.9,tip[1],tip[2]]),...base.reverse()],'rgba(255,161,187,.47)',0,true);
+      path([...edge,project([tip[0]-3.1,tip[1],tip[2]]),...base.reverse()],'rgba(255,161,187,.47)',0,true);
       for(let k=0;k<2;k++){
         const s=k?1:-1;
         for(let leg=0;leg<2;leg++){
           const [x,y,z]=cell(10+k*2+leg),count=leg?4:5;
+          const swim=water?.[5]===2,drive=water?.[6]||0;
+          const phase=stridePhase(water,seconds)+(k===leg?Math.PI:0);
+          const lift=swim?0:Math.max(0,Math.sin(phase))*drive;
+          const fold=swim?drive*(.8+.19*Math.sin(phase)):lift;
+          const lengths=leg?[1.16,1.68,1.84,1.28]:[1,1.43,1.85,1.69,1.23];
           for(let d=0;d<count;d++){
             const f=d/(count-1)-.5;
-            const end=project([x+f*3.85-(leg?.92:.58),y+s*((leg?2.82:2.38)-f*f*2.2),z-.28]);
-            path([project([x,y,z]),end],'#ffb7bf',unit*.28);
-            dot(end,unit*.13,'#ffe5db');
+            const angle=f*(1.93-.82*fold)+(leg?.03:-.18)-fold*.73;
+            const len=lengths[d]*1.14,curl=fold*(.54+.14*Math.cos(phase+d*.38));
+            const joint=u=>project([x+f*1.44+len*u*Math.sin(angle-curl*u*.46),
+              y+s*(.88+len*u*Math.cos(angle-curl*u*.46)),z-.15-curl*u*u]);
+            const a=joint(0),b=joint(.56),end=joint(1);
+            path([project([x,y,z]),a,b],'#f6a5b5',unit*.32);
+            path([b,end],'#ffc0c6',unit*.22);
+            dot(end,unit*.12,'#ffdbd8');
           }
         }
         // Three separately anchored, tapered and feathered gills per side.
@@ -74,7 +102,7 @@
           // than their base and follow the saved local ventilation amplitude.
           const phase=seconds*3.35-j*.58+k*.25;
           const sweep=stroke*(Math.sin(phase)+.34*Math.sin(2*phase));
-          const x0=hx-1.12+j*.85,y0=hy+s*(2.34+.26*j);
+          const x0=hx-1.12+j*.85,y0=hy+s*(2.9+.29*j);
           const dx=-3.52+j*2.02+.20*(x-hx),dy=s*(2.75+(j===1?1.11:.12)+.18*Math.abs(y-hy));
           const gill=(t,side=0)=>{
             const arc=Math.sin(t*Math.PI),lag=stroke*Math.sin(phase-t*1.2);
@@ -111,11 +139,11 @@
     const open=face[5],c=project([h[0]+1.32,h[1],h[2]-.14]);
     const {width:w,height:height,data}=image;
     const cy=Math.cos(camera.yaw),sy=Math.sin(camera.yaw),cp=Math.cos(camera.pitch),sp=Math.sin(camera.pitch);
-    const unit=c.scale*scale,D=Math.min(w,height)*2.8,limit=unit*5;
+    const unit=c.scale*scale,D=Math.min(w,height)*2.8,limit=unit*6;
     const sat=x=>Math.min(1,Math.max(0,x));
     const eyes=[-1,1].map((side,k)=>{
       const i=ids[2+k],v=p[i]||h;
-      return [1.27+.08*(v[0]-h[0]),side*2.18+.09*(v[1]-h[1]),1.18+.07*(v[2]-h[2]),side];
+      return [1.52+.08*(v[0]-h[0]),side*2.76+.09*(v[1]-h[1]),1.29+.07*(v[2]-h[2]),side];
     });
     const lipHeight=1.09+.06*(jaw[2]-h[2]);
     const left=Math.max(0,Math.floor(c.x-limit)),right=Math.min(w,c.x+limit);
@@ -125,19 +153,19 @@
       for(let x=left;x<right;x++){
         const u=(x+.5-c.x)/unit,dx=(w*.5+(pose?.x||0)-x-.5)/D;
         const X=cy*u-sy*Z,z0=sy*u+cy*Z,tx=cy*dx-sy*tz,zz=sy*dx+cy*tz;
-        const ax=2.73,ay=3.72,az=1.69;
+        const ax=3.39,ay=4.64,az=1.87;
         const a=tx*tx/(ax*ax)+ty*ty/(ay*ay)+zz*zz/(az*az);
         const b=X*tx/(ax*ax)+Y*ty/(ay*ay)+z0*zz/(az*az);
         const d=b*b-a*(X*X/(ax*ax)+Y*Y/(ay*ay)+z0*z0/(az*az)-1);
         let t=d>=0?(Math.sqrt(d)-b)/a:-1e5,eye=null;
         for(const e of eyes){
           const rx=X-e[0],ry=Y-e[1],rz=z0-e[2],aa=1+dx*dx+dy*dy;
-          const bb=rx*tx+ry*ty+rz*zz,dd=bb*bb-aa*(rx*rx+ry*ry+rz*rz-.44*.44);
+          const bb=rx*tx+ry*ty+rz*zz,dd=bb*bb-aa*(rx*rx+ry*ry+rz*rz-.49*.49);
           if(dd>=0){const hit=(Math.sqrt(dd)-bb)/aa;if(hit>t){t=hit;eye=e;}}
         }
         if(t< -10)continue;
         const i=4*(x+y*w),px=X+t*tx,py=Y+t*ty,pz=z0+t*zz;
-        let nx=eye?(px-eye[0])/.44:px/(ax*ax),ny=eye?(py-eye[1])/.44:py/(ay*ay),nz=eye?(pz-eye[2])/.44:pz/(az*az);
+        let nx=eye?(px-eye[0])/.49:px/(ax*ax),ny=eye?(py-eye[1])/.49:py/(ay*ay),nz=eye?(pz-eye[2])/.49:pz/(az*az);
         const norm=1/Math.sqrt(nx*nx+ny*ny+nz*nz);
         nx*=norm;ny*=norm;nz*=norm;
         const sx=cy*nx+sy*nz,sz=-sy*nx+cy*nz,up=cp*ny-sp*sz,front=sp*ny+cp*sz;
@@ -152,12 +180,12 @@
           const sparkle=shine*269+fleck*146;
           r=30+41*iris+sparkle;g=18+24*iris+sparkle;blue=32+20*iris+sparkle;mix=1;
         }else{
-          const blush=Math.exp(-((px-1.86)**2*4+(Math.abs(py)-2.09)**2*2+(pz-.67)**2*2));
+          const blush=Math.exp(-((px-2.21)**2*4+(Math.abs(py)-2.73)**2*2+(pz-.67)**2*2));
           const edge=(1-sat(front))**2,shine=gloss**18;
           r=238+18*light+18*shine+16*blush;
           g=161+61*light+17*shine-45*blush+13*edge;
           blue=183+37*light+17*shine-22*blush+20*edge;
-          const arc=1-(py/1.39)**2;
+          const arc=1-(py/1.75)**2;
           if(px>1&&arc>0){
             const seam=pz-lipHeight+.19*arc+.065*open*arc;
             const gap=.045+open*.128*arc;
@@ -167,7 +195,7 @@
             const tongue=sat(-seam/gap)*open;
             r+=(103+100*tongue-r)*dark;g+=(42+52*tongue-g)*dark;blue+=(71+53*tongue-blue)*dark;
           }
-          const nostril=sat(1-Math.hypot((px-2.18)*6,(Math.abs(py)-.87)*7,(pz-1.02)*4));
+          const nostril=sat(1-Math.hypot((px-2.8)*6,(Math.abs(py)-1.05)*7,(pz-1.02)*4));
           r*=1-.15*nostril;g*=1-.32*nostril;blue*=1-.25*nostril;
         }
         if(!data[i+3])mix=1;
@@ -176,19 +204,42 @@
     }
   }
   // Display the saved stroke between server steps without advancing time.
+  function stridePhase(w,t){
+    return w?2*Math.PI*(w[4]+t*(w[5]===2?1.03:.72)):0;
+  }
   function waterPose(p,ids,b,t){
     const w=b.water,drive=w[6],swim=w[5]===2;
-    if(!drive||!w[5])return p;
+
+    if(b.anchors?.length!==21||b.anchors.some(i=>!p[i]))return p;
     const root=p[b.anchors[14]],tip=p[b.anchors[20]];
     if(!root||!tip)return p;
-    const phase=2*Math.PI*(w[4]+t*(swim?1.03:.72)),out=p.slice();
+    const phase=stridePhase(w,t),out=p.slice();
     for(const i of ids){
-      const [x,y,z]=p[i],a=Math.min(1,Math.max(0,(root[0]+6-x)/Math.max(1,root[0]+6-tip[0])));
-      const foot=Math.min(1,Math.max(0,(Math.abs(y)-2.1)/4))*(x<4?1:0);
+      let [x,y,z]=p[i];
+      // Taper the tail and narrow each wrist around its own anchor.
+      if(x< -9.9&&Math.abs(y)<3.2){
+        y*=1-.72*Math.min(1,(-x-9.9)/9);
+        x-=.22*(-x-9.9);
+      }
+      if(x<4&&x> -10.5&&Math.abs(y)>4){
+        const anchor=p[b.anchors[10+(y>0?2:0)+(x> -3?1:0)]];
+        const narrow=Math.min(1,(Math.abs(y)-4)/2.5);
+        x+=(anchor[0]-x)*.57*narrow;
+        y+=(anchor[1]-y)*.46*narrow;
+      }
+      const a=Math.min(1,Math.max(0,(root[0]+6-x)/Math.max(1,root[0]+6-tip[0])));
+      const foot=Math.min(1,Math.max(0,(Math.abs(y)-2.1)/4.6))*(x<4?1:0);
       const step=phase+(x< -3?Math.PI:0)+(y>0?Math.PI:0);
-      const wave=drive*a*a*Math.sin(phase-6.28*a);
-      out[i]=swim?[x+1.2*Math.abs(wave)*a-1.55*foot*drive,y+6.1*wave-Math.sign(y)*foot*drive*1.45,z+.45*wave]:
-        [x+foot*1.65*drive*Math.cos(step),y+wave*.98,z+foot*drive*Math.max(0,Math.sin(step))];
+      // Gentle head sway, shoulder roll and an increasing caudal wave.
+      const u=Math.min(1,Math.max(0,(8-x)/Math.max(1,8-tip[0])));
+      const bend=phase-7.2*u;
+      const wave=drive*(.56+5.1*u**3)*Math.sin(bend);
+      const roll=.105*drive*Math.cos(bend);
+      const sweep=foot*drive;
+      out[i]=swim?[x+1.14*Math.abs(wave)*a/5-1.65*sweep-y*roll*.48,
+        y+wave-Math.sign(y)*sweep*1.16,z+y*roll+.11*wave]:
+        [x+1.25*sweep*Math.cos(step),y+drive*.52*Math.sin(phase-5*u),
+          z+sweep*Math.max(0,Math.sin(step))+.52*y*roll];
     }
     return out;
   }
@@ -263,7 +314,7 @@
     const field=new Float32Array(size),front=new Float32Array(size);
     const coat=new Float32Array(size),heat=new Float32Array(size),hue=new Float32Array(size);
     const skin=pose?.skin||readSkin(g,body,net.ids);
-    const details=body.axolotl===57&&anatomy(ctx,body.anchors,p,organ,skin,project,scale,camera,points,body.gills);
+    const details=body.axolotl===57&&anatomy(ctx,body.anchors,p,organ,skin,project,scale,camera,points,body.gills,body.water);
     const leftEdge=new Int32Array(H).fill(W),rightEdge=new Int32Array(H);
     for(const q of points){
       const i=q.i,seal=skin[i],hot=q.k===7?organ.exc[i]||0:0;
@@ -272,7 +323,8 @@
       const arch=anatomical&&px>5.7&&Math.abs(py)>2.5;
       const toes=anatomical&&px<4&&Math.abs(py)>5.4;
       const mid=anatomical&&px<4&&px> -7&&Math.abs(py)<2;
-      const taper=arch?.38:toes?.65:mid?1.23:1;
+      const tail=anatomical?Math.max(0,Math.min(1,(-px-8)/11)):0;
+      const taper=arch?.38:toes?.57:mid?1.18:tail>0?1-.39*tail:anatomical&&Math.abs(py)>3?.76:1;
       const radius=(q.r*2.7+q.scale*scale*(.27+.22*seal))*taper/stride;
       const inv=1/(radius*radius),z=-q.z*Math.min(w,h)*1.85/stride;
       const weight=Math.exp(Math.max(-30,Math.min(30,1.25*z/unit)));
