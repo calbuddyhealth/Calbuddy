@@ -27,3 +27,21 @@ test('only Ari and keyboard activation focus chat, without speech or automatic m
  hit=true;tap();assert.deepEqual([calls,focused],[1,1]);
  hero.dispatchEvent(new Event('click'));assert.deepEqual([calls,focused],[2,2]);
 });
+
+
+test('holding the surface opens controls without chat, dragging cancels and Escape closes',()=>{
+ const hero=Object.assign(new EventTarget(),{focus(){},setAttribute(){}}),panel=Object.assign(new EventTarget(),{hidden:true});
+ let timer,focused=0;
+ const nodes={ariHero:hero,ariInteractPanel:panel,ariInteractToggle:{setAttribute(){},addEventListener(){},dataset:{}},
+ ariInput:{focus(){focused++}},ariApp:{classList:{contains:k=>k==='welcome-mode'}}};
+ const ctx={Event,setTimeout:f=>timer=f,clearTimeout:()=>timer=null,document:{getElementById:k=>nodes[k],querySelectorAll:()=>[]},
+ AriLifeRuntime:{},AriCommunication:{sequence:()=>[]},AriSharedLifeSession:{open:()=>({getState:state,respond(){return false},close(){}})}};
+ vm.runInNewContext(fs.readFileSync(new URL('../js/ari-life-home.js',import.meta.url),'utf8'),ctx);
+ ctx.AriLifeHome.setup();ctx.AriLifeHome.activate('test');
+ const fire=(type,x=1)=>hero.dispatchEvent(Object.assign(new Event(type),{button:0,clientX:x,clientY:2,detail:1}));
+ fire('pointerdown');timer();fire('pointerup');fire('click');
+ assert.equal(panel.hidden,false);assert.equal(focused,0);
+ panel.dispatchEvent(Object.assign(new Event('keydown'),{key:'Escape'}));assert.equal(panel.hidden,true);
+ fire('pointerdown');fire('pointermove',35);assert.equal(timer,null);fire('pointerup');fire('click');assert.equal(focused,0);
+ fire('pointerdown');fire('pointerup');fire('click');assert.equal(focused,1);
+});

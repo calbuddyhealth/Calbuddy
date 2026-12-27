@@ -64,3 +64,66 @@
 #ariHero canvas {min-width:0;min-height:0}
 #ariLifeCaption {display:none}
 #ariOrbitHint {bottom:1%;font:500 12px system-ui;letter-spacing:.03em;color:#3c5878}
+
+/* Release 68. One continuous surface between the controls. */
+body.ari-home-page::before,body.ari-home-page::after,#ariApp::before,#ariApp::after,
+#ariApp .ari-header::before,#ariApp .ari-header::after,#ariMenuToggle::before,#ariMenuToggle::after,
+#ariApp .ari-home-quick-orb::before,#ariApp .ari-home-quick-orb::after,
+#ariApp .ari-input-shell::before,#ariApp .ari-input-shell::after {content:none!important}
+#ariApp {
+ --ari-header-height:56px;--ari-header-top:calc(10px + env(safe-area-inset-top,0px));
+ --ari-quick-actions-height:0px;--ari-quick-actions-gap:0px;
+ --bar:min(760px,100vw - 24px);
+ background:radial-gradient(ellipse at 14% 75%,#c5f3fc88,transparent 53%),radial-gradient(ellipse at 98% 12%,#dfdcff9c,transparent 55%),linear-gradient(164deg,#fcfdff,#e4f4fc 55%,#f6f4ff);
+}
+#ariApp .ari-header,#ariApp .ari-input-shell{
+ box-sizing:border-box;width:var(--bar);max-width:none;border:1px solid #ffffffed;background:#ffffffad;
+ box-shadow:0 6px 25px #2b579015,inset 0 0 0 1px #c4d8ef59;
+ -webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px);border-radius:24px
+}
+#ariApp .ari-header {left:50%;right:auto;transform:translateX(-50%);height:56px;min-height:0;top:var(--ari-header-top);display:flex;justify-content:flex-start;align-items:center;padding:5px 7px;gap:8px}
+#ariMenuToggle {width:44px;height:44px;min-width:44px;min-height:44px;padding:0;background:transparent;border:0;box-shadow:none;display:grid;place-items:center;transform:none}
+#ariMenuToggle span {display:none}
+#ariMenuToggle svg {width:23px;height:23px;stroke:#172858;stroke-width:1.8;stroke-linecap:round}
+#ariApp .ari-brand-right {display:grid;place-items:center;width:auto;min-width:0;gap:3px;padding:0;margin:0;transform:none}
+#ariApp .ari-brand-title {font-size:22px;letter-spacing:.14em;line-height:1}
+#ariApp .ari-brand-subtitle {font-size:7px;letter-spacing:.22em;line-height:1}
+#ariApp .ari-brand-line {display:none}
+#ariApp .ari-home-quick-actions {position:fixed;top:calc(var(--ari-header-top) + 6px);z-index:36;left:auto;right:calc((100vw - var(--bar))/2 + 8px);height:44px;width:auto;transform:none;display:flex;gap:2px;padding:0;margin:0}
+#ariApp .ari-home-quick-action,#ariApp .ari-home-quick-orb {display:grid;place-items:center;min-width:0;min-height:0;width:44px;height:44px;margin:0;padding:0;border:0;box-shadow:none;background:none;filter:none;animation:none;transform:none}
+#ariApp .ari-home-quick-action[hidden] {display:none}
+#ariApp .ari-home-quick-icon {width:22px;height:22px;stroke:#354978;filter:none}
+#ariApp .ari-home-quick-action:hover .ari-home-quick-orb,#ariMenuToggle:hover {background:#ddecff;border-radius:16px}
+#ariApp.welcome-mode:not(.ari-keyboard-mode) {--ari-composer-height:62px}
+#ariWelcome {top:calc(var(--ari-header-top) + 56px);bottom:calc(env(safe-area-inset-bottom,0px) + 78px)}
+#ariWelcome .ari-hero-stage {width:min(100%,1040px)}
+#ariHero {touch-action:manipulation;-webkit-touch-callout:none;user-select:none;-webkit-user-select:none}
+#ariCommunicate {bottom:0;top:auto;right:16px}
+#ariInteractToggle {width:44px;height:44px;color:#2b4279;background:transparent;border:0;box-shadow:none;font-size:0;padding:0}
+#ariInteractToggle::before {content:'•••';font:700 16px system-ui;letter-spacing:2px}
+#ariInteractToggle[data-signaling=true] {color:#08758c;background:#c3f5f7}
+#ariInteractPanel {top:auto;bottom:45px;right:0;max-height:min(480px,calc(100dvh - 225px));overflow:auto;box-sizing:border-box;width:min(320px,100vw - 32px)}
+#ariOrbitHint {bottom:13px;font:500 13px/18px system-ui;color:#485d81}
+#ariApp .ari-bottom-input {padding:0;bottom:calc(env(safe-area-inset-bottom,0px) + 12px)}
+#ariApp .ari-input-shell {padding:8px 9px 8px 18px;min-height:62px;gap:6px;display:flex;flex-direction:column;justify-content:center}
+#ariApp .ari-input-row {display:flex;align-items:center;gap:8px;padding:0;margin:0;min-height:44px}
+#ariApp.welcome-mode:not(.ari-keyboard-mode) .ari-input-shell:not(:focus-within) .ari-composer-meta {display:none}
+#ariInput {flex:1;min-width:0;min-height:24px;height:24px;max-height:128px;margin:0;padding:0;font:400 16px/24px system-ui;letter-spacing:0;color:#192b53}
+#ariInput::placeholder {color:#596b8b;opacity:1}
+#ariSendBtn {display:grid;place-items:center;position:relative;width:44px;min-width:44px;min-height:44px;height:44px;border:0;border-radius:50%;background:linear-gradient(145deg,#455eff,#3037bf);box-shadow:0 4px 12px #3047de38;color:white;padding:0;font-size:0;letter-spacing:0}
+#ariSendBtn::before {content:'';position:static;display:block;width:22px;height:22px;background:center/contain no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2.3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 20V4M5 11l7-7 7 7'/%3E%3C/svg%3E")}
+#ariSendBtn.ari-stop-btn::before {background:white;width:14px;height:14px;border-radius:3px}
+#ariSendBtn::after {content:none}
+#ariApp .ari-home-quick-action {flex:0 0 44px}
+#ariApp .ari-home-quick-actions {position:absolute}
+#ariApp .ari-home-quick-icon {fill:none;stroke-width:1.9}
+#ariApp .ari-input-shell:focus-within {box-shadow:0 0 0 2px #627cec66,0 6px 25px #2b579015}
+#ariApp.ari-keyboard-mode #ariCommunicate {visibility:hidden}
+#ariApp .ari-input-shell #ariSendBtn {display:flex;justify-content:center;align-items:center}
+#ariApp .ari-input-shell #ariSendBtn.ari-stop-btn {background:#9f3552}
+#ariApp #ariWelcome {position:absolute}
+@media (max-width:355px) {
+ #ariApp .ari-header {gap:2px}
+ #ariApp .ari-brand-title {font-size:19px}
+ #ariApp .ari-brand-subtitle {font-size:6px}
+}

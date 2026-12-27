@@ -79,7 +79,28 @@
     root.setInterval?.(showAge,1000);
     root.AriLifeRenderer?.mount(el("ariThinkingSequence"),renderState,()=>mode);
     if(root.MutationObserver&&el("ariApp"))new root.MutationObserver(()=>{if(!canSignal()){panel(false);session?.suspendSignal();}update(state);}).observe(el("ariApp"),{attributes:true,attributeFilter:["class"]});
-    el("ariHero")?.addEventListener("click",event=>{
+    const hero=el("ariHero");
+    let press=null,held=false;
+    function cancelPress(){if(press)root.clearTimeout(press.timer);press=null;}
+    hero?.addEventListener("pointerdown",e=>{
+      cancelPress();held=false;
+      if(e.isPrimary===false||e.button!==0||!canSignal()||!state)return;
+      press={x:e.clientX,y:e.clientY,timer:root.setTimeout(()=>{
+        press=null;
+        if(canSignal()&&state){held=true;panel(true);el("ariInteractClose")?.focus({preventScroll:true});}
+      },550)};
+    });
+    hero?.addEventListener("pointermove",e=>{
+      if(press&&Math.hypot(e.clientX-press.x,e.clientY-press.y)>10){cancelPress();held=true;}
+    });
+    for(const name of ["pointerup","pointercancel","pointerleave"])hero?.addEventListener(name,cancelPress);
+    hero?.addEventListener("contextmenu",e=>{if(held||press)e.preventDefault();});
+    el("ariInteractPanel")?.addEventListener("keydown",e=>{
+      if(e.key==="Escape"){panel(false);hero?.focus();}
+    });
+    hero?.addEventListener("click",event=>{
+      if(event.detail&&held){held=false;return;}
+      if(!el("ariInteractPanel")?.hidden&&el("ariInteractPanel")){panel(false);return;}
       if(event.detail&&!cells&&form&&root.AriUnifiedView?.hitTest?.(form,event)===false)return;
       panel(false);
       respond(1);
@@ -119,5 +140,5 @@
     const s=session.getPerceptionState?.();if(!s)return null;
     try{return root.AriBodyPerception?.feedback(s)||null;}catch{return null;}
   }
-  root.AriLifeHome=Object.freeze({setup,activate,deactivate,getBodyPerception,recordConversation,getBodyFeedback,setMode(value){mode=value==="thinking"?"thinking":"idle";if(mode==="thinking")panel(false);session?.setMode(mode);}});
+  root.AriLifeHome=Object.freeze({setup,activate,deactivate,getBodyPerception,recordConversation,getBodyFeedback,setMode(value){el("ariHero")?.dispatchEvent?.(new Event("ari-attention"));mode=value==="thinking"?"thinking":"idle";if(mode==="thinking")panel(false);session?.setMode(mode);}});
 })(globalThis);
