@@ -26,7 +26,7 @@
       el("liveOrbitReset").hidden=false;
     }
     if(el("sharedGaitStatus"))el("sharedGaitStatus").textContent=gait?.v===51
-      ?(s.live.body.digits?"R62 · Coordinated digits · ":s.live.body.water?"R60 · Freshwater · ":s.live.body.gills?"R59 · Gill ventilation · ":s.live.body.face?"R58 · Sight and feeding · ":s.live.body.axolotl===57?"R57 · Axolotl · ":s.live.body.skinRelease===55?"R56 · Continuous surface · ":s.live.body.unified===2?"R54 · Unified body · ":"R51 · ")+gait.uses+" evolved strides accepted · Last cycle "+(gait.last?"used evolved timing":"used the original controller")
+      ?(s.live.body.tank?"R66 · Aquarium exploration · ":s.live.body.digits?"R62 · Coordinated digits · ":s.live.body.water?"R60 · Freshwater · ":s.live.body.gills?"R59 · Gill ventilation · ":s.live.body.face?"R58 · Sight and feeding · ":s.live.body.axolotl===57?"R57 · Axolotl · ":s.live.body.skinRelease===55?"R56 · Continuous surface · ":s.live.body.unified===2?"R54 · Unified body · ":"R51 · ")+gait.uses+" evolved strides accepted · Last cycle "+(gait.last?"used evolved timing":"used the original controller")
       :"Awaiting the first shared R51 cycle.";
     if(!s){el("liveStatus").textContent=status;return;}state=s;crawlView?.ready();anatomyView?.ready();researchView?.ready();for(const id of interventions)if(el(id))el(id).disabled=["liveImprovementProbe","liveOrganProbe","liveLocomotionProbe","livePhysicsProbe","liveSelectionProbe","liveBiomechProbe","liveIntrinsicProbe","liveJointProbe","liveCorridorProbe","liveRemodelProbe","liveDifferentiationProbe","liveDevelopmentMemoryProbe","liveEconomicsProbe","liveRegulationProbe"].includes(id)&&improvementBusy;const l=s.live,clock=session?.clockStats(),boost=clock?.speed>1;
     if(clock){

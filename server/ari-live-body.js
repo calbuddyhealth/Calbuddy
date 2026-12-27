@@ -60,3 +60,9 @@ export function enableDigits(s){
   if(!b.water||b.digits||b.anchors?.length!==21||b.remaining||s.live.remaining||s.live.comm.trial)return s;
   return {...s,live:{...s.live,body:{...b,digits:Array(18).fill(0)}}};
 }
+
+export function enableTank(s){
+  const b=s.live.body;
+  if(!b.digits||!b.water||b.tank||b.remaining||s.live.remaining||s.live.comm.trial)return s;
+  return {...s,live:{...s.live,body:{...b,tank:[.5,b.water[2],.5,b.face?.[1]<0?1:0,b.water[4]]}}};
+}

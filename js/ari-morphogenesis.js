@@ -48,6 +48,67 @@
   // Phase, drive, total export, energetic cost, then six local strokes.
   // One motor unit per digit. Each six-bit command shares a word with the
   // cell ID (+1, so zero means unbound). Keep assignments through rest.
+  // Shared aquarium coordinates: horizontal lane, lift from bed, proximity
+  // to glass, facing (0 right, 1 left), and fractional stroke. The tank is
+  // a local frame within the existing resource map. Never credit a second
+  // harvest, distance or energy transaction for travel in this frame.
+  function tankPose(s,elapsed){
+    const l=s.live,b=l.body,w=b.water;
+    if(!w||!b.tank)return null;
+    let [x,y,z,heading,phase]=b.tank;
+    const smooth=v=>v*v*(3-2*v);
+    const time=clamp(Number.isFinite(elapsed)?elapsed:0,0,360);
+    const effort=w[6],mode=w[5],swim=mode===2;
+    const enabled=!b.remaining&&!b.isolation&&mode&&effort>0&&b.org?.h?.[3]>0;
+    const capacity=clamp(1-l.fatigue*.78)*clamp(.56+s.energy*.63);
+    const speed=effort*capacity*(swim?.252:.099);
+    const finish=(activity,stroke=0,turn=0)=>({
+      pose:[x,y,z,heading,phase%1].map(v=>r(clamp(v))),activity,stroke,turn
+    });
+    if(!enabled||!speed){
+      if(!b.remaining&&!b.isolation&&mode===0)y*=1-smooth(clamp(time/3));
+      return finish('rest');
+    }
+    const seekAir=w[1]<.42,seekFood=s.energy<.56&&b.face?.[0]<4;
+    let left=time;
+    // Each bounded bout chooses cover, open water, or a sensed patch.
+    // Identical snapshots and elapsed times yield the same route on all clients.
+    for(let i=0;i<128;i++){
+      const noise=k=>root.AriLife.noise(s.seed,s.tick+i,710+k);
+      const side=x<.23?1:x>.77?0:seekFood?(b.face[1]>0?1:0):noise(1)>.5?1:0;
+      const nearEdge=i%3!==1;
+      const inset=nearEdge?.015+.135*noise(2):.22+.2*noise(2);
+      const goal=side?1-inset:inset,span=Math.abs(goal-x);
+      const facing=goal>x?0:1;
+      const targetY=!swim?0:seekAir?.97:seekFood?.13:clamp(.06+.72*noise(3)+.18*w[2]);
+      const targetZ=seekFood?.8:.08+.84*noise(4);
+      const rotation=Math.abs(facing-heading)*(swim?1.12:1.52);
+      const duration=Math.max(1.55,span/speed,Math.abs(targetY-y)*3);
+      const pause=.65+noise(5)*(1.45+l.fatigue*4);
+      const period=rotation+duration+pause;
+      if(left>=period){
+        left-=period;phase+=rotation*.55+duration*(swim?.92:.74);
+        x=goal;y=targetY;z=targetZ;heading=facing;continue;
+      }
+      if(left<rotation){
+        const u=left/rotation,sign=facing-heading;
+        heading+=sign*smooth(u);phase+=left*.55;
+        return finish('turn',.64,sign*Math.sin(Math.PI*u));
+      }
+      heading=facing;phase+=rotation*.55;
+      const u=clamp((left-rotation)/duration),travel=smooth(u);
+      const drive=Math.sin(Math.PI*u);
+      x+=(goal-x)*travel;z+=(targetZ-z)*travel;
+      y+=(targetY-y)*smooth(clamp(u*(swim?1.32:3)));
+      phase+=duration*(swim?.92*u:.74*travel);
+      if(u>=1)return finish('pause');
+      if(!swim)return finish('walk',clamp(1.6*drive));
+      const pulse=.5+.5*Math.cos((left-rotation)*3.7);
+      return finish(seekAir?'surface':pulse<.24?'glide':seekFood?'forage':'swim',
+        clamp((.18+.9*pulse)*(.26+.84*drive)));
+    }
+    return finish('pause');
+  }
   function digitMotor(b,pos,prepared,net,action,isolation){
     if(!b.digits||!b.water||b.anchors?.length!==21)return null;
     const ids=prepared.paths?.integrated||[],used=new Set(),out=[];
@@ -172,7 +233,7 @@
     for(let k=0;k<queue.length;k++)for(const j of net.adj[queue[k]])if(!visited.has(j)&&queue.length<MAX){visited.add(j);queue.push(j);}
     for(let i=0;i<g.length;i++)if(!visited.has(i)){if(g[i]&&b.hep)H.retire(liver,i);g[i]=0;}
     const isolation=[2,3,4,5,6,7].includes(b.isolation)?b.isolation:0, remaining=isolation?int(b.remaining,12):0;
-    return {...(b.axolotl===57&&Array.isArray(b.digits)&&b.digits.length===18&&b.digits.every(v=>Number.isInteger(v)&&v>=0&&v<(MAX+1)*64)?{digits:b.digits.slice()}:{}),...(b.axolotl===57&&Array.isArray(b.water)&&b.water.length===10&&b.water.every(Number.isFinite)?{water:b.water.map((v,i)=>i===5?int(v,2):clamp(v))}:{}),...(b.axolotl===57&&Array.isArray(b.gills)&&b.gills.length===10&&b.gills.every(Number.isFinite)?{gills:b.gills.map(x=>clamp(x))}:{}),...(b.axolotl===57&&Array.isArray(b.face)&&b.face.length===7&&b.face.every(Number.isFinite)?{face:b.face.map((x,i)=>i===0?int(x,4):clamp(x,i===1||i===2?-1:0,1))}:{}),...(b.axolotl===57?{axolotl:57,anchors:bindAnatomy(g,raw.p,b.anchors)}:{}),...(b.skinRelease===55?{skinRelease:55}:{}),...([1,2].includes(b.unified)?{unified:b.unified}:{}),v:1,scale:1,limit:LIMITS.includes(b.limit)?b.limit:1000,grid:encode(g),mech:M.pack(g,raw.p,raw.e,raw.movement),org:O.pack(g,organ),cellMind:CM.pack(g,mind),collective:CS.pack(g,society),genetics:G.pack(g,genes),material:num(b.material,12),births:int(b.births,1e7),losses:int(b.losses,1e7),specialized:int(b.specialized,1e7),
+    return {...(b.axolotl===57&&Array.isArray(b.tank)&&b.tank.length===5&&b.tank.every(Number.isFinite)?{tank:b.tank.map(v=>clamp(v))}:{}),...(b.axolotl===57&&Array.isArray(b.digits)&&b.digits.length===18&&b.digits.every(v=>Number.isInteger(v)&&v>=0&&v<(MAX+1)*64)?{digits:b.digits.slice()}:{}),...(b.axolotl===57&&Array.isArray(b.water)&&b.water.length===10&&b.water.every(Number.isFinite)?{water:b.water.map((v,i)=>i===5?int(v,2):clamp(v))}:{}),...(b.axolotl===57&&Array.isArray(b.gills)&&b.gills.length===10&&b.gills.every(Number.isFinite)?{gills:b.gills.map(x=>clamp(x))}:{}),...(b.axolotl===57&&Array.isArray(b.face)&&b.face.length===7&&b.face.every(Number.isFinite)?{face:b.face.map((x,i)=>i===0?int(x,4):clamp(x,i===1||i===2?-1:0,1))}:{}),...(b.axolotl===57?{axolotl:57,anchors:bindAnatomy(g,raw.p,b.anchors)}:{}),...(b.skinRelease===55?{skinRelease:55}:{}),...([1,2].includes(b.unified)?{unified:b.unified}:{}),v:1,scale:1,limit:LIMITS.includes(b.limit)?b.limit:1000,grid:encode(g),mech:M.pack(g,raw.p,raw.e,raw.movement),org:O.pack(g,organ),cellMind:CM.pack(g,mind),collective:CS.pack(g,society),genetics:G.pack(g,genes),material:num(b.material,12),births:int(b.births,1e7),losses:int(b.losses,1e7),specialized:int(b.specialized,1e7),
       ...(b.circ?{circ:O.circulation.pack(O.circulation.read(b.circ))}:{}),...(b.endo?{endo:E.pack(g,hormone)}:{}),...(b.hep?{hep:H.pack(g,liver)}:{}),...(b.renal?{renal:R.pack(g,renal)}:{}),...(b.apo?{apo:AP.pack(g,death)}:{}),...(b.cns?{cns:CNS.pack(g,brain)}:{}),...(b.imm?{imm:IMM.pack(g,immunity)}:{}),...(b.rec?{rec:SENSE.pack(g,sense)}:{}),...(b.skin?{skin:SKIN.pack(g,covering)}:{}),...(b.connective?{connective:CT.pack(g,connective)}:{}),...(b.cerebellum?{cerebellum:CB.pack(g,cerebellum)}:{}),...(b.rhythm?{rhythm:RH.pack(g,rhythm)}:{}),...(b.loco?{loco:LOCO.pack(g,LOCO.read(decode(b),b.loco))}:{}),needs:Array.from({length:6},(_,i)=>num(b.needs?.[i],1)),lastMatter:num(b.lastMatter,2),lastGrowth:int(b.lastGrowth,1),lastEnergy:num(b.lastEnergy,.015),isolation:remaining?isolation:0,remaining};
   }
   // Capabilities arise solely from cell type, placement and delivery; loss changes actual runtime.
@@ -654,5 +715,5 @@
   }
   function setLimit(b,limit){return LIMITS.includes(limit)?{...b,limit}:b;}
   function isolate(b,k){return [2,3,4,5,6,7].includes(k)?{...b,isolation:k,remaining:12}:{...b,isolation:0,remaining:0};}
-  root.AriMorphogenesis=Object.freeze({W,MAX,LIMITS,bindAnatomy,digitMotor,digitGrip,aquatic,breathe,ventilate,setLimit,names,adj,decode,kind,signal,seed,hydrate,geometry,inspect,capabilities,develop,isolate,corridors});
+  root.AriMorphogenesis=Object.freeze({W,MAX,LIMITS,bindAnatomy,tankPose,digitMotor,digitGrip,aquatic,breathe,ventilate,setLimit,names,adj,decode,kind,signal,seed,hydrate,geometry,inspect,capabilities,develop,isolate,corridors});
 })(globalThis);

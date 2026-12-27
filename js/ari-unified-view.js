@@ -129,7 +129,7 @@
           const stroke=gills?.[n]||0;
           // The three stalks lag one another. Distal filaments bend more
           // than their base and follow the saved local ventilation amplitude.
-          const phase=seconds*3.35-j*.58+k*.25;
+          const phase=seconds*(3.21+.12*k)-j*.58+k*.25+.32*Math.sin(seconds*1.6+j+k);
           const sweep=stroke*(Math.sin(phase)+.34*Math.sin(2*phase));
           const x0=hx-1.12+j*.85,y0=hy+s*(2.9+.29*j);
           const dx=-3.52+j*2.02+.20*(x-hx),dy=s*(2.75+(j===1?1.11:.12)+.18*Math.abs(y-hy));
@@ -167,6 +167,7 @@
     const face=pose?.face||body.face||[4,0,0,0,0,0,0];
     const open=face[5],c=project([h[0]+1.32,h[1],h[2]-.14]);
     const {width:w,height:height,data}=image;
+    const ca=Math.cos(camera.heading||0),sa=Math.sin(camera.heading||0);
     const cy=Math.cos(camera.yaw),sy=Math.sin(camera.yaw),cp=Math.cos(camera.pitch),sp=Math.sin(camera.pitch);
     const unit=c.scale*scale,D=Math.min(w,height)*2.8,limit=unit*6;
     const sat=x=>Math.min(1,Math.max(0,x));
@@ -178,10 +179,11 @@
     const left=Math.max(0,Math.floor(c.x-limit)),right=Math.min(w,c.x+limit);
     for(let y=Math.max(0,Math.floor(c.y-limit));y<Math.min(height,c.y+limit);y++){
       const v=(y+.5-c.y)/unit,dy=(height*.5+(pose?.y||0)-y-.5)/D;
-      const Y=cp*v,Z=-sp*v,ty=cp*dy+sp,tz=cp-sp*dy;
+      const vy=cp*v,Z=-sp*v,ayRay=cp*dy+sp,tz=cp-sp*dy;
       for(let x=left;x<right;x++){
         const u=(x+.5-c.x)/unit,dx=(w*.5+(pose?.x||0)-x-.5)/D;
-        const X=cy*u-sy*Z,z0=sy*u+cy*Z,tx=cy*dx-sy*tz,zz=sy*dx+cy*tz;
+        const vx=cy*u-sy*Z,z0=sy*u+cy*Z,axRay=cy*dx-sy*tz,zz=sy*dx+cy*tz;
+        const X=ca*vx+sa*vy,Y=ca*vy-sa*vx,tx=ca*axRay+sa*ayRay,ty=ca*ayRay-sa*axRay;
         const ax=3.39,ay=4.64,az=1.87;
         const a=tx*tx/(ax*ax)+ty*ty/(ay*ay)+zz*zz/(az*az);
         const b=X*tx/(ax*ax)+Y*ty/(ay*ay)+z0*zz/(az*az);
@@ -197,7 +199,8 @@
         let nx=eye?(px-eye[0])/.49:px/(ax*ax),ny=eye?(py-eye[1])/.49:py/(ay*ay),nz=eye?(pz-eye[2])/.49:pz/(az*az);
         const norm=1/Math.sqrt(nx*nx+ny*ny+nz*nz);
         nx*=norm;ny*=norm;nz*=norm;
-        const sx=cy*nx+sy*nz,sz=-sy*nx+cy*nz,up=cp*ny-sp*sz,front=sp*ny+cp*sz;
+        const rx=nx*ca-ny*sa,ry=nx*sa+ny*ca;
+        const sx=cy*rx+sy*nz,sz=-sy*rx+cy*nz,up=cp*ry-sp*sz,front=sp*ry+cp*sz;
         const light=sat(.79*front-.35*sx-.5*up),gloss=sat(.928*front-.18*sx-.325*up);
         let r,g,blue,mix=sat((px+2.4)*.59);
         if(eye){
@@ -234,7 +237,7 @@
   }
   // Display the saved stroke between server steps without advancing time.
   function stridePhase(w,t){
-    return w?2*Math.PI*(w[4]+t*(w[5]===2?1.03:.72)):0;
+    return w?.phase!==undefined?w.phase:w?2*Math.PI*(w[4]+t*(w[5]===2?1.03:.72)):0;
   }
   function waterPose(p,ids,b,t){
     const w=b.water,drive=w[6],swim=w[5]===2;
@@ -263,10 +266,15 @@
       const u=Math.min(1,Math.max(0,(8-x)/Math.max(1,8-tip[0]+.22*Math.max(0,-tip[0]-9.9))));
       const bend=phase-7.7*u;
       const pulse=.86+.14*Math.cos(phase*2);
-      const wave=drive*(.54+.49*u+5.25*u**3)*Math.sin(bend-.19*Math.sin(2*bend))*pulse;
+      const wave=drive*(.54+.49*u+5.25*u**3)*Math.sin(bend-.19*Math.sin(2*bend))*pulse+
+        (w.turn||0)*u*u*4.6;
       const roll=.105*drive*Math.cos(bend);
       const swing=Math.max(0,Math.sin(step)),stance=Math.max(0,-Math.sin(step));
-      const sweep=foot*drive,reach=1.5*Math.cos(step)-.16*Math.cos(3*step);
+      const sweep=foot*drive;
+      // Swing forward, then pull linearly back against the substrate.
+      const cycle=step/(2*Math.PI)%1;
+      const reach=w.reach===undefined?1.5*Math.cos(step)-.16*Math.cos(3*step):
+        w.reach*(cycle<.5?Math.cos(2*Math.PI*cycle):4*cycle-3);
       const streamline=sweep*(1.12+.11*Math.sin(bend));
       out[i]=swim?[x+1.14*Math.abs(wave)*a/5-1.84*streamline-y*roll*.48,
         y+wave-Math.sign(y)*streamline*1.42,z+y*roll+.11*wave]:
@@ -439,9 +447,9 @@
       const x=w*((i%2?.894:.095)+.032*Math.sin(i*6.71+q*9)+.013*Math.sin(t+i));
       drop(x,h*(.837-.765*q),m*(.0038+.0031*(i%4)));
     }
-    const floor=anchor(14);
+    const floor=anchor(14),nose=anchor(0);
     ctx.fillStyle='rgba(70,74,54,'+(.14-.09*water[2])+')';
-    ctx.beginPath();ctx.ellipse(floor.x+w*.076,h*.873,w*.203,h*.022,0,0,Math.PI*2);ctx.fill();
+    ctx.beginPath();ctx.ellipse((floor.x+nose.x)*.5,h*(.81+.083*(water.near??.6)),unit*10.6,h*.019,0,0,Math.PI*2);ctx.fill();
     for(let j=0;j<3;j++){
       ctx.beginPath();ctx.moveTo(0,0);
       for(let k=0;k<=60;k++){
@@ -475,7 +483,7 @@
   function greeting(ctx,w,h,head,age,still){
     const size=Math.min(w*.049,h*.064),bw=size*5.05,bh=size*2.28;
     const x=Math.max(bw*.56,Math.min(w-bw*.56,head.x-size*.35));
-    const y=Math.max(bh*.72,Math.min(h-bh*.76,head.y-Math.min(w,h)*.235));
+    const y=head.y<h*.31?head.y+Math.min(w,h)*.23:Math.max(bh*.72,Math.min(h-bh*.76,head.y-Math.min(w,h)*.235));
     ctx.save();ctx.globalCompositeOperation='source-over';
     ctx.globalAlpha=still?1:Math.min(1,age*6,(2.8-age)*3);
     ctx.translate(x,y+(still?0:size*.1*Math.sin(age*5)));
@@ -492,6 +500,15 @@
   function draw(canvas,body,camera,xray,pose=null){
     const ctx=canvas.getContext('2d'),B=root.AriMorphogenesis,M=root.AriMechanogenesis;
     const {g,p:base,net,organ}=pose||B.geometry(body);
+    const travel=pose?.travel;
+    if(travel&&body.water&&!xray&&!pose?.muscles){
+      const [lane,lift,near,heading,phase]=travel.pose;
+      const motor=body.water.slice();
+      motor[2]=lift;motor[6]*=travel.stroke;
+      motor.phase=phase*Math.PI*2;motor.turn=travel.turn;motor.near=near;
+      motor.reach=travel.reach;
+      body={...body,water:motor};
+    }
     const water=!xray&&!pose?.muscles&&body.water;
     const p=water?waterPose(base,net.ids,body,pose?.seconds||0):base;
     const w=canvas.width,h=canvas.height,N=w*h;
@@ -502,12 +519,30 @@
     const anatomical=body.axolotl===57&&body.anchors?.length===21;
     if(anatomical)center[0]+=1.15;
     const scale=Math.min(w*(anatomical?.417:.46),h*(anatomical?.64:.75))/radius*(pose?.fit??1);
+    // Turn about the dorsal axis, independently of the inspection camera.
+    const ca=Math.cos(camera.heading||0),sa=Math.sin(camera.heading||0);
+    const rotate=v=>{
+      const x=v[0]-center[0],y=v[1]-center[1];
+      return [(ca*x-sa*y)*scale,(sa*x+ca*y)*scale,(v[2]-center[2])*scale];
+    };
+    // Place the planted near foot on the sand, independent of viewport ratio.
+    let bedOffset=0;
+    if(travel&&water&&body.anchors?.length===21&&camera.zoom===1){
+      const [,lift,near]=travel.pose;
+      const contact=Math.max(0,1-lift*4);
+      if(contact){
+        const feet=body.anchors.slice(10,14).filter(i=>base[i]).map(i=>
+          root.AriLife3D.orbitPoint(rotate(base[i]),camera,w,h).y);
+        if(feet.length)bedOffset=contact*(h*(.807+.083*near)-Math.max(...feet)-scale*1.2-(pose?.y||0));
+      }
+    }
+    if(bedOffset)pose={...pose,y:(pose.y||0)+bedOffset};
     const project=v=>{
-      const q=root.AriLife3D.orbitPoint(v.map((x,k)=>(x-center[k])*scale),camera,w,h);
+      const q=root.AriLife3D.orbitPoint(rotate(v),camera,w,h);
       return {...q,x:q.x+(pose?.x||0),y:q.y+(pose?.y||0)};
     };
     const points=net.ids.map(i=>{
-      const q=root.AriLife3D.orbitPoint(p[i].map((x,k)=>(x-center[k])*scale),camera,w,h);
+      const q=root.AriLife3D.orbitPoint(rotate(p[i]),camera,w,h);
       return {...q,x:q.x+(pose?.x||0),y:q.y+(pose?.y||0),i,k:B.kind(g[i]),r:q.scale*M.radius(g[i])*scale};
     }).sort((a,b)=>b.z-a.z);
     ctx.clearRect(0,0,w,h);
@@ -625,7 +660,7 @@
   // state, and stop rendering when the verified endpoint has been reached.
   function liveSurface(canvas,{lab,surface,resetButton,muscles=false}){
     const camera=root.AriLife3D.initialCamera();
-    let repaint=null,seconds=0,tap=null;
+    let repaint=null,seconds=0,tap=null,clockStart=0;
     const target=surface||canvas;
     let helloStart=-Infinity,helloPending=!lab&&!muscles,lastHello=false,color=null;
     function greet(){helloPending=true;dirty=true;}
@@ -650,6 +685,7 @@
         const g=root.AriMorphogenesis.decode(b),M=root.AriMechanogenesis;
         current={tick:state.tick,seed:state.seed,g,net:{ids:M.ids(g)},p:M.read(g,b.mech).p,organ:root.AriOrganogenesis.read(g,b.org)};
         current.water=b.water;current.face=b.face;current.skin=readSkin(g,b,current.net.ids);
+        clockStart=now- Math.max(0,Date.now()-state.updatedAt);
         start=now;finished=false;dirty=true;
       }
       if(helloPending){helloPending=false;helloStart=now;}
@@ -666,10 +702,10 @@
       const p=f===1?current.p:current.p.map((v,i)=>old.p[i]?v.map((x,k)=>blend(old.p[i][k],x)):v);
       const pos=k=>blend(old?.organ.h[k]??current.organ.h[k],current.organ.h[k]);
       const follow=Math.max(0,Math.min(1,2-camera.zoom));
-      const x=lab?0:width*.14*follow*Math.tanh(pos(0)/3);
+      let x=lab?0:width*.14*follow*Math.tanh(pos(0)/3);
       const clearance=blend(old?.water?.[2]??b.water?.[2]??0,b.water?.[2]??0);
       const walking=blend(old?.water?.[5]===1?1:0,b.water?.[5]===1?1:0);
-      const y=(lab?0:height*(-.014+.052*follow*Math.tanh(pos(1)/3)))+
+      let y=(lab?0:height*(-.014+.052*follow*Math.tanh(pos(1)/3)))+
         (b.water&&!muscles?height*follow*(.103-.17*clearance+.077*walking):0);
       const skin=f===1?current.skin:current.skin.map((v,i)=>blend(old.skin[i]??v,v));
       const face=current.face?.map((v,i)=>blend(old?.face?.[i]??v,v));
@@ -679,7 +715,22 @@
       color=!color||reduced?targetColor:color.map((v,k)=>v+.26*(targetColor[k]-v));
       if(hello&&!reduced&&face&&age<.8)face[5]=Math.max(face[5],.65*Math.sin(age*Math.PI*2.5)**2);
       const viewCamera=b.water&&!muscles?{...camera,pitch:camera.pitch+.38}:camera;
-      repaint=draw(canvas,b,viewCamera,false,{...current,seconds,hello:hello?age:-1,still:reduced,tint:color,tap:reduced?null:tap,face,muscles,skin,p,x,y,fit:muscles?(lab?.92:.71):lab?.81:.72});
+      const elapsed=reduced?0:Math.max(0,(now-clockStart)/1000);
+      const travel=!muscles&&b.tank&&root.AriMorphogenesis.tankPose(state,elapsed);
+      let fit=muscles?(lab?.92:.71):lab?.81:.72;
+      if(travel){
+        const [lane,lift,near,heading]=travel.pose;
+        const r=Math.min(1,height/width*1.55);
+        fit=(.455+.113*near)*(1+(1-follow)*.14);
+        const span=.98-fit*.95*r;
+        travel.reach=Math.min(2.5,span*.099*width/(4*.74*fit*Math.min(.417*width,.64*height)/16));
+        x=width*follow*span*(lane-.5);
+        y=height*follow*(.195-.43*lift+.045*(near-.5));
+        viewCamera.heading=Math.PI*heading;
+        viewCamera.yaw+=.36-.11*Math.cos(viewCamera.heading);
+        viewCamera.pitch+=.44*(1-lift)+.21*Math.sin(heading*Math.PI);
+      }
+      repaint=draw(canvas,b,viewCamera,false,{...current,seconds,travel,hello:hello?age:-1,still:reduced,tint:color,tap:reduced?null:tap,face,muscles,skin,p,x,y,fit});
       previous=now;dirty=false;finished=t===1;
       if(finished)old=null;
     }

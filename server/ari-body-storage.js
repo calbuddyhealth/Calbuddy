@@ -17,7 +17,7 @@ export function packState(s){
   if(storageBytes(s)<=(s.live.body.axolotl===57?32000:54000))return s;
   const b=s.live.body,raw=Buffer.from(JSON.stringify(b));
   if(raw.length>maxOutputLength)throw Error('Body exceeds decoder bound');
-  const body={codec:'zlib1',bytes:raw.length,data:deflateSync(raw,{level:b.digits?5:b.water?4:3}).toString('base64')};
+  const body={codec:'zlib1',bytes:raw.length,data:deflateSync(raw,{level:b.tank?6:b.digits?5:b.water?4:3}).toString('base64')};
   const row={...s,live:{...s.live,body}};
   if(storageBytes(row)>limit)throw Error('Snapshot exceeds storage bound');
   return row;

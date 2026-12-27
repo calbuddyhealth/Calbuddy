@@ -44,5 +44,12 @@ export function sharedStep(s,options={}){
   }
   const next=L.step(s,options);
   next.live.gait51={v:51,uses:Math.min(1e7,(s.live.gait51?.uses||0)+Number(used)),last:used};
+  if(s.live.body.tank&&next.live.body.water){
+    const travel=globalThis.AriMorphogenesis.tankPose(s,(next.updatedAt-s.updatedAt)/1000);
+    if(travel){
+      if(next.live.body===s.live.body)next.live.body={...next.live.body};
+      next.live.body.tank=travel.pose;
+    }
+  }
   return next;
 }
