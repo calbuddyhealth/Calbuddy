@@ -52,6 +52,22 @@
   // to glass, facing (0 right, 1 left), and fractional stroke. The tank is
   // a local frame within the existing resource map. Never credit a second
   // harvest, distance or energy transaction for travel in this frame.
+  // The four ecological sectors project into shallow feeding zones.
+  // Positions describe the body lane at which the jaw reaches the patch.
+  function feedingZones(s){
+    const eco=root.AriLifeRuntime.ecology(s);
+    const period=s.live.remaining&&s.live.challenge==='shift'?12:eco.period;
+    const rich=(s.seed+Math.floor((s.tick+1)/period))%4;
+    return [[.85,.10,.72],[.66,.46,.27],[.15,.08,.38],[.34,.50,.80]].map(([x,y,z],i)=>{
+      const patch=eco.patches[i];
+      return {i,x,y,z,facing:x>.5?0:1,stock:patch.available,
+        signal:patch.available*patch.fertility*(rich===i?1:.24)};
+    });
+  }
+  function inReach([x,y,z,h],zone){
+    return Math.abs(h-zone.facing)<.22&&
+      Math.hypot((x-zone.x)/.105,(y-zone.y)/.17,(z-zone.z)/.25)<=1;
+  }
   function tankPose(s,elapsed){
     const l=s.live,b=l.body,w=b.water;
     if(!w||!b.tank)return null;
@@ -70,6 +86,27 @@
       return finish('rest');
     }
     const seekAir=w[1]<.42,seekFood=s.energy<.56&&b.face?.[0]<4;
+    if(!seekAir&&b.face&&l.eco&&!l.remaining&&!l.comm?.trial){
+      const zones=feedingZones(s).filter(q=>q.stock>0&&(swim||q.y<.17));
+      const score=q=>q.signal/(1+.45*Math.hypot(q.x-x,q.y-y,q.z-z));
+      const goal=zones.sort((a,b)=>score(b)-score(a))[0];
+      if(goal&&(s.energy<.82||l.reserve<.22||l.lastChoice===goal.i)){
+        const delta=goal.facing-heading,rotation=Math.abs(delta)*(swim?1.12:1.52);
+        if(time<rotation){
+          const u=time/rotation;
+          heading+=delta*smooth(u);phase+=time*.55;
+          return finish('turn',.64,Math.sign(delta)*Math.sin(Math.PI*u));
+        }
+        heading=goal.facing;
+        const dy=swim?goal.y-y:-y;
+        const distance=Math.hypot(goal.x-x,dy,goal.z-z);
+        const duration=distance/speed;
+        const u=duration?clamp((time-rotation)/duration):1;
+        x+=(goal.x-x)*u;y+=dy*u;z+=(goal.z-z)*u;
+        phase+=rotation*.55+Math.min(duration,time-rotation)*(swim?.92:.74);
+        return u===1?finish('feed-ready'):finish(swim?'forage':'walk',.8);
+      }
+    }
     let left=time;
     // Each bounded bout chooses cover, open water, or a sensed patch.
     // Identical snapshots and elapsed times yield the same route on all clients.
@@ -715,5 +752,5 @@
   }
   function setLimit(b,limit){return LIMITS.includes(limit)?{...b,limit}:b;}
   function isolate(b,k){return [2,3,4,5,6,7].includes(k)?{...b,isolation:k,remaining:12}:{...b,isolation:0,remaining:0};}
-  root.AriMorphogenesis=Object.freeze({W,MAX,LIMITS,bindAnatomy,tankPose,digitMotor,digitGrip,aquatic,breathe,ventilate,setLimit,names,adj,decode,kind,signal,seed,hydrate,geometry,inspect,capabilities,develop,isolate,corridors});
+  root.AriMorphogenesis=Object.freeze({W,MAX,LIMITS,bindAnatomy,tankPose,feedingZones,inReach,digitMotor,digitGrip,aquatic,breathe,ventilate,setLimit,names,adj,decode,kind,signal,seed,hydrate,geometry,inspect,capabilities,develop,isolate,corridors});
 })(globalThis);
