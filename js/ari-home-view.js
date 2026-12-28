@@ -1,11 +1,41 @@
 (function(root){
   'use strict';
-  // Homepage-only R73 surface. Derive joint limits from the public
+  // Homepage-only R74 surface. Derive joint limits from the public
   // snapshot without updating the shared gait, clock or storage.
   // Soft union of projected cell volumes. Both layers share the same XYZ
   // points, cell IDs, radius, projection, excitation and orbit transform.
   // Cell anchors come from the saved body. The membranes, digits and facial
   // features are attached surface geometry, not extra simulated cells.
+  // Shared by WebGL and the canvas fallback. No independent clock.
+  function rootFan(root,s,j,n,time,w,gills,seal){
+    const {sin,cos,PI}=Math;
+    const stroke=gills?.[n]||0,flow=w?.[6]||0,need=1-(w?.[1]??1);
+    const phi=time*(3.03+.08*n)-.61*j+.23*sin(time*1.5+n);
+    const flick=stroke*(1+need)*Math.max(0,cos(.89*time-2.4+.22*sin(time)))**32;
+    const span=[4.52,4.36,2.21][j],rise=[1.19,3.47,5.29][j];
+    const length=1+.027*(seal||0)+.023*sin(n*37);
+    function fan(t,v=0){
+      const lag=stroke*(1+.52*need)*sin(phi-1.56*t),arc=sin(PI*t);
+      const back=2.68-.72*j+flow*1.58*t+.6*flick-.58*lag;
+      return [root[0]-back*t+.36*v,
+        root[1]+s*((span*length+.42*lag-.53*flick-.38*flow*t)*t+.55*arc-(.11+.42*j)*v),
+        root[2]+(rise*length+.47*lag+.62*flick)*t-.47*arc+(1.02-.32*j)*v];
+    }
+    fan.feathers=draw=>{
+      for(let m=0;m<39;m++)for(const dir of [-1,1]){
+        const t=.15+.021*m+.006*sin(m*21+n),f=sin(phi+dir*m*.46+n);
+        const amp=dir*(dir<0&&!j ? .71:1)*(1.61+.52*sin(41*m+dir+n)+.26*f*stroke+.16*sin(m*1.18+n))*sin(PI*t)**.65;
+        const curl=.038+.093*sin(m*9+dir)+.06*f+.057*flow;
+        const path=[];
+        for(let i=0;i<=4;i++){
+          const u=i*.25;
+          path.push(fan(t+u*curl+u*u*.077,amp*u*(1+.23*sin(u*6+f+dir+m*.59))));
+        }
+        draw(path);
+      }
+    };
+    return fan;
+  }
   function anatomy(ctx,anchors,p,organ,skin,project,scale,camera,points,gills,water,digits,rest,rig,secondsForPose=0){
     if(anchors?.length!==21||anchors.some(i=>!p[i]))return null;
     const cell=n=>p[anchors[n]],head=cell(0),jaw=cell(1);
@@ -72,7 +102,7 @@
         const u=j/24,arch=Math.sin(Math.PI*u),a=hx+(hip[0]-hx)*u;
         const y=hy+(hip[1]-hy)*u+arch*drive*Math.sin(phase-3.4*u);
         const z=hz+(hip[2]-hz)*u-.44*arch-.24*arch*visit;
-        const radius=1.31+.5*arch+.16*u+breath*arch-.18*visit;
+        const radius=1.31+.5*arch+.16*u+breath*arch-.18*visit-.1*Math.exp(-155*(u-.164)**2);
         trunk.push([a,y,z]);
         inject([a,y,z],u<.5?0:14,radius,1,[8-15*u,0,.35],true);
       }
@@ -197,54 +227,23 @@
         for(let j=0;j<3;j++){
           const near=s*Math.cos(camera.heading||0)>.43;
           ctx.globalCompositeOperation=(water?.screen?near:Math.cos(camera.pitch)*Math.cos(camera.yaw)>.08)?'source-over':'destination-over';
-          const n=4+k*3+j,[x,y,z]=cell(n),seal=skin[anchors[n]];
-          const stroke=gills?.[n]||0;
-          // The three stalks lag one another. Distal filaments bend more
-          // than their base and follow the saved local ventilation amplitude.
-          const phase=seconds*(3.21+.12*k)-j*.58+k*.25+.32*Math.sin(seconds*1.6+j+k);
-          const sweep=stroke*(Math.sin(phase)+.34*Math.sin(2*phase));
-          // Each branch curves in the local gill plane, with a bend
-          // that lags the ventilating base and the oncoming flow.
-          const spread=[4.42,4.04,2.2][j],rise=[2.12,3.71,5.69][j];
-          const fan=(t,v=0)=>{
-            const lag=stroke*Math.sin(phase-t*1.64),arc=Math.sin(t*Math.PI);
-            const back=water?.[6]||0;
-            const Y=3.18+spread*t+.39*arc+lag*t*.52;
-            const Z=-1.65+j*1.38+rise*t-.45*arc+.42*lag*t;
-            return project([hx-2.39+.48*j-(3.95-1.81*j+back*1.48+.33*Math.sin(n))*t+.17*(x-hx)+sweep*t*t+.38*v,
-              hy+s*(Y-v*(.13+.37*j)+.035*(Math.abs(y-hy)-4)),
-              hz+Z+v*(1-.27*j)+.12*z*t]);
-          };
-          // Paint in depth order even when the far gill is behind the skull.
+          const n=4+k*3+j;
+          const origin=[hx-2.15+.42*j,hy+s*(span+1.05),hz+1.14*(j-1)];
+          const fan=rootFan(origin,s,j,n,seconds,water,gills,skin[anchors[n]]);
+          const stem=Array.from({length:15},(_,m)=>project(fan(m/14)));
           const branch=()=>{
-            // Draw complete tapered sections before the next lighting pass.
-            const stem=Array.from({length:15},(_,m)=>fan(m/14));
-            const line=(v,color)=>{
-              for(let m=0;m<14;m++)path([stem[m],stem[m+1]],color,unit*v*(.66-.038*m));
-            };
-            if(behind){line(.27,'#ffd4c9');line(.64,'#efb6b6');line(1,'#cb7584');}
-            else{line(1,'#cb7584');line(.64,'#efb6b6');line(.27,'#ffd4c9');}
+            for(let i=0;i<14;i++)path([stem[i],stem[i+1]],i<3?'#f8dbce':i<7?'#ef9aa2':'#da657d',unit*(.84-.054*i));
           };
           const behind=ctx.globalCompositeOperation==='destination-over';
           if(behind)branch();
-          // Batch the moving filaments by pigment and depth band.
-          const pigments=['#a5496489','#ee9fadae','#ffccc5bd','#cf758899'];
-          for(let layer=0;layer<8;layer++){
-            ctx.beginPath();
-            for(let m=layer;m<72;m+=8){
-              const t=.105+m*.0122+.006*Math.sin(m*49+j),root=fan(t);
-              for(const dir of [-1,1]){
-                const curl=Math.sin(phase*1.26+m*1.7+j+dir)*stroke;
-                const length=(1.02+.29*Math.sin(17*m+dir+j)+.18*seal)*Math.sin(t*Math.PI)**.6;
-                const v=dir*length*(1.05+.37*curl+.09*Math.cos(n*3));
-                const mid=fan(t+.04*Math.cos(m*7),v*.54),tip=fan(t+.07+.09*curl+.056*Math.cos(4*m+dir),v);
-                ctx.moveTo(root.x,root.y);
-                ctx.bezierCurveTo(mid.x,mid.y,tip.x+.46*unit*curl,tip.y+.22*unit*Math.cos(3*m+dir),tip.x,tip.y);
-              }
-            }
-            ctx.lineWidth=unit*.112;ctx.strokeStyle='#cf627138';ctx.stroke();
-            ctx.lineWidth=unit*(.049-.002*layer);ctx.strokeStyle=pigments[layer%4];ctx.stroke();
-          }
+          ctx.beginPath();
+          fan.feathers(points=>{
+            const [a,b,,c,d]=points.map(p=>project(p));
+            ctx.moveTo(a.x,a.y);
+            ctx.bezierCurveTo(b.x,b.y,c.x,c.y,d.x,d.y);
+          });
+          ctx.lineWidth=unit*.14;ctx.strokeStyle='#df657a61';ctx.stroke();
+          ctx.lineWidth=unit*.065;ctx.strokeStyle='#bd385ba3';ctx.stroke();
           if(!behind)branch();
           ctx.globalCompositeOperation='destination-over';
         }
@@ -757,7 +756,7 @@
       return {...q,x:q.x+(pose?.x||0),y:q.y+(pose?.y||0)};
     };
     if(natural&&anatomical&&travel&&!pose.lab&&root.AriAxolotlGL){
-      const mesh=root.AriAxolotlGL.render(canvas,body,pose,p,camera,center,scale,project);
+      const mesh=root.AriAxolotlGL.render(canvas,body,pose,p,camera,center,scale,project,rootFan);
       if(mesh){
         masks.set(canvas,{width:w,height:h,hit:mesh.hit});
         freshwater(ctx,w,h,pose.seconds,body,p,project,scale,pose.tap,mesh.tip);

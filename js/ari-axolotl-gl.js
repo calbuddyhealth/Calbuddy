@@ -1,4 +1,4 @@
-// R73. Indexed skin and appendages, driven by the shared R72 pose.
+// R74. Indexed skin and appendages, driven by the shared R72 pose.
 // Bundled into the homepage renderer. No independent clock or network I/O.
 (function(root){
 'use strict';
@@ -71,9 +71,10 @@ void main(){
     eye+=vec3(1.,.98,.94)*pow(nh,125.)+.18*pow(sat(dot(n,normalize(vec3(.45,.25,1.)))),210.);
     gl_FragColor=vec4(eye+rim*.11,1.);return;
   }else if(kind<2.5){
-    base=mix(vec3(.69,.19,.25),vec3(.99,.47,.45),q.y);thin=.83;rough=.54;
+    base=mix(skin,vec3(.88,.147,.21),smoothstep(.02,.84,q.y));thin=.83;rough=.54;
   }else if(kind<3.5){
-    base=mix(vec3(.64,.065,.14),vec3(1.,.34,.43),q.y);thin=1.;rough=.61;
+    base=mix(vec3(.65,.059,.126),vec3(1.,.24,.33),q.y);thin=1.;rough=.61;
+    alpha=1.-.58*smoothstep(.52,1.,q.y);
   }else if(kind<4.5){
     base=mix(skin,vec3(1.,.55,.48),.42);thin=.57;
   }else if(kind<5.5){
@@ -132,7 +133,7 @@ function init(){
   surface.addEventListener('webglcontextlost',()=>{state.lost=true;});
   return state;
 }
-function model(state,body,pose,p){
+function model(state,body,pose,p,rootFan){
   const {data,idx}=state;
   let count=0,index=0;
   const anchor=i=>p[body.anchors[i]],head=anchor(0),hip=anchor(14),w=body.water;
@@ -198,9 +199,10 @@ function model(state,body,pose,p){
   const seal=seals[0];
   for(let j=1;j<=32;j++){
     const t=j/32,a=sin(PI*t),neck=Math.exp(-44*t*t);
+    const fold=Math.exp(-155*(t-.164)**2)*Math.min(1,t*12);
     const tone=seals[14]*t+seal*(1-t);
-    const width=3.02+1.09*a+2.94*neck-.33*t+(breath*.18+.11*tone)*a;
-    const height=3.11+.78*a+.04*neck-.59*t+breath*.18*a+.09*seal*a;
+    const width=3.02+1.09*a+2.94*neck-.33*t+(breath*.18+.11*tone)*a-.34*fold;
+    const height=3.11+.78*a+.04*neck-.59*t+breath*.18*a+.09*seal*a-.23*fold;
     rows.push([trunk(t),width,height,-18*t,neck]);
   }
   for(let j=1;j<=42;j++){
@@ -297,28 +299,22 @@ function model(state,body,pose,p){
       tube(toe,[.196,.178,.162,.147,.136,.117,.105,.094,.075,.012],6,7);
     }
   }
-  // Independent gill fans, ventilated by the six saved branch signals.
+  // Each stalk begins just inside a vertex on the posed cheek. Keep
+  // the root fixed while the free end trails the ventilation stroke.
+  const fans=[];
   for(let k=0;k<2;k++)for(let j=0;j<3;j++){
-    const s=k?1:-1,n=4+3*k+j,stroke=body.gills?.[n]||0;
-    const phi=time*(3.13+.18*k)-.61*j+.34*k+.23*sin(time*1.5+j);
-    const length=1+.025*sin(n*37)+.027*seals[n];
-    function fan(t,v=0){
-      const lag=stroke*sin(phi-1.34*t),arc=sin(PI*t);
-      const x=-2.22+.36*j-(4.33-1.59*j+drive*1.54)*t+.9*lag*t+.43*v;
-      const y=3.04+length*[5.21,4.91,2.79][j]*t+.43*arc+.43*lag*t-(.21+.32*j)*v;
-      const z=-1.64+j*1.31+length*[1.16,3.86,5.74][j]*t-.82*arc+.62*lag*t+(1.08-.39*j)*v;
-      return skull(x,s*y,z);
-    }
-    tube(seq(14,t=>fan(t)),seq(14,t=>.428*(1-t)**.68+.012),2,10);
-    for(let m=0;m<39;m++)for(const dir of [-1,1]){
-      const t=.18+.02*m+.005*sin(m*21+n),f=sin(phi+dir*m*.46+n);
-      const amp=dir*(1.28+.37*sin(41*m+dir+n)+.24*f*stroke)*sin(PI*t)**.61;
-      // Each filament has its own root, curl and compliant tip.
-      const path=seq(4,u=>fan(t+u*(.01+.098*sin(m*9+dir)+.082*f)+u*u*.104,amp*u*(1+.26*sin(u*6+f+dir))));
-      tube(path,[.074,.061,.046,.03,.009],3,4);
-    }
+    const s=k?1:-1,n=4+3*k+j,row=20-j,col=(12-12*s+s*(3*j-3)+segments)%segments;
+    const offset=10*(ringStart+row*segments+col);
+    const root=add(data.subarray(offset,offset+3),[0,-s*.21,0]);
+    const fan=rootFan(root,s,j,n,time,w,body.gills,seals[n]);
+    fans.push(fan);
+    tube(seq(14,t=>fan(t)),seq(14,t=>.38*(1-t)**.71+.16*Math.exp(-t*12)+.014),2,10);
   }
+  // Keep stalks opaque and include the filaments in the existing fin pass.
   const opaque=index;
+  const feather=path=>tube(path,[.081,.069,.05,.029,.008],3,4);
+  for(const fan of fans)fan.feathers(feather);
+
   // A single feathered dorsal sheet grows out of the back and
   // wraps the tail. Draw last with depth testing and alpha blending.
   for(const s of [-1,1]){
@@ -336,7 +332,7 @@ function model(state,body,pose,p){
   if(index>idx.length||count*10>data.length)throw Error('Mesh capacity exceeded');
   return {count,index,opaque,tip:knots[7]};
 }
-function render(canvas,body,pose,p,camera,center,scale,project){
+function render(canvas,body,pose,p,camera,center,scale,project,rootFan){
   if(typeof document==='undefined')return null;
   let state=cache.get(canvas);
   try{
@@ -346,7 +342,7 @@ function render(canvas,body,pose,p,camera,center,scale,project){
     if(gl.isContextLost())return null;
     const start=performance.now(),w=canvas.width,h=canvas.height;
     if(surface.width!==w||surface.height!==h){surface.width=w;surface.height=h;}
-    const {count,index,opaque,tip}=model(state,body,pose,p);
+    const {count,index,opaque,tip}=model(state,body,pose,p,rootFan);
     const angle=camera.heading||0;
     gl.viewport(0,0,w,h);gl.enable(gl.DEPTH_TEST);
     gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
