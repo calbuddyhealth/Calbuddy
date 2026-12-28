@@ -126,7 +126,7 @@ function setRotatingWelcomeQuestion() {
 }
 
 function enterAriWelcomeMode() {
-  document.getElementById("ariApp")?.classList.remove("conversation-mode");
+  document.getElementById("ariApp")?.classList.remove("conversation-mode","prompt-open");
   document.getElementById("ariApp")?.classList.add("welcome-mode");
 
   ariConversationStarted = false;
@@ -139,7 +139,7 @@ function enterAriConversationMode() {
   const app = document.getElementById("ariApp");
   if (!app || app.classList.contains("conversation-mode")) return;
 
-  app.classList.remove("welcome-mode");
+  app.classList.remove("welcome-mode","prompt-open");
   app.classList.add("conversation-mode");
 }
 

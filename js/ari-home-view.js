@@ -769,6 +769,7 @@
     ctx.drawImage(c,0,0,w,h);
   }
   function freshwater(ctx,w,h,t,body,p,project,scale,tap,finTip){
+    if(ctx.canvas?.dataset?.pearl!==undefined)return;
     const water=body.water,drive=water[6],phase=stridePhase(water,t),m=Math.min(w,h);
     const anchor=n=>project(p[body.anchors[n]]),unit=scale*anchor(0).scale;
     ctx.save();

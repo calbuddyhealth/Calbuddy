@@ -80,6 +80,16 @@
     root.AriLifeRenderer?.mount(el("ariThinkingSequence"),renderState,()=>mode);
     if(root.MutationObserver&&el("ariApp"))new root.MutationObserver(()=>{if(!canSignal()){panel(false);session?.suspendSignal();}update(state);}).observe(el("ariApp"),{attributes:true,attributeFilter:["class"]});
     const hero=el("ariHero");
+    const app=el("ariApp");
+    function dismissPrompt(){
+      if(!app?.classList.contains("welcome-mode")||!app.classList.contains("prompt-open"))return;
+      app.classList.remove("prompt-open");
+      hero?.focus({preventScroll:true});
+    }
+    el("closeComposer")?.addEventListener("click",dismissPrompt);
+    document.addEventListener?.("keydown",event=>{
+      if(event.key==="Escape"&&!event.defaultPrevented&&!el("sideMenu")?.matches('[aria-hidden="false"]'))dismissPrompt();
+    });
     let press=null,held=false;
     function cancelPress(){if(press)root.clearTimeout(press.timer);press=null;}
     hero?.addEventListener("pointerdown",e=>{
@@ -104,6 +114,7 @@
       if(event.detail&&!cells&&form&&root.AriUnifiedView?.hitTest?.(form,event)===false)return;
       panel(false);
       respond(1);
+      app?.classList.add?.("prompt-open");
       el("ariInput")?.focus({preventScroll:true});
     });
     el("ariInteractToggle")?.addEventListener("click",()=>panel(el("ariInteractPanel")?.hidden));
