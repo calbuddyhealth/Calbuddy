@@ -150,10 +150,52 @@
     }
     return clamp(contact/1.8);
   }
+  // Four limbs and seven axial stations. Rebuild after growth,
+  // tissue loss or anchor replacement. No independent training/state clock.
+  function skeleton(b,p,ids,stiff,matrix){
+    const a=b.anchors;
+    if(!b.tank||a?.length!==21||a.some(i=>!p[i]))return null;
+    const zones=Array.from({length:11},()=>({bone:0,tendon:0,ligament:0,pad:0}));
+    const root=p[a[14]][0],span=Math.max(1,root-p[a[20]][0]);
+    const [lig,tendon,pad]=matrix.density;
+    for(const i of ids){
+      if(!stiff[i]&&!lig[i]&&!tendon[i]&&!pad[i])continue;
+      const x=p[i][0],y=p[i][1];
+      const region=x<4&&x> -10.5&&Math.abs(y)>3
+        ?(y>0?2:0)+(x> -3?1:0)
+        :x<=root+1?4+Math.round(6*clamp((root-x)/span)):11;
+      if(region===11)continue;
+      const z=zones[region];
+      z.bone=Math.max(z.bone,stiff[i]||0);
+      z.tendon=Math.max(z.tendon,(tendon[i]||0)/7);
+      z.ligament=Math.max(z.ligament,(lig[i]||0)/7);
+      z.pad=Math.max(z.pad,(pad[i]||0)/7);
+    }
+    for(const z of zones){
+      z.support=clamp(z.bone*(.4+.35*z.tendon+.25*z.ligament));
+      z.limit=.49-.14*z.ligament-.065*z.bone+.055*z.pad;
+    }
+    return {limbs:zones.slice(0,4),tail:zones.slice(4)};
+  }
+  // Project successive caudal links onto rest lengths and limit relative
+  // yaw. Preserve the original attachment and taper in the vertical plane.
+  function articulate(base,posed,a,rig){
+    let yaw=0;
+    for(let j=1;j<7;j++){
+      const i=a[14+j],prev=a[13+j],v=posed[i],q=posed[prev];
+      const length=Math.hypot(base[i][0]-base[prev][0],base[i][1]-base[prev][1],base[i][2]-base[prev][2]);
+      const limit=rig.tail[j].limit;
+      const delta=Math.atan2(v[1]-q[1],q[0]-v[0])-yaw;
+      yaw+=clamp(Math.atan2(Math.sin(delta),Math.cos(delta)),-limit,limit);
+      const dz=clamp(v[2]-q[2],-.4*length,.4*length);
+      const d=Math.sqrt(length*length-dz*dz);
+      posed[i]=[q[0]-d*Math.cos(yaw),q[1]+d*Math.sin(yaw),q[2]+dz];
+    }
+  }
   // One local water column per shared body. Oxygen is normalized to one
   // reservoir in both compartments. Height is clearance above the local bed.
   // [dissolved, reserve, height, stroke fatigue, phase, gait, force, uptake, use, drag]
-  function aquatic(b,pos,o,prepared,proposal,action,isolation,digits=null){
+  function aquatic(b,pos,o,prepared,proposal,action,isolation,digits=null,rig=null){
     const w=b.water;
     if(!w||!b.gills||b.anchors?.length!==21)return null;
     const root=pos[b.anchors[14]],tip=pos[b.anchors[20]];
@@ -167,11 +209,22 @@
         power+=(prepared.active[i]||0)*x*(1+.65*side*Math.sin(2*Math.PI*(phase-x)));
       }
     }
-    const drag=.16+.06*Math.sin(o.h[0]*.7+o.h[1]*.4);
+    let drag=.16+.06*Math.sin(o.h[0]*.7+o.h[1]*.4);
     const can=action!==4&&!isolation&&!prepared.spontaneous&&prepared.work>0&&proposal.attempted>0;
     const aerobic=clamp((w[1]-.08)/.32);
     const lift=can&&power>0&&aerobic>0&&w[3]<.72;
     const swim=lift&&(w[2]>0||w[3]<.22);
+    // Optional matched-stroke experiments use the same seven joint limits
+    // as Home. The shared gait omits rig and keeps its original drag.
+    if(swim&&rig){
+      const drive=clamp(power*3);
+      let supported=0;
+      for(let j=0;j<7;j++){
+        const z=rig.tail[j],bend=.56*drive*Math.abs(Math.sin(2*Math.PI*(phase-j/7)));
+        supported+=z.support*Math.min(1,z.limit/Math.max(.001,bend));
+      }
+      drag*=1-.24*clamp(supported/7)/(1+drive*drive);
+    }
     const height=swim?clamp(w[2]+Math.min(.24,power*1.6)*aerobic):0;
     // Losing power mid-stroke requires settling before foot contact.
     const walk=can&&!swim&&(w[2]===0||w[3]>=.72);
@@ -715,5 +768,5 @@
   }
   function setLimit(b,limit){return LIMITS.includes(limit)?{...b,limit}:b;}
   function isolate(b,k){return [2,3,4,5,6,7].includes(k)?{...b,isolation:k,remaining:12}:{...b,isolation:0,remaining:0};}
-  root.AriMorphogenesis=Object.freeze({W,MAX,LIMITS,bindAnatomy,tankPose,digitMotor,digitGrip,aquatic,breathe,ventilate,setLimit,names,adj,decode,kind,signal,seed,hydrate,geometry,inspect,capabilities,develop,isolate,corridors});
+  root.AriMorphogenesis=Object.freeze({W,MAX,LIMITS,bindAnatomy,skeleton,articulate,tankPose,digitMotor,digitGrip,aquatic,breathe,ventilate,setLimit,names,adj,decode,kind,signal,seed,hydrate,geometry,inspect,capabilities,develop,isolate,corridors});
 })(globalThis);
