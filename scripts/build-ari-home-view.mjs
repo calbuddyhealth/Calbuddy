@@ -1,8 +1,8 @@
-// Rebuild both homepage scripts after editing either source.
+// Rebuild homepage scripts after editing any listed source.
 // Preserve line boundaries for automatic semicolon insertion.
 import {readFileSync, writeFileSync} from 'node:fs';
 import {Script} from 'node:vm';
-for(const name of ['ari-morphogenesis','ari-home-view']){
+for(const name of ['ari-mechanogenesis','ari-morphogenesis','ari-home-view']){
   const source=readFileSync(new URL('../js/'+name+'.js',import.meta.url),'utf8');
   if(source.includes('`')||source.includes('/*'))throw Error('Multiline literals and block comments require a parser');
   const output=source.split('\n').map(s=>s.trim()).filter(s=>s&&!s.startsWith('//')).join('\n')+'\n';
