@@ -1,6 +1,6 @@
 (function(root){
   'use strict';
-  // Homepage-only R72 surface. Derive joint limits from the public
+  // Homepage-only R73 surface. Derive joint limits from the public
   // snapshot without updating the shared gait, clock or storage.
   // Soft union of projected cell volumes. Both layers share the same XYZ
   // points, cell IDs, radius, projection, excitation and orbit transform.
@@ -559,6 +559,7 @@
     if(!box.width||!box.height)return false;
     const x=Math.round((e.clientX-box.left)*w/box.width),y=Math.round((e.clientY-box.top)*h/box.height);
     const r=Math.ceil(10*w/box.width);
+    if(image.hit)return image.hit(x,y,r);
     for(let j=Math.max(0,y-r);j<=Math.min(h-1,y+r);j++)
       for(let i=Math.max(0,x-r);i<=Math.min(w-1,x+r);i++)
         if(data[4*(j*w+i)+3]>55)return true;
@@ -755,6 +756,14 @@
       const q=root.AriLife3D.orbitPoint(rotate(v),camera,w,h);
       return {...q,x:q.x+(pose?.x||0),y:q.y+(pose?.y||0)};
     };
+    if(natural&&anatomical&&travel&&!pose.lab&&root.AriAxolotlGL){
+      const mesh=root.AriAxolotlGL.render(canvas,body,pose,p,camera,center,scale,project);
+      if(mesh){
+        masks.set(canvas,{width:w,height:h,hit:mesh.hit});
+        freshwater(ctx,w,h,pose.seconds,body,p,project,scale,pose.tap,mesh.tip);
+        return;
+      }
+    }
     // Cull only hidden skin cells before projection. Inspection modes
     // and the motor system still see every cell.
     const visible=anatomical&&!xray&&!pose?.muscles&&body.anchors.every(i=>p[i])?net.ids.filter(i=>{
@@ -1024,11 +1033,11 @@
         viewCamera.heading=(viewCamera.heading||0)+clamp(dx*2)*attention*.17;
         viewCamera.pitch+=clamp(dy*2)*attention*.09;
       }
-      repaint=draw(canvas,b,viewCamera,false,{...current,screen:true,seconds,travel,still:reduced,tint:color,tap:reduced?null:tap,face,muscles,skin,p,x,y,fit});
+      repaint=draw(canvas,b,viewCamera,false,{...current,lab,screen:true,seconds,travel,still:reduced,tint:color,tap:reduced?null:tap,face,muscles,skin,p,x,y,fit});
       previous=now;dirty=false;finished=t===1;
       if(finished)old=null;
     }
-    return {render,dispose(){target.removeEventListener?.("pointermove",track);target.removeEventListener?.("ari-attention",listen);target.removeEventListener?.("pointerdown",ripple);}};
+    return {render,dispose(){root.AriAxolotlGL?.release(canvas);masks.delete(canvas);target.removeEventListener?.("pointermove",track);target.removeEventListener?.("ari-attention",listen);target.removeEventListener?.("pointerdown",ripple);}};
   }
   root.AriUnifiedView=Object.freeze({draw,liveSurface,expression,hitTest});
 })(globalThis);
