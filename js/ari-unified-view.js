@@ -149,7 +149,7 @@
         }
         // Three separately anchored, tapered and feathered gills per side.
         for(let j=0;j<3;j++){
-          const near=s*Math.cos(camera.heading||0)>=-.03;
+          const near=s*Math.cos(camera.heading||0)>.29;
           ctx.globalCompositeOperation=(water?.screen?near:Math.cos(camera.pitch)*Math.cos(camera.yaw)>.08)?'source-over':'destination-over';
           const n=4+k*3+j,[x,y,z]=cell(n),seal=skin[anchors[n]];
           const stroke=gills?.[n]||0;
@@ -157,7 +157,7 @@
           // than their base and follow the saved local ventilation amplitude.
           const phase=seconds*(3.21+.12*k)-j*.58+k*.25+.32*Math.sin(seconds*1.6+j+k);
           const sweep=stroke*(Math.sin(phase)+.34*Math.sin(2*phase));
-          const x0=hx+(water?.screen?-2.38+j*.82:-1.77+j*.84),y0=hy+s*(water?.screen?2.68+.27*j:2.9+.29*j);
+          const x0=hx+(water?.screen?-2.95+j*.87:-1.77+j*.84),y0=hy+s*(water?.screen?3.78+.45*j:2.9+.29*j);
           const dx=(water?.screen?-5.03+j*1.18:-4.15+j*1.86)+.20*(x-hx),dy=s*(2.75+(j===1?1.11:.12)+.18*Math.abs(y-hy));
           const gill=(t,side=0)=>{
             const arc=Math.sin(t*Math.PI),lag=stroke*Math.sin(phase-t*1.2);
@@ -224,23 +224,23 @@
     const ids=body.anchors,h=p[ids[0]],jaw=p[ids[1]];
     if(!h||!jaw)return;
     const face=pose?.face||body.face||[4,0,0,0,0,0,0];
-    const open=face[5],c=project([h[0]+1.32,h[1],h[2]-.14]);
+    const natural=Boolean(pose?.screen&&pose.rig&&pose.tint);
+    const open=face[5],c=project([h[0]+(natural ? .74 : 1.32),h[1],h[2]-.14]);
     const {width:w,height:height,data}=image;
     const ca=Math.cos(camera.heading||0),sa=Math.sin(camera.heading||0);
     const cy=Math.cos(camera.yaw),sy=Math.sin(camera.yaw),cp=Math.cos(camera.pitch),sp=Math.sin(camera.pitch);
-    const unit=c.scale*scale,D=Math.min(w,height)*2.8,limit=unit*6;
+    const unit=c.scale*scale,D=Math.min(w,height)*2.8,limit=unit*(natural ? 7.6 : 6);
     const sat=x=>Math.min(1,Math.max(0,x));
     const time=pose?.seconds||0;
     const blink=pose?.screen||pose?.still?0:Math.min(1,Math.max(0,1.5-Math.min(...[2.1,8.4,16.6].map(t=>Math.abs(time%21-t)))/.134));
-    const natural=Boolean(pose?.screen&&pose.rig&&pose.tint);
-    const eyeRadius=natural ? .34 : .49;
+    const eyeRadius=natural ? .392 : .49;
     const eyes=[-1,1].map((side,k)=>{
       const i=ids[2+k],v=p[i]||h;
-      if(natural)return [1.16+.05*(v[0]-h[0]),side*3.65+.04*(v[1]-h[1]),.78+.035*(v[2]-h[2]),side];
+      if(natural)return [2.72+.05*(v[0]-h[0]),side*4.48+.04*(v[1]-h[1]),1.22+.035*(v[2]-h[2]),side];
       return [1.52+.08*(v[0]-h[0]),side*2.76+.09*(v[1]-h[1]),1.29+.07*(v[2]-h[2]),side];
     });
     const lipHeight=(pose?.screen ? .33 : 1.09)+.06*(jaw[2]-h[2]);
-    const halfHeight=natural ? unit*3.25 : limit;
+    const halfHeight=natural ? unit*4.15 : limit;
     const left=Math.max(0,Math.floor(c.x-limit)),right=Math.min(w,c.x+limit);
     for(let y=Math.max(0,Math.floor(c.y-halfHeight));y<Math.min(height,c.y+halfHeight);y++){
       const v=(y+.5-c.y)/unit,dy=(height*.5+(pose?.y||0)-y-.5)/D;
@@ -249,11 +249,26 @@
         const u=(x+.5-c.x)/unit,dx=(w*.5+(pose?.x||0)-x-.5)/D;
         const vx=cy*u-sy*Z,z0=sy*u+cy*Z,axRay=cy*dx-sy*tz,zz=sy*dx+cy*tz;
         const X=ca*vx+sa*vy,Y=ca*vy-sa*vx,tx=ca*axRay+sa*ayRay,ty=ca*ayRay-sa*axRay;
-        const ax=natural?3.94:3.39,ay=4.64,az=natural?1.57:1.87;
-        const a=tx*tx/(ax*ax)+ty*ty/(ay*ay)+zz*zz/(az*az);
-        const b=X*tx/(ax*ax)+Y*ty/(ay*ay)+z0*zz/(az*az);
-        const d=b*b-a*(X*X/(ax*ax)+Y*Y/(ay*ay)+z0*z0/(az*az)-1);
+        const ax=natural?5.02:3.39,ay=natural?5.84:4.64,az=natural?2.18:1.87;
+        // Drop the tip of the muzzle gently below the crown.
+        const slope=natural ? .068 : 0;
+        const Zs=z0+slope*X,Zt=zz+slope*tx;
+        const a=tx*tx/(ax*ax)+ty*ty/(ay*ay)+Zt*Zt/(az*az);
+        const b=X*tx/(ax*ax)+Y*ty/(ay*ay)+Zs*Zt/(az*az);
+        const d=b*b-a*(X*X/(ax*ax)+Y*Y/(ay*ay)+Zs*Zs/(az*az)-(natural?1.25:1));
         let t=d>=0?(Math.sqrt(d)-b)/a:-1e5,eye=null;
+        if(natural&&d>=0){
+          // A rounded, broad muzzle with full cheeks. Start on a conservative
+          // outer ellipsoid and follow the near ray to the convex surface.
+          for(let j=0;j<6;j++){
+            const x=(X+t*tx)/ax,y=(Y+t*ty)/ay,z=(Zs+t*Zt)/az;
+            const f=x*x*(.42+.58*x*x)+y*y*(.65+.35*y*y)+z*z-1;
+            if(f<.0003)break;
+            const df=x*(.84+2.32*x*x)*tx/ax+y*(1.3+1.4*y*y)*ty/ay+2*z*Zt/az;
+            if(df<=0||j===5){t=-1e5;break;}
+            t-=f/df;
+          }
+        }
         for(const e of eyes){
           const rx=X-e[0],ry=Y-e[1],rz=z0-e[2],aa=1+dx*dx+dy*dy;
           const bb=rx*tx+ry*ty+rz*zz,dd=bb*bb-aa*(rx*rx+ry*ry+rz*rz-eyeRadius*eyeRadius);
@@ -262,12 +277,17 @@
         if(t< -10)continue;
         const i=4*(x+y*w),px=X+t*tx,py=Y+t*ty,pz=z0+t*zz;
         let nx=eye?(px-eye[0])/eyeRadius:px/(ax*ax),ny=eye?(py-eye[1])/eyeRadius:py/(ay*ay),nz=eye?(pz-eye[2])/eyeRadius:pz/(az*az);
+        if(natural&&!eye){
+          nz=(pz+slope*px)/(az*az);
+          nx=nx*(.42+1.16*(px/ax)**2)+slope*nz;
+          ny*=.65+.70*(py/ay)**2;
+        }
         const norm=1/Math.sqrt(nx*nx+ny*ny+nz*nz);
         nx*=norm;ny*=norm;nz*=norm;
         const rx=nx*ca-ny*sa,ry=nx*sa+ny*ca;
         const sx=cy*rx+sy*nz,sz=-sy*rx+cy*nz,up=cp*ry-sp*sz,front=sp*ry+cp*sz;
         const light=sat(.79*front-.35*sx-.5*up),gloss=sat(.928*front-.18*sx-.325*up);
-        let r,g,blue,mix=sat((px+2.4)*.59);
+        let r,g,blue,mix=natural?sat((px+4.2)*.49):sat((px+2.4)*.59);
         if(eye){
           // Deep umber eyes with a small moving pupil and soft catchlights.
           const gx=.36+face[1]*.33+(pose?.still?0:.05*Math.sin(time*1.8)),gy=eye[3]*.35+face[2]*.33;
@@ -283,12 +303,14 @@
           }
         }else if(natural){
           if(!data[i+3])mix=1;
-          const jawline=pz+.31+.012*py*py+.05*open;
-          const arc=sat(3.36-Math.abs(py));
-          const gap=.032+open*.29*arc;
-          const seam=px>1.55?sat((gap-Math.abs(jawline))*unit+.52)*arc:0;
-          const pore=px>3.3?sat(1-6*Math.hypot(px-3.53,Math.abs(py)-1.19,pz-.56)):0;
-          skinColor(data,i,pose.tint,px+9,py,pz,light,14*gloss**14-55*pore,mix);
+          const jawline=pz+.57-.038*Math.cos(py*1.48)+.12*open;
+          const arc=sat(5.14-Math.abs(py));
+          const gap=.045+open*.38*arc;
+          const seam=px>1.25?sat((gap-Math.abs(jawline))*unit+.52)*arc:0;
+          const pore=px>4?sat(1-4.8*Math.hypot(Math.abs(py)-1.86,pz-.54)):0;
+          const lip=px>1.25?arc*sat(1-Math.abs(Math.abs(jawline)-gap-.11)/.20):0;
+          const socket=px>1?sat(1-1.22*Math.hypot(px-2.72,Math.abs(py)-4.48,pz-1.22)):0;
+          skinColor(data,i,pose.tint,px+9,py,pz,light,14*gloss**14-85*pore+19*lip-48*socket,mix);
           data[i]+=(50-data[i])*seam;
           data[i+1]+=(32-data[i+1])*seam;
           data[i+2]+=(37-data[i+2])*seam;
