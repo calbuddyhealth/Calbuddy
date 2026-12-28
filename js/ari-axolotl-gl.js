@@ -1,4 +1,4 @@
-// R75. Indexed skin and appendages, driven by the shared R72 pose.
+// R76. Indexed skin and appendages, driven by the shared R72 pose.
 // Bundled into the homepage renderer. No independent clock or network I/O.
 (function(root){
 'use strict';
@@ -339,7 +339,7 @@ function model(state,body,pose,p,rootFan){
   if(index>idx.length||count*10>data.length)throw Error('Mesh capacity exceeded');
   return {count,index,opaque,tip:knots[7]};
 }
-function render(canvas,body,pose,p,camera,center,scale,project,rootFan){
+function render(canvas,body,pose,p,camera,center,scale,project,rootFan,bend){
   if(typeof document==='undefined')return null;
   let state=cache.get(canvas);
   try{
@@ -350,6 +350,7 @@ function render(canvas,body,pose,p,camera,center,scale,project,rootFan){
     const start=performance.now(),w=canvas.width,h=canvas.height;
     if(surface.width!==w||surface.height!==h){surface.width=w;surface.height=h;}
     const {count,index,opaque,tip}=model(state,body,pose,p,rootFan);
+    if(bend)for(let k=0;k<count*10;k+=10)bend(data,k,true);
     const angle=camera.heading||0;
     gl.viewport(0,0,w,h);gl.enable(gl.DEPTH_TEST);
     gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
@@ -372,7 +373,7 @@ function render(canvas,body,pose,p,camera,center,scale,project,rootFan){
     // Read the deformed mesh on a tap only. Avoid a GPU readback per frame.
     const hit=(x,y,r)=>{
       const points=[];
-      const get=i=>points[i]??(points[i]=project([data[i*10],data[i*10+1],data[i*10+2]]));
+      const get=i=>points[i]??(points[i]=project([data[i*10],data[i*10+1],data[i*10+2]],true));
       const edge=(a,b)=>(b.x-a.x)*(y-a.y)-(b.y-a.y)*(x-a.x);
       for(let j=0;j<index;j+=3){
         const a=get(idx[j]),b=get(idx[j+1]),c=get(idx[j+2]);

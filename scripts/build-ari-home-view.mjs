@@ -39,7 +39,7 @@ function compact(code){
     next.set(scope,i);
     const entries=Object.entries(scope.bindings).sort((a,b)=>b[1].references-a[1].references);
     for(const [name,binding] of entries){
-      if(name.length<=2||!binding.constant||['root','rootFan','model','pose','travel','feeding','limbPose','waterPose'].includes(name))continue;
+      if(name.length<=2||!binding.constant||['root','rootFan','model','pose','travel','feeding','limbPose','waterPose','swimStep','spineMap'].includes(name))continue;
       const {identifier,path,referencePaths}=binding;
       if(path.isPattern()||path.parent.shorthand||path.node.id?.type?.endsWith('Pattern')||referencePaths.some(p=>p.parent.shorthand))continue;
       const ids=[identifier,...referencePaths.map(p=>p.node)];
@@ -79,6 +79,7 @@ for(const name of ['ari-organogenesis','ari-form','ari-life-3d','ari-communicati
   const source=readFileSync(new URL('../js/'+name+'.js',import.meta.url),'utf8');
   if(source.includes('`')||source.includes('/*'))throw Error('Multiline literals and block comments require a parser');
   let output=source.split('\n').map(s=>s.trim()).filter(s=>s&&!s.startsWith('//')).join('\n')+'\n';
+  if(['ari-morphogenesis','ari-form','ari-mechanogenesis'].includes(name))output=compact(output);
   if(name==='ari-home-view'){
     const mesh=readFileSync(new URL('../js/ari-axolotl-gl.js',import.meta.url),'utf8');
     output=mesh.split('\n').map(s=>s.trim()).filter(s=>s&&!s.startsWith('//')).join('\n')+'\n'+output;

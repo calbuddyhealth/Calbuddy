@@ -1,6 +1,6 @@
 (function(root){
   'use strict';
-  // Homepage-only R75 surface. Derive joint limits from the public
+  // Homepage-only R76 surface. Derive joint limits from the public
   // snapshot without updating the shared gait, clock or storage.
   // Soft union of projected cell volumes. Both layers share the same XYZ
   // points, cell IDs, radius, projection, excitation and orbit transform.
@@ -430,6 +430,55 @@
   }
   // The arms steer while the tail drives. Water resistance and local
   // support delay each wrist differently. Keep all offsets pose-local.
+  // Follow the canonical tank target with a damped, pose-only body.
+  // Integrate short steps so drag and the joint lag survive frame drops.
+  function swimStep(m,target,dt,stroke,phase){
+    if(!m||dt>.34)return {q:target.slice(),v:[0,0,0,0],j:Array(8).fill(target[0]),bank:0};
+    const {q,v,j}=m,steps=Math.max(1,Math.ceil(dt*90)),h=dt/steps;
+    const thrust=stroke*(.25+.75*Math.cos(phase)**2);
+    for(let k=0;k<steps;k++){
+      for(let i=0;i<4;i++){
+        const rate=i?8:13;
+        const push=i===1?3.6*Math.cos(q[0]):i===3?6.4*Math.sin(q[0]):0;
+        v[i]+=h*((target[i]-q[i])*rate*rate+push*thrust-v[i]*(1.78*rate+.69*Math.abs(v[i])));
+        if(!i)v[i]=Math.max(-2.92,Math.min(2.92,v[i]));
+        q[i]+=h*v[i];
+      }
+      j[0]=q[0];
+      for(let i=1;i<8;i++)j[i]+=(j[i-1]-j[i])*(1-Math.exp(-h/(.074+.006*i)));
+      m.bank+=(.135*Math.tanh(v[0]*.56)-m.bank)*(1-Math.exp(-h*8));
+    }
+    return m;
+  }
+  // Integrate unit tangents about the chest. Use identical joint transforms
+  // for the fallback projections, WebGL positions, normals and hit mask.
+  function spineMap(m,head){
+    const {sin,cos}=Math,b=sin(m.bank),c=cos(m.bank);
+    const joints=m.j.map((a,i)=>{
+      const r=Math.max(-1.84,Math.min(1.84,a-m.j[0]));
+      return [cos(r),sin(r),0,0];
+    });
+    for(let i=1;i<8;i++){
+      const a=joints[i-1],d=joints[i];
+      d[2]=a[2]-2.5*(a[0]+d[0]);
+      d[3]=a[3]-2.5*(a[1]+d[1]);
+    }
+    const ox=head[0]-2,oy=head[1],oz=head[2],pivot=joints[2];
+    return (p,k=0,n=false)=>{
+      const x=p[k]-ox,y=p[k+1]-oy,z=p[k+2]-oz;
+      const i=Math.max(0,Math.min(6,Math.floor(-x/5))),a=joints[i],d=joints[i+1];
+      const f=Math.max(0,Math.min(1,-x/5-i)),u=a[0]+f*(d[0]-a[0]),v=a[1]+f*(d[1]-a[1]);
+      const l=x+i*5,t=c*y-b*z;
+      p[k]=ox-10-pivot[2]+a[2]+Math.max(-5,l)*(a[0]+u)*.5+Math.min(0,l+5)*u-t*v;
+      p[k+1]=oy-pivot[3]+a[3]+Math.max(-5,l)*(a[1]+v)*.5+Math.min(0,l+5)*v+t*u;
+      p[k+2]=oz+y*b+z*c;
+      if(n){
+        const X=p[k+3],Y=p[k+4],Z=p[k+5],T=c*Y-b*Z;
+        p[k+3]=u*X-v*T;p[k+4]=v*X+u*T;p[k+5]=b*Y+c*Z;
+      }
+      return p;
+    };
+  }
   function limbPose(w,leg,t,support){
     const fore=leg%2,s=leg<2?-1:1,v=w.visit||0;
     const steer=Math.max(0,s*(w.turn||0))*(fore?1:.19);
@@ -546,7 +595,7 @@
         const effort=drive**.72,turn=w.turn||0;
         for(let j=1;j<=6;j++){
           const u=j/6,q=out[a[14+j]];
-          q[1]=rootPoint[1]*(1-u)+effort*(.74+3.35*u*u)*Math.sin(phase-3.41-3.85*u)+turn*6*u*u;
+          q[1]=rootPoint[1]*(1-u)+effort*(.74+3.35*u*u)*Math.sin(phase-3.41-3.85*u)+turn*(w.curving?1.4:6)*u*u;
           q[2]=rootPoint[2]*(1-u)+.2*drive*Math.cos(phase-3*u);
         }
         for(let leg=0;leg<4;leg++){
@@ -745,7 +794,7 @@
       if(!pose.lab&&pose.rig){
         motor.settle=!pose.still&&!body.isolation&&!body.remaining&&motor[5]===0;
         motor.quiet=pose.still||travel.activity==="rest";
-        motor.cruise=travel.cruise;
+        motor.curving=!!travel.motion;motor.cruise=travel.cruise;
         motor[6]*=1-.69*(travel.visit||0);
         motor.throat=pose.throat;
       }
@@ -768,7 +817,9 @@
     const scale=Math.min(w*(anatomical?.417:.46),h*(anatomical?.64:.75))/radius*(pose?.fit??1);
     // Turn about the dorsal axis, independently of the inspection camera.
     const ca=Math.cos(camera.heading||0),sa=Math.sin(camera.heading||0);
-    const rotate=v=>{
+    const bend=travel?.motion&&anatomical?spineMap(travel.motion,p[body.anchors[0]]):null;
+    const rotate=(v,posed=false)=>{
+      if(bend&&!posed)v=bend(v.slice());
       const x=v[0]-center[0],y=v[1]-center[1];
       return [(ca*x-sa*y)*scale,(sa*x+ca*y)*scale,(v[2]-center[2])*scale];
     };
@@ -784,12 +835,12 @@
       }
     }
     if(bedOffset)pose={...pose,y:(pose.y||0)+bedOffset};
-    const project=v=>{
-      const q=root.AriLife3D.orbitPoint(rotate(v),camera,w,h);
+    const project=(v,posed=false)=>{
+      const q=root.AriLife3D.orbitPoint(rotate(v,posed),camera,w,h);
       return {...q,x:q.x+(pose?.x||0),y:q.y+(pose?.y||0)};
     };
     if(natural&&anatomical&&travel&&!pose.lab&&root.AriAxolotlGL){
-      const mesh=root.AriAxolotlGL.render(canvas,body,pose,p,camera,center,scale,project,rootFan);
+      const mesh=root.AriAxolotlGL.render(canvas,body,pose,p,camera,center,scale,project,rootFan,bend);
       if(mesh){
         masks.set(canvas,{width:w,height:h,hit:mesh.hit});
         freshwater(ctx,w,h,pose.seconds,body,p,project,scale,pose.tap,mesh.tip);
@@ -970,7 +1021,7 @@
       if(box.width&&box.height)tap={x:(e.clientX-box.left)/box.width,y:(e.clientY-box.top)/box.height,t:seconds};
     }
     target.addEventListener?.("pointerdown",ripple,{passive:true});
-    let intake=-Infinity,interest=0,cruise=0,lastStroke=null,old=null,current=null,start=0,previous=-100,finished=false,dirty=true;
+    let motion=null,cost=18,intake=-Infinity,interest=0,cruise=0,lastStroke=null,old=null,current=null,start=0,previous=-100,finished=false,dirty=true;
     function render(state,now,reduced){
       const b=state.live.body,w=canvas.clientWidth,h=canvas.clientHeight;
       if(!w||!h)return;
@@ -979,7 +1030,7 @@
       if(canvas.width!==width||canvas.height!==height){
         canvas.width=width;canvas.height=height;dirty=true;
       }
-      if(current?.seed!==state.seed){lastStroke=null;interest=cruise=0;}
+      if(current?.seed!==state.seed){motion=null;lastStroke=null;interest=cruise=0;}
       if(!current||current.tick!==state.tick||current.seed!==state.seed){
         old=current?.seed===state.seed?current:null;
         const g=root.AriMorphogenesis.decode(b),M=root.AriMechanogenesis;
@@ -995,7 +1046,10 @@
         if(!reduced&&b.face?.[6]>0&&now-intake>1200&&(old||now-clockStart<340))intake=now;
         start=now;finished=false;dirty=true;
       }
-      if(!dirty&&now-previous<(b.water?95:80))return;
+      const active=!lab&&!muscles&&!reduced&&b.water?.[5]===2&&b.tank&&!b.isolation&&!b.remaining;
+      const interval=active?(cost<10?15:cost<24?31:cost<42?48:cost<61?65:95):(b.water?95:80);
+      if(!dirty&&now-previous<interval)return;
+      const started=active?performance.now():0;
       if(!reduced)seconds+=Math.max(0,Math.min(.15,(now-previous)/1000));
       if(!dirty&&finished&&(!b.water||reduced||muscles)){
         if(repaint&&!reduced){repaint(seconds);previous=now;}
@@ -1018,7 +1072,7 @@
       else if(face&&old?.face?.[6]&&face[6])face[5]*=1-.9*Math.sin(Math.PI*t)**4;
       const throat=swallow+(b.gills?.[1]||0)*(.5+.5*Math.sin(seconds*2.62))**3;
       const targetColor=expression(state).rgb;
-      color=!color||reduced?targetColor:color.map((v,k)=>v+.26*(targetColor[k]-v));
+      color=!color||reduced?targetColor:color.map((v,k)=>v+(1-Math.exp((previous-now)/332))*(targetColor[k]-v));
       const attention=gaze&&!reduced?Math.max(0,1-(seconds-gaze.t)/2.4):0;
       const viewCamera=b.water&&!muscles?{...camera,pitch:camera.pitch+.38}:camera;
       const elapsed=reduced?0:Math.max(0,(now-clockStart)/1000);
@@ -1048,9 +1102,9 @@
         viewCamera.yaw=0;
         viewCamera.pitch=1.48+.035*(1-lift);
         viewCamera.heading+=.28*Math.cos(viewCamera.heading)+(b.water[5]===2 ? .058 : 0)*travel.stroke*Math.sin(travel.pose[4]*2*Math.PI);
-        x+=width*.026*travel.turn*Math.sin(Math.PI*heading);
+        if(!active)x+=width*.026*travel.turn*Math.sin(Math.PI*heading);
         // Leave vertical space as the tail follows a turn toward the viewer.
-        y*=1-.65*Math.sin(Math.PI*heading);
+        y*=1-(active?.23:.65)*Math.sin(Math.PI*heading);
         // A presentation-only approach. No new target, reward or movement
         // is written into the shared organism. Skip urgent and resting states.
         const awake=!lab&&current.rig&&b.water[5]===2&&travel.activity!=='rest'&&
@@ -1075,7 +1129,19 @@
         viewCamera.heading=(viewCamera.heading||0)+clamp(dx*2)*attention*.17;
         viewCamera.pitch+=clamp(dy*2)*attention*.09;
       }
+      if(active&&travel&&travel.activity!=='rest'&&current.rig){
+        const dt=Math.max(0,(now-previous)/1000);
+        motion=swimStep(motion,[viewCamera.heading,x/width,y/height,fit],dt,b.water[6]*travel.stroke,travel.pose[4]*Math.PI*2);
+        const [angle,lane,lift,depth]=motion.q;
+        viewCamera.heading=angle;
+        // Continue the arc into depth during a U-turn.
+        const curve=Math.sin(angle)*Math.abs(motion.bank)*7;
+        x=lane*width;y=lift*height;fit=depth+.068*curve;
+        travel.turn=Math.tanh(motion.v[0]*.61);
+        travel.motion=motion;
+      }else motion=null;
       repaint=draw(canvas,b,viewCamera,false,{...current,throat,lab,screen:true,seconds,travel,still:reduced,tint:color,tap:reduced?null:tap,face,muscles,skin,p,x,y,fit});
+      if(active)cost+=.16*(Math.min(130,performance.now()-started)-cost);
       previous=now;dirty=false;finished=t===1;
       if(finished)old=null;
     }

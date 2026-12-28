@@ -15,7 +15,7 @@
     }
     function draw(now){
       frame=root.requestAnimationFrame(draw);
-      if(document.hidden||canvas.hidden||!canvas.clientWidth||now-last<(reduced?.matches?500:33))return;
+      if(document.hidden||canvas.hidden||!canvas.clientWidth||now-last<(reduced?.matches?500:view&&!lab&&!muscles?15:33))return;
       const dt=Math.min(.1,(now-last)/1000);last=now;
       const s=read(),l=s?.live,h=l?.body?.org?.h;
       if(l?.body?.unified===2&&root.AriUnifiedView){
