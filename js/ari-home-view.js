@@ -1,6 +1,6 @@
 (function(root){
   'use strict';
-  // Homepage-only R74 surface. Derive joint limits from the public
+  // Homepage-only R75 surface. Derive joint limits from the public
   // snapshot without updating the shared gait, clock or storage.
   // Soft union of projected cell volumes. Both layers share the same XYZ
   // points, cell IDs, radius, projection, excitation and orbit transform.
@@ -102,7 +102,7 @@
         const u=j/24,arch=Math.sin(Math.PI*u),a=hx+(hip[0]-hx)*u;
         const y=hy+(hip[1]-hy)*u+arch*drive*Math.sin(phase-3.4*u);
         const z=hz+(hip[2]-hz)*u-.44*arch-.24*arch*visit;
-        const radius=1.31+.5*arch+.16*u+breath*arch-.18*visit-.1*Math.exp(-155*(u-.164)**2);
+        const radius=1.31+(water.throat||0)*.2*Math.exp(-90*(u-.09)**2)+.5*arch+.16*u+breath*arch-.18*visit-.1*Math.exp(-155*(u-.164)**2);
         trunk.push([a,y,z]);
         inject([a,y,z],u<.5?0:14,radius,1,[8-15*u,0,.35],true);
       }
@@ -199,9 +199,10 @@
           for(let d=0;d<count;d++){
             const f=d/(count-1)-.5;
             const force=digits?digits[start+d]%64/63:drive;
-            const beat=phase-.34*f;
+            const fin=swim&&water.fins?.[k*2+leg];
+            const beat=fin?seconds*(1.63+.14*k+.19*leg)+start+.82*d:phase-.34*f;
             const swing=Math.max(0,Math.sin(beat));
-            const fold=swim?Math.min(1,.44+drive*.6+force*.21+.05*Math.sin(beat)):force*swing;
+            const fold=swim?Math.min(1,.22+.68*(fin?fin[0]:drive)+force*.17+.08*Math.sin(beat)):force*swing;
             const spread=swim?0:force*(1-swing);
             const angle=f*(1.86+.46*spread-.92*fold)+(leg?.42:-.46)-fold*1.51;
             const len=lengths[d]*1.44,curl=fold*(.91+.14*Math.cos(beat));
@@ -298,8 +299,7 @@
     if(!h||!jaw)return;
     const face=pose?.face||body.face||[4,0,0,0,0,0,0];
     const natural=Boolean(pose?.screen&&pose.rig&&pose.tint);
-    const breath=natural&&!pose.still?(body.gills?.[4]||0)*(.5+.5*Math.sin((pose.seconds||0)*2.62))**3:0;
-    const open=Math.min(1,(face[5]||0)+breath*(.22+.58*(pose.travel?.visit||0))),c=project([h[0]+(natural ? .74 : 1.32),h[1],h[2]-.14]);
+    const open=Math.min(1,face[5]||0),c=project([h[0]+(natural ? .74 : 1.32),h[1],h[2]-.14]);
     const {width:w,height:height,data}=image;
     const ca=Math.cos(camera.heading||0),sa=Math.sin(camera.heading||0);
     const cy=Math.cos(camera.yaw),sy=Math.sin(camera.yaw),cp=Math.cos(camera.pitch),sp=Math.sin(camera.pitch);
@@ -378,7 +378,7 @@
           if(!data[i+3])mix=1;
           const jawline=pz+1.29-.031*py*py+.15*open;
           const arc=sat(2.87-Math.abs(py));
-          const gap=.045+open*.68*arc*sat(1-py*py/6.4);
+          const gap=.023+open*.68*arc*sat(1-py*py/6.4);
           const seam=px>1.25?sat((gap-Math.abs(jawline))*unit+.52)*arc*.73:0;
           const pore=px>4?sat(1-4.8*Math.hypot(Math.abs(py)-1.33,pz+.14)):0;
           const lip=px>1.25?arc*sat(1-Math.abs(Math.abs(jawline)-gap-.11)/.20):0;
@@ -420,6 +420,25 @@
   // Display the saved stroke between server steps without advancing time.
   function stridePhase(w,t){
     return w?.phase!==undefined?w.phase:w?2*Math.PI*(w[4]+t*(w[5]===2?1.03:.72)):0;
+  }
+  // One short suction stroke per observed intake. Never hold a saved
+  // aperture for the entire interval between organism snapshots.
+  function feeding(face,age){
+    if(!(face?.[6]>0)||age<0||age>=.69)return [0,0];
+    const pulse=(t,d)=>t>0&&t<d?Math.sin(Math.PI*t/d)**2:0;
+    return [(.4+.6*Math.min(1,face[5]))*pulse(age,.34),pulse(age-.18,.51)];
+  }
+  // The arms steer while the tail drives. Water resistance and local
+  // support delay each wrist differently. Keep all offsets pose-local.
+  function limbPose(w,leg,t,support){
+    const fore=leg%2,s=leg<2?-1:1,v=w.visit||0;
+    const steer=Math.max(0,s*(w.turn||0))*(fore?1:.19);
+    const drift=t*(1.24+.16*leg)+leg*2.39;
+    const effort=Math.sqrt(w[6]),flow=w.cruise??effort;
+    const adjust=w.quiet?0:Math.max(0,Math.sin(drift))**6*(1-.74*effort);
+    const lag=.09*Math.sin(drift-1.3)*flow;
+    const fold=Math.max(0,Math.min(1,.21+.68*flow+.07*support+lag-.41*steer-.2*adjust))*(1-v);
+    return [fold,steer,adjust,lag];
   }
   function waterPose(p,ids,b,t,rig){
     const w=b.water,drive=w[6],swim=w[5]===2;
@@ -514,11 +533,17 @@
             foot[0]=base[0]+(fore?-3.92:-1.61)-walk*(w.reach??1.5)*stride;
             foot[1]=base[1]+side*(6.22+walk*.64*lift);
             foot[2]=-5.84-.52*walk+walk*1.65*lift;
+            if(w.settle){
+              const shift=Math.max(0,Math.sin(t*.49+leg*Math.PI/2))**32;
+              foot[0]+=.58*shift;
+              foot[1]-=.32*side*shift;
+              foot[2]+=.39*shift;
+            }
           }
         }
       }
       if(swim&&w.screen){
-        const effort=Math.sqrt(Math.max(0,drive)),turn=w.turn||0;
+        const effort=drive**.72,turn=w.turn||0;
         for(let j=1;j<=6;j++){
           const u=j/6,q=out[a[14+j]];
           q[1]=rootPoint[1]*(1-u)+effort*(.74+3.35*u*u)*Math.sin(phase-3.41-3.85*u)+turn*6*u*u;
@@ -527,11 +552,11 @@
         for(let leg=0;leg<4;leg++){
           const front=leg%2,side=leg<2?-1:1,base=front?out[a[0]]:rootPoint;
           const visit=w.visit||0;
-          const tuck=(.16+.71*effort+.04*rig.limbs[leg].support)*(1-visit);
+          const [tuck,steer,adjust,lag]=w.fins?.[leg]||limbPose(w,leg,t,rig.limbs[leg].support);
           const wrist=out[a[10+leg]];
-          wrist[0]=base[0]+(front?-4.16:.1)-5.42*tuck;
-          wrist[1]=base[1]+side*(6.18-1.66*tuck)+.34*drive*Math.sin(phase-(front?1:3));
-          wrist[2]=base[2]-5.32+3.26*tuck+.14*side*drive*Math.cos(phase);
+          wrist[0]=base[0]+(front?-4.16:.1)-5.64*tuck+1.32*steer+.63*adjust;
+          wrist[1]=base[1]+side*(6.18-2.06*tuck+steer+.48*adjust+lag);
+          wrist[2]=base[2]-5.32+3.59*tuck+.92*adjust+.57*steer-2.3*lag;
           if(front){
             wrist[0]+=visit*2.5;
             wrist[1]+=.46*side*visit;
@@ -717,8 +742,16 @@
       const [lane,lift,near,heading,phase]=travel.pose;
       const motor=body.water.slice();
       motor[2]=lift;motor[6]*=travel.stroke;
+      if(!pose.lab&&pose.rig){
+        motor.settle=!pose.still&&!body.isolation&&!body.remaining&&motor[5]===0;
+        motor.quiet=pose.still||travel.activity==="rest";
+        motor.cruise=travel.cruise;
+        motor[6]*=1-.69*(travel.visit||0);
+        motor.throat=pose.throat;
+      }
       motor.phase=phase*Math.PI*2;motor.turn=travel.turn;motor.near=near;
       motor.reach=travel.reach;motor.screen=pose.screen;motor.tint=pose.tint;motor.visit=travel.visit;
+      if(pose.rig)motor.fins=pose.rig.limbs.map((l,i)=>limbPose(motor,i,pose.seconds||0,l.support));
       body={...body,water:motor};
     }
     const water=!xray&&!pose?.muscles&&body.water;
@@ -937,7 +970,7 @@
       if(box.width&&box.height)tap={x:(e.clientX-box.left)/box.width,y:(e.clientY-box.top)/box.height,t:seconds};
     }
     target.addEventListener?.("pointerdown",ripple,{passive:true});
-    let interest=0,lastStroke=null,old=null,current=null,start=0,previous=-100,finished=false,dirty=true;
+    let intake=-Infinity,interest=0,cruise=0,lastStroke=null,old=null,current=null,start=0,previous=-100,finished=false,dirty=true;
     function render(state,now,reduced){
       const b=state.live.body,w=canvas.clientWidth,h=canvas.clientHeight;
       if(!w||!h)return;
@@ -946,7 +979,7 @@
       if(canvas.width!==width||canvas.height!==height){
         canvas.width=width;canvas.height=height;dirty=true;
       }
-      if(current?.seed!==state.seed){lastStroke=null;interest=0;}
+      if(current?.seed!==state.seed){lastStroke=null;interest=cruise=0;}
       if(!current||current.tick!==state.tick||current.seed!==state.seed){
         old=current?.seed===state.seed?current:null;
         const g=root.AriMorphogenesis.decode(b),M=root.AriMechanogenesis;
@@ -957,6 +990,9 @@
         }
         current.water=b.water;current.face=b.face;current.skin=readSkin(g,b,current.net.ids);
         clockStart=now- Math.max(0,Date.now()-state.updatedAt);
+        // Never replay old harvests on reload or during rapid snapshot updates.
+        if(!old)intake=-Infinity;
+        if(!reduced&&b.face?.[6]>0&&now-intake>1200&&(old||now-clockStart<340))intake=now;
         start=now;finished=false;dirty=true;
       }
       if(!dirty&&now-previous<(b.water?95:80))return;
@@ -977,8 +1013,10 @@
         (b.water&&!muscles?height*follow*(.103-.17*clearance+.077*walking):0);
       const skin=f===1?current.skin:current.skin.map((v,i)=>blend(old.skin[i]??v,v));
       const face=current.face?.map((v,i)=>blend(old?.face?.[i]??v,v));
-      // Close between successive ingestions while retaining the recorded endpoint.
-      if(face&&old?.face?.[6]&&face[6])face[5]*=1-.9*Math.sin(Math.PI*t)**4;
+      const [bite,swallow]=feeding(b.face,reduced?-1:(now-intake)/1000);
+      if(face&&!lab&&!muscles)face[5]=bite;
+      else if(face&&old?.face?.[6]&&face[6])face[5]*=1-.9*Math.sin(Math.PI*t)**4;
+      const throat=swallow+(b.gills?.[1]||0)*(.5+.5*Math.sin(seconds*2.62))**3;
       const targetColor=expression(state).rgb;
       color=!color||reduced?targetColor:color.map((v,k)=>v+.26*(targetColor[k]-v));
       const attention=gaze&&!reduced?Math.max(0,1-(seconds-gaze.t)/2.4):0;
@@ -991,8 +1029,12 @@
         if(lastStroke!==null&&now>previous){
           travel.stroke+=(lastStroke-travel.stroke)*Math.exp((previous-now)/135);
         }
+        // The tail can stop beating before the trailing limbs relax.
+        const speed=Math.sqrt(travel.stroke*b.water[6]);
+        cruise+=(speed-cruise)*(1-Math.exp(-Math.max(0,now-previous)/(speed>cruise?160:720)));
+        travel.cruise=cruise;
         lastStroke=travel.stroke;
-      }else lastStroke=null;
+      }else {lastStroke=null;cruise=0;}
       let fit=muscles?.71:.72;
       if(travel){
         const [lane,lift,near,heading]=travel.pose;
@@ -1017,6 +1059,7 @@
         const desired=awake?Math.max(.86*attention,approach*approach*(3-2*approach)):0;
         interest=reduced||!awake?0:interest+(desired-interest)*(1-Math.exp(-Math.max(0,now-previous)/240));
         const v=travel.visit=interest;
+        if(face&&!attention)face[1]+=v*(.16*Math.sin(seconds*1.43)-face[1]);
         viewCamera.heading+=(Math.PI/2+.046*Math.sin(seconds*1.44)-viewCamera.heading)*v;
         viewCamera.pitch+=(1.692+.013*Math.sin(seconds*1.67)-viewCamera.pitch)*v;
         x*=1-v;
@@ -1032,7 +1075,7 @@
         viewCamera.heading=(viewCamera.heading||0)+clamp(dx*2)*attention*.17;
         viewCamera.pitch+=clamp(dy*2)*attention*.09;
       }
-      repaint=draw(canvas,b,viewCamera,false,{...current,lab,screen:true,seconds,travel,still:reduced,tint:color,tap:reduced?null:tap,face,muscles,skin,p,x,y,fit});
+      repaint=draw(canvas,b,viewCamera,false,{...current,throat,lab,screen:true,seconds,travel,still:reduced,tint:color,tap:reduced?null:tap,face,muscles,skin,p,x,y,fit});
       previous=now;dirty=false;finished=t===1;
       if(finished)old=null;
     }

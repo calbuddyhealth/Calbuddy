@@ -1,4 +1,4 @@
-// R74. Indexed skin and appendages, driven by the shared R72 pose.
+// R75. Indexed skin and appendages, driven by the shared R72 pose.
 // Bundled into the homepage renderer. No independent clock or network I/O.
 (function(root){
 'use strict';
@@ -139,6 +139,7 @@ function model(state,body,pose,p,rootFan){
   const anchor=i=>p[body.anchors[i]],head=anchor(0),hip=anchor(14),w=body.water;
   const time=pose.still?0:(pose.seconds||0),visit=w.visit||0,drive=w[6],phase=w.phase??TAU*w[4];
   const face=pose.face||body.face||[4,0,0,0,0,0,0],breath=(body.gills?.[4]||0)*(.5+.5*sin(time*2.62))**3;
+  const throat=pose.throat||0;
   const gaze=face[1]||0,look=face[2]||0,tilt=visit*.089*sin(1.32*time)+.065*gaze;
   const yaw=.074*gaze,raise=.061*look+.024*visit*sin(time*1.74);
   function skull(x,y,z){
@@ -185,7 +186,7 @@ function model(state,body,pose,p,rootFan){
   };
   const trunk=u=>{
     const a=sin(PI*u);
-    return add(lerp(head,hip,u),[0,a*drive*sin(phase-3.4*u),-a*(.45-.29*visit)]);
+    return add(lerp(head,hip,u),[0,a*drive*(.64+.81*u)*sin(phase-3.4*u),-a*(.45-.29*visit)]);
   };
   // Continuous rings from muzzle through shoulders, belly, hips and tail.
   const rows=[],segments=48;
@@ -217,6 +218,7 @@ function model(state,body,pose,p,rootFan){
     for(let i=0;i<segments;i++){
       const a=i*TAU/segments,y=ry*cos(a),z=rz*sin(a);
       const pos=add(center,lerp([side[0]*y,side[1]*y,z],add(skull(0,y,z),head,-1),k));
+      if(z<0&&x>-6&&x<4)pos[2]-=.39*throat*Math.exp(-.17*(x+.92)**2)*(z/rz)**4;
       put(pos,[0,0,1],x,y,z,0);
     }
     if(j)strip(segments);
@@ -235,20 +237,21 @@ function model(state,body,pose,p,rootFan){
     for(let j=0;j<5;j++)f=Math.max(0,1-(y/5.96)**2-((z+.75*f)/3.15)**2);
     return skull(4.61*Math.sqrt(f)+depth,y,z);
   }
-  const gape=Math.min(1,(face[5]||0)+breath*(.12+.38*visit));
+  const gape=face[5]||0;
   const lip=(u,sign)=>{
     const y=(u-.5)*5.42,arc=sin(PI*u);
-    const z=-1.16+.035*y*y+sign*(.093+gape*.58*arc)*arc**.48;
+    const z=-1.16+.035*y*y+(sign*.054+(sign*.66-.31)*gape*arc)*arc**.48;
     return muzzle(y,z,.052);
   };
-  for(let row=0;row<=6;row++){
+  if(gape>.01)for(let row=0;row<=6;row++){
     for(let i=0;i<=36;i++){
       const u=i/36;
       put(lip(u,row/3-1),[1,0,0],u,0,0,5);
     }
     if(row)strip(37,false);
   }
-  for(const sign of [-1,1]){
+  if(gape<=.01)tube(seq(36,u=>lip(u,0)),seq(36,u=>.008+.066*sin(PI*u)),5);
+  else for(const sign of [-1,1]){
     tube(seq(36,u=>lip(u,sign)),seq(36,u=>.007+.045*sin(PI*u)),4);
   }
   for(const s of [-1,1]){
@@ -278,25 +281,29 @@ function model(state,body,pose,p,rootFan){
       if(t>.61)return lerp(b,c,2*t-1);
       return curve(lerp(a,b,.78),b,lerp(b,c,.22),(t-.39)/.22);
     });
+    const fin=w[5]===2&&w.fins?.[leg];
     const distal=unit(add(c,path[15],-1));
+    if(fin){
+      distal[0]-=.69*fin[0];distal[1]+=s*.41*fin[1];distal[2]+=fin[3];
+    }
     path.push(add(c,distal,.21),add(c,distal,.32));
     tube(path,[...seq(16,t=>.91-.56*t+.082*z.support+.046*heat[10+leg]+.066*cos(4*PI*t)),.29,.09],6,14);
     const num=fore?4:5,start=(leg>>1)*9+(fore?5:0);
     for(let j=0;j<num;j++){
       const f=j/(num-1)-.5,force=(body.digits?.[start+j]||0)%64/63;
-      const beat=phase+(fore===(leg>>1)?PI:0)-.27*f;
+      const beat=fin?time*(1.57+.17*leg)+leg*2.4-.72*j:phase+(fore===(leg>>1)?PI:0)-.27*f;
       const swim=w[5]===2;
-      const fold=swim?Math.min(1,.32+.64*drive+.26*force):force*Math.max(0,sin(beat));
+      const fold=swim?Math.min(1,.22+.68*(fin?fin[0]:drive)+.19*force+.08*sin(beat)):force*Math.max(0,sin(beat));
       const angle=f*(1.91-.87*fold)+(fore ? .44 : -.46)-fold*1.55;
       const len=.84*(fore?[1.67,2.26,2.45,1.89]:[1.44,2,2.5,2.28,1.76])[j];
       const toe=seq(9,t=>{
         const u=1-(1-t)**1.71;
-        const arc=angle-u*.38*fold+.068*sin(beat+u+leg)*drive;
+        const arc=angle-u*(.38*fold+.15*sin(beat-u)*drive)+.11*sin(beat+u+leg)*drive;
         const base=[len*u*sin(arc)+f*.33,s*(.12+len*u*cos(arc)),-.08-u*(swim ? .72+.41*fold : 1)+.12*force*sin(beat)+.15*sin(PI*u)];
         const fan=.54+2.76*u+.3*sin(PI*u)+.13*force;
         return add(c,lerp(base,[u*.89,s*f*fan,-.08-u*len*(1-.4*f*f+.069*sin(beat))],reach));
       });
-      tube(toe,[.196,.178,.162,.147,.136,.117,.105,.094,.075,.012],6,7);
+      tube(toe,[.196,.178,.162,.147,.136,.117,.105,.094,.071,.032],6,7);
     }
   }
   // Each stalk begins just inside a vertex on the posed cheek. Keep
