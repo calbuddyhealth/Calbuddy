@@ -1,4 +1,4 @@
-// R76. Indexed skin and appendages, driven by the shared R72 pose.
+// R77. Indexed skin and appendages, driven by the shared R72 pose.
 // Bundled into the homepage renderer. No independent clock or network I/O.
 (function(root){
 'use strict';
@@ -139,7 +139,7 @@ function model(state,body,pose,p,rootFan){
   const anchor=i=>p[body.anchors[i]],head=anchor(0),hip=anchor(14),w=body.water;
   const time=pose.still?0:(pose.seconds||0),visit=w.visit||0,drive=w[6],phase=w.phase??TAU*w[4];
   const face=pose.face||body.face||[4,0,0,0,0,0,0],breath=(body.gills?.[4]||0)*(.5+.5*sin(time*2.62))**3;
-  const throat=pose.throat||0;
+  const throat=pose.throat||0,soft=w.soft,sway=soft?.sway||0,flex=soft?.flex||0;
   const gaze=face[1]||0,look=face[2]||0,tilt=visit*.089*sin(1.32*time)+.065*gaze;
   const yaw=.074*gaze,raise=.061*look+.024*visit*sin(time*1.74);
   function skull(x,y,z){
@@ -186,7 +186,7 @@ function model(state,body,pose,p,rootFan){
   };
   const trunk=u=>{
     const a=sin(PI*u);
-    return add(lerp(head,hip,u),[0,a*drive*(.64+.81*u)*sin(phase-3.4*u),-a*(.45-.29*visit)]);
+    return add(lerp(head,hip,u),[a*.28*flex,a*drive*(.64+.81*u)*sin(phase-3.4*u),-a*(.45-.29*visit)]);
   };
   // Continuous rings from muzzle through shoulders, belly, hips and tail.
   const rows=[],segments=48;
@@ -219,6 +219,11 @@ function model(state,body,pose,p,rootFan){
       const a=i*TAU/segments,y=ry*cos(a),z=rz*sin(a);
       const pos=add(center,lerp([side[0]*y,side[1]*y,z],add(skull(0,y,z),head,-1),k));
       if(z<0&&x>-6&&x<4)pos[2]-=.39*throat*Math.exp(-.17*(x+.92)**2)*(z/rz)**4;
+      if(soft&&x>-18){
+        const belly=sin(PI*Math.max(0,-x/18)),cheek=Math.max(0,1-Math.abs(x-1)/3);
+        pos[1]+=.13*sway*cheek*(y/ry)**2+.14*flex*belly*(y/ry)**2;
+        pos[2]+=.16*sway*belly*Math.min(0,z/rz);
+      }
       put(pos,[0,0,1],x,y,z,0);
     }
     if(j)strip(segments);
@@ -287,7 +292,7 @@ function model(state,body,pose,p,rootFan){
       distal[0]-=.69*fin[0];distal[1]+=s*.41*fin[1];distal[2]+=fin[3];
     }
     path.push(add(c,distal,.21),add(c,distal,.32));
-    tube(path,[...seq(16,t=>.91-.56*t+.082*z.support+.046*heat[10+leg]+.066*cos(4*PI*t)),.29,.09],6,14);
+    tube(path,[...seq(16,t=>.91-.56*t+.085*(soft?.pull[leg]||0)*sin(PI*t*2)+.082*z.support+.046*heat[10+leg]+.066*cos(4*PI*t)),.29,.09],6,14);
     const num=fore?4:5,start=(leg>>1)*9+(fore?5:0);
     for(let j=0;j<num;j++){
       const f=j/(num-1)-.5,force=(body.digits?.[start+j]||0)%64/63;
@@ -298,7 +303,7 @@ function model(state,body,pose,p,rootFan){
       const len=.84*(fore?[1.67,2.26,2.45,1.89]:[1.44,2,2.5,2.28,1.76])[j];
       const toe=seq(9,t=>{
         const u=1-(1-t)**1.71;
-        const arc=angle-u*(.38*fold+.15*sin(beat-u)*drive)+.11*sin(beat+u+leg)*drive;
+        const arc=angle+(fin?.[3]||0)*u*.91-u*(.38*fold+.15*sin(beat-u)*drive)+.11*sin(beat+u+leg)*drive;
         const base=[len*u*sin(arc)+f*.33,s*(.12+len*u*cos(arc)),-.08-u*(swim ? .72+.41*fold : 1)+.12*force*sin(beat)+.15*sin(PI*u)];
         const fan=.54+2.76*u+.3*sin(PI*u)+.13*force;
         return add(c,lerp(base,[u*.89,s*f*fan,-.08-u*len*(1-.4*f*f+.069*sin(beat))],reach));
@@ -331,7 +336,7 @@ function model(state,body,pose,p,rootFan){
       const height=s>0?4.5*sin(PI*(.13+.87*t))**.72*(1-.51*visit):3.02*(1-t)**.57*(1-.63*visit);
       for(let i=0;i<=5;i++){
         const v=i/5;
-        put(add(a,[0,.12*v*sin(phase-5*t),s*height*v]),[0,1,-.08*s],t*13,v,0,8);
+        put(add(a,[0,.12*v*sin(phase-5*t)+.72*v*v*t*(soft?.fin||0)*cos(3*t),s*height*v]),[0,1,-.08*s],t*13,v,0,8);
       }
       if(j)strip(6,false);
     }

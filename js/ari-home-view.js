@@ -1,6 +1,6 @@
 (function(root){
   'use strict';
-  // Homepage-only R76 surface. Derive joint limits from the public
+  // Homepage-only R77 surface. Derive joint limits from the public
   // snapshot without updating the shared gait, clock or storage.
   // Soft union of projected cell volumes. Both layers share the same XYZ
   // points, cell IDs, radius, projection, excitation and orbit transform.
@@ -60,7 +60,7 @@
       const joint=[start[0]+dx/2+dy*offset,start[1]+dy/2-dx*offset+side*1.22*reach,start[2]+dz*.5-.32+.93*reach];
       for(let j=0;j<=16;j++){
         const left=j<8?start:joint,right=j<8?joint:end,t=j<8?j/8:(j-8)/8;
-        inject(left.map((v,k)=>v+(right[k]-v)*t),10+leg,.43-.014*j+.045*z.support+.052*Math.exp(-((j-8)**2)/4));
+        inject(left.map((v,k)=>v+(right[k]-v)*t),10+leg,.43+.04*(water?.soft?.pull[leg]||0)*Math.sin(t*Math.PI)-.014*j+.045*z.support+.052*Math.exp(-((j-8)**2)/4));
       }
     }
     // Paired cheeks, crown and snout share the same implicit surface as
@@ -102,7 +102,7 @@
         const u=j/24,arch=Math.sin(Math.PI*u),a=hx+(hip[0]-hx)*u;
         const y=hy+(hip[1]-hy)*u+arch*drive*Math.sin(phase-3.4*u);
         const z=hz+(hip[2]-hz)*u-.44*arch-.24*arch*visit;
-        const radius=1.31+(water.throat||0)*.2*Math.exp(-90*(u-.09)**2)+.5*arch+.16*u+breath*arch-.18*visit-.1*Math.exp(-155*(u-.164)**2);
+        const radius=1.31+.09*(water.soft?.sway||0)*arch+(water.throat||0)*.2*Math.exp(-90*(u-.09)**2)+.5*arch+.16*u+breath*arch-.18*visit-.1*Math.exp(-155*(u-.164)**2);
         trunk.push([a,y,z]);
         inject([a,y,z],u<.5?0:14,radius,1,[8-15*u,0,.35],true);
       }
@@ -148,7 +148,7 @@
         const a=centerline[Math.max(0,i-5)],b=centerline[Math.min(56,i+5)];
         const dx=b[0]-a[0],dy=b[1]-a[1],d=Math.max(.001,Math.hypot(dx,dy));
         const offset=(w,h)=>project([x+dy*w/d,y-dx*w/d,z+h]);
-        const flutter=(water?.[6]||0)*.07*Math.sin(stridePhase(water,seconds)-t*5);
+        const flutter=.09*(water?.soft?.fin||0)+(water?.[6]||0)*.07*Math.sin(stridePhase(water,seconds)-t*5);
         const span=(1-t)**.62*(3.64+1.18*Math.sin(Math.PI*t))*(1+t*flutter);
         dorsal.push(offset(-span*.11,span*1.21));
         ventral.push(offset(span*.09,-span*.79));
@@ -428,8 +428,85 @@
     const pulse=(t,d)=>t>0&&t<d?Math.sin(Math.PI*t/d)**2:0;
     return [(.4+.6*Math.min(1,face[5]))*pulse(age,.34),pulse(age-.18,.51)];
   }
-  // The arms steer while the tail drives. Water resistance and local
-  // support delay each wrist differently. Keep all offsets pose-local.
+  // Direction-specific feedback for full, uninterrupted reversals.
+  // Tune the tail delay toward a bounded C-bend, measured in radians.
+  function coach(seed){
+    const key='ari.turn.77';
+    let gain=[1,1],run;
+    try{
+      const r=JSON.parse(root.localStorage.getItem(key));
+      if(r.seed===seed&&Array.isArray(r.g)&&r.g.length===2&&r.g.every(x=>x>=.72&&x<=1.22&&Number.isFinite(x)))gain=r.g;
+    }catch{}
+    return (m,valid=true)=>{
+      if(!m||!valid){run=null;return;}
+      const angle=m.q[0],speed=m.v[0],side=speed>0?1:0;
+      if(!run&&Math.abs(speed)>.23&&(side?angle<.7:angle>2.44))
+        run={side,from:angle,peak:0};
+      if(!run){m.delay=1;return;}
+      const i=run.side,lag=Math.abs(angle-m.j[7]);
+      run.peak=Math.max(run.peak,lag);
+      m.delay=gain[i];
+      if((i?speed:-speed)<-.42){run=null;return;}
+      if(Math.abs(speed)<.32&&lag<.25&&Math.abs(angle-run.from)>1.88){
+        gain[i]=Math.max(.72,Math.min(1.22,gain[i]+.36*(1.47-run.peak)));
+        try{root.localStorage.setItem(key,JSON.stringify({seed,g:gain}));}catch{}
+        const result=[run.peak,gain[i]];
+        run=null;
+        return result;
+      }
+    };
+  }
+  // Damped compliant tissue and tendon coordinates on the display rig.
+  function spring(state,key,target,hz,dt){
+    const p=state[key]??=[target,0];
+    const n=Math.ceil(dt*100);
+    for(let i=0;i<n;i++){
+      p[1]+=dt/n*hz*((target-p[0])*hz-1.58*p[1]);
+      p[0]+=dt/n*p[1];
+    }
+    return p[0];
+  }
+  function bodySprings(s,w,rig,m,dt,power,heat){
+    const yaw=m?.v[0]||0,phase=w.phase;
+
+    const force=spring(s,'load',power,3,dt);
+    w[6]*=force;
+    s.flex=spring(s,'muscle',w[6]*Math.sin(phase-1.6)+.21*yaw,16,dt);
+    s.sway=spring(s,'flesh',s.flex,8,dt)-s.flex;
+    s.fin=spring(s,'membrane',w[6]*Math.sin(phase-5)-.24*yaw,9,dt);
+    // A restoring buoyant force opposes vertical velocity and body pitch.
+    const vertical=m?.v[2]||0;
+    s.heave=spring(s,'buoyancy',m&&w[5]===2 ? .29*(.52-w[2])-vertical:0,4,dt);
+    s.trim=spring(s,'float',m&&w[5]===2 ? Math.max(-.56,Math.min(.56,-vertical*3+.17*(w[1]-.6))):0,5,dt);
+    s.pull=w.fins.map((f,i)=>{
+      const r=rig.limbs[i],k=10+5*(r.tendon||0)+2*r.support;
+      const rest=f[0],drag=.038*yaw*(i<2?-1:1);
+      f[0]=Math.max(0,Math.min(1,spring(s,'t'+i,rest+drag,k*force,dt)));
+      f[3]+=Math.max(-.18,Math.min(.18,f[0]-rest));
+      return Math.min(1,Math.abs(rest-f[0])*2+w[6]*(.4+.3*Math.sin(phase+i*1.65)+.24*(heat?.[i]||0)));
+    });
+    w.soft=s;
+  }
+  // Hold a supporting foot in bed coordinates until lift or slip.
+  function constrain(s,w,p,a,rig){
+    const head=p[a[0]],hip=p[a[14]];
+    head[2]+=s.trim+s.heave;
+    hip[2]+=s.heave-.55*s.trim;
+    for(let i=0;i<4;i++){
+      const fore=i%2,side=i<2?-1:1,base=fore?head:hip,end=p[a[10+i]],r=rig.limbs[i];
+      const key='foot'+i;
+      if(w[5]===1&&w[2]<.15&&end[2]<=-5.84-.52*w[6]+.02){
+        const lock=s[key]??=end[0]+s.bed;
+        end[0]+=Math.max(-.78,Math.min(.78,lock-s.bed-end[0]));
+        end[2]=-6.16;
+      }else s[key]=null;
+      const start=[base[0]+(fore?-4.7:2),base[1]+side*2.03,base[2]-.89];
+      end[1]=base[1]+side*Math.max(2.38,side*(end[1]-base[1]));
+      const d=Math.hypot(...end.map((x,k)=>x-start[k]));
+      const stretch=Math.min(1,(7.55+.34*r.limit)/d);
+      for(let k=0;k<3;k++)end[k]=start[k]+(end[k]-start[k])*stretch;
+    }
+  }
   // Follow the canonical tank target with a damped, pose-only body.
   // Integrate short steps so drag and the joint lag survive frame drops.
   function swimStep(m,target,dt,stroke,phase){
@@ -445,7 +522,11 @@
         q[i]+=h*v[i];
       }
       j[0]=q[0];
-      for(let i=1;i<8;i++)j[i]+=(j[i-1]-j[i])*(1-Math.exp(-h/(.074+.006*i)));
+      for(let i=1;i<8;i++){
+        const limit=m.limits?.[i-1]?.limit??.41;
+        const gap=(j[i]-j[i-1])*Math.exp(-h/((.074+.006*i)*(m.delay||1)));
+        j[i]=j[i-1]+Math.max(-limit,Math.min(limit,gap));
+      }
       m.bank+=(.135*Math.tanh(v[0]*.56)-m.bank)*(1-Math.exp(-h*8));
     }
     return m;
@@ -463,13 +544,19 @@
       d[2]=a[2]-2.5*(a[0]+d[0]);
       d[3]=a[3]-2.5*(a[1]+d[1]);
     }
-    const ox=head[0]-2,oy=head[1],oz=head[2],pivot=joints[2];
+    // Approximate mass from head, trunk and tapering tail cross sections.
+    const mass=[32,20,17,14,9,5,2,1],pivot=[0,0,0,0];
+    for(let i=0;i<8;i++){
+      pivot[2]+=mass[i]*(joints[i][2]+5*i)/100;
+      pivot[3]+=mass[i]*joints[i][3]/100;
+    }
+    const ox=head[0]-2,oy=head[1],oz=head[2];
     return (p,k=0,n=false)=>{
       const x=p[k]-ox,y=p[k+1]-oy,z=p[k+2]-oz;
       const i=Math.max(0,Math.min(6,Math.floor(-x/5))),a=joints[i],d=joints[i+1];
       const f=Math.max(0,Math.min(1,-x/5-i)),u=a[0]+f*(d[0]-a[0]),v=a[1]+f*(d[1]-a[1]);
       const l=x+i*5,t=c*y-b*z;
-      p[k]=ox-10-pivot[2]+a[2]+Math.max(-5,l)*(a[0]+u)*.5+Math.min(0,l+5)*u-t*v;
+      p[k]=ox-pivot[2]+a[2]+Math.max(-5,l)*(a[0]+u)*.5+Math.min(0,l+5)*u-t*v;
       p[k+1]=oy-pivot[3]+a[3]+Math.max(-5,l)*(a[1]+v)*.5+Math.min(0,l+5)*v+t*u;
       p[k+2]=oz+y*b+z*c;
       if(n){
@@ -617,6 +704,7 @@
           }
         }
       }
+      if(w.soft)constrain(w.soft,w,out,a,rig);
       root.AriMorphogenesis.articulate(p,out,a,rig);
     }
     return out;
@@ -801,6 +889,10 @@
       motor.phase=phase*Math.PI*2;motor.turn=travel.turn;motor.near=near;
       motor.reach=travel.reach;motor.screen=pose.screen;motor.tint=pose.tint;motor.visit=travel.visit;
       if(pose.rig)motor.fins=pose.rig.limbs.map((l,i)=>limbPose(motor,i,pose.seconds||0,l.support));
+      if(pose.soft&&pose.rig){
+        pose.soft.bed=pose.x/Math.max(.01,pose.fit*Math.min(canvas.width,canvas.height)*.023)*Math.cos(camera.heading);
+        bodySprings(pose.soft,motor,pose.rig,travel.motion,pose.dt,pose.power,body.anchors.slice(10,14).map(i=>organ.exc[i]));
+      }
       body={...body,water:motor};
     }
     const water=!xray&&!pose?.muscles&&body.water;
@@ -1021,7 +1113,7 @@
       if(box.width&&box.height)tap={x:(e.clientX-box.left)/box.width,y:(e.clientY-box.top)/box.height,t:seconds};
     }
     target.addEventListener?.("pointerdown",ripple,{passive:true});
-    let motion=null,cost=18,intake=-Infinity,interest=0,cruise=0,lastStroke=null,old=null,current=null,start=0,previous=-100,finished=false,dirty=true;
+    let learn,soft,motion=null,cost=18,intake=-Infinity,interest=0,cruise=0,lastStroke=null,old=null,current=null,start=0,previous=-100,finished=false,dirty=true;
     function render(state,now,reduced){
       const b=state.live.body,w=canvas.clientWidth,h=canvas.clientHeight;
       if(!w||!h)return;
@@ -1030,8 +1122,9 @@
       if(canvas.width!==width||canvas.height!==height){
         canvas.width=width;canvas.height=height;dirty=true;
       }
-      if(current?.seed!==state.seed){motion=null;lastStroke=null;interest=cruise=0;}
+      if(!current||current.seed!==state.seed){learn=coach(state.seed);soft=null;motion=null;lastStroke=null;interest=cruise=0;}
       if(!current||current.tick!==state.tick||current.seed!==state.seed){
+        learn(null);
         old=current?.seed===state.seed?current:null;
         const g=root.AriMorphogenesis.decode(b),M=root.AriMechanogenesis;
         current={tick:state.tick,seed:state.seed,g,net:{ids:M.ids(g)},p:M.read(g,b.mech).p,organ:root.AriOrganogenesis.read(g,b.org)};
@@ -1129,18 +1222,28 @@
         viewCamera.heading=(viewCamera.heading||0)+clamp(dx*2)*attention*.17;
         viewCamera.pitch+=clamp(dy*2)*attention*.09;
       }
-      if(active&&travel&&travel.activity!=='rest'&&current.rig){
-        const dt=Math.max(0,(now-previous)/1000);
-        motion=swimStep(motion,[viewCamera.heading,x/width,y/height,fit],dt,b.water[6]*travel.stroke,travel.pose[4]*Math.PI*2);
+      const dt=Math.max(0,(now-previous)/1000);
+      const power=Math.min(1,Math.max(.5,.79+.31*(state.energy??1)-.32*(state.live.fatigue||0)-.16*(b.water?.[3]||0)));
+      if(dt>.34||soft?.mode!==b.water?.[5]){soft=null;learn(null);}
+      if(!lab&&!reduced&&!muscles&&current.rig&&travel&&!b.isolation&&!b.remaining)soft??={mode:b.water[5]};
+      else soft=null;
+      const walkingTurn=soft&&b.water[5]===1;
+      if((active||walkingTurn)&&travel&&travel.activity!=='rest'&&current.rig){
+
+        motion=swimStep(motion,[viewCamera.heading,x/width,y/height,fit],dt,walkingTurn?0:power*b.water[6]*travel.stroke,travel.pose[4]*Math.PI*2);
+        motion.limits=current.rig.tail;
+        learn(motion,!walkingTurn&&travel.visit<.18&&!attention);
         const [angle,lane,lift,depth]=motion.q;
         viewCamera.heading=angle;
         // Continue the arc into depth during a U-turn.
-        const curve=Math.sin(angle)*Math.abs(motion.bank)*7;
-        x=lane*width;y=lift*height;fit=depth+.068*curve;
+        const curve=walkingTurn?0:Math.sin(angle)*Math.abs(motion.bank)*7;
+        // Follow through into depth as the outside arm sweeps back.
+        x=(lane+.055*curve*Math.sign(motion.bank))*width;
+        y=lift*height;fit=depth+.105*curve;
         travel.turn=Math.tanh(motion.v[0]*.61);
         travel.motion=motion;
-      }else motion=null;
-      repaint=draw(canvas,b,viewCamera,false,{...current,throat,lab,screen:true,seconds,travel,still:reduced,tint:color,tap:reduced?null:tap,face,muscles,skin,p,x,y,fit});
+      }else {motion=null;learn(null);}
+      repaint=draw(canvas,b,viewCamera,false,{...current,soft,power,dt:Math.min(.12,dt),throat,lab,screen:true,seconds,travel,still:reduced,tint:color,tap:reduced?null:tap,face,muscles,skin,p,x,y,fit});
       if(active)cost+=.16*(Math.min(130,performance.now()-started)-cost);
       previous=now;dirty=false;finished=t===1;
       if(finished)old=null;
