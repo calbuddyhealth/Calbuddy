@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<meta name="theme-color" content="#fcfcfc" />
+<title>Ari Life · ARI XP</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Audiowide&family=Orbitron:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="assets/css/base.css?v=16" />
+<link rel="stylesheet" href="assets/css/animations.css?v=16" />
+<link rel="stylesheet" href="assets/css/home.css?v=2.8.0" />
+<link rel="stylesheet" href="assets/css/ari-life.css?v=68.0" />
+<link rel="stylesheet" href="assets/css/ari-form.css?v=52.1">
+<link rel="stylesheet" href="assets/css/home-pearl.css?v=82.0">
+</head>
+<body class="ari-home-page ari-life-page">
+<main class="ari-v1-home welcome-mode" id="ariApp">
+<header class="top-bar ari-header ari-header-v5">
+<a href="home.html" id="ariMenuToggle" aria-label="Back to Home"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg></a>
+<h1 class="ari-brand-right"><span class="ari-brand-title">ARI</span><span class="ari-brand-subtitle">LIFE</span></h1>
+<div class="ari-communicate" id="ariCommunicate" hidden>
+  <button type="button" class="ari-communicate-toggle" id="ariInteractToggle" title="More ways to interact with Ari" aria-expanded="false" aria-controls="ariInteractPanel">Interact with Ari</button>
+  <div class="ari-interact-panel" id="ariInteractPanel" hidden>
+    <div class="ari-interact-head"><strong>Interact with Ari</strong><button type="button" id="ariInteractClose" aria-label="Close interaction panel">×</button></div>
+    <p id="ariSignalStatus" role="status">Ari is quiet.</p>
+    <div class="ari-interact-actions"><button type="button" data-ari-life-response="1">Contact</button><button type="button" data-ari-life-response="2">Offer resources</button><button type="button" data-ari-life-response="3">Support recovery</button><button type="button" data-ari-life-response="4">Clarify resource field</button></div>
+    <div id="ariSemiExchange"></div>
+    <p id="ariMood"></p>
+    <button type="button" class="ari-sound-toggle" id="ariFormSwitch" aria-pressed="false">3D cells</button>
+    <button type="button" class="ari-sound-toggle" id="ariSoundToggle" aria-pressed="false">Signal sound off</button>
+    <p class="ari-interact-note">Optional interactions with the digital organism. Signals have no assigned meanings.</p>
+  </div>
+</div>
+</header>
+<section class="ari-welcome" id="ariWelcome" aria-label="Shared organism">
+  <div class="ari-hero-stage"><div id="ariHero" class="ari-life-home-hero" role="img" aria-label="Ari, the shared organism">
+    <canvas id="ariFormCanvas" data-pearl aria-hidden="true"></canvas>
+    <canvas hidden id="ariHeroCanvas" aria-hidden="true"></canvas>
+  </div></div>
+</section>
+<p class="ari-life-caption" id="ariLifeCaption" role="status">Connecting to Ari…</p>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="supabase-config.js"></script>
+<script src="js/auth.js?v=1.10.20"></script>
+<script src="js/ari-life-engine.js?v=1.0.0"></script>
+<script src="js/ari-mechanogenesis.min.js?v=76.0"></script>
+<script src="js/ari-organogenesis.min.js?v=77.0"></script>
+<script src="js/ari-morphogenesis.min.js?v=76.0"></script>
+<script src="js/ari-communication.min.js?v=72.0"></script>
+<script src="js/ari-semiogenesis.js?v=1.1.0"></script>
+<script src="js/ari-life-renderer.js?v=55.0"></script>
+<script src="js/ari-life-runtime.min.js?v=71.0"></script>
+<script src="js/ari-home-view.min.js?v=78.0"></script>
+<script src="js/ari-form.min.js?v=76.0"></script>
+<script src="js/ari-life-3d.min.js?v=72.0"></script>
+<script src="js/ari-shared-life-session.js?v=52.1"></script>
+<script src="js/ari-semi-ui.js?v=1.2.0"></script>
+<script src="js/ari-body-perception.js?v=57.0"></script>
+<script src="js/ari-life-home.js?v=82.0"></script>
+<script src="js/ari-life-page.js?v=82.0"></script>
+</body></html>

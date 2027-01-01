@@ -1,4 +1,4 @@
-// ARI XP / Home v3.5.0 — procedural organism presence, existing chat runtime retained.
+// ARI XP / Home v3.5.0 — independent chat entry and shared body feedback.
 let ariChatHistory = [];
 let ariResetTimeout = null;
 let ariBusy = false;
@@ -13,6 +13,7 @@ const ARI_COMPOSER_PROMPT = "What are you working on?";
 
 document.addEventListener("DOMContentLoaded", async () => {
   openRequestedHomeMenu();
+  setupHomeChatEntry();
 
   window.AriLifeHome?.setup();
   setupAriPresenceConversation();
@@ -634,4 +635,22 @@ function cancelAriAction() {
   setAriPose("idleOpen");
   hidePendingAction();
   resetAriAfterDelay();
+}
+
+function setupHomeChatEntry() {
+  const app = document.getElementById("ariApp");
+  const ask = document.getElementById("askAri");
+  function dismiss() {
+    if (!app?.classList.contains("prompt-open")) return;
+    app.classList.remove("prompt-open");
+    ask?.focus({preventScroll:true});
+  }
+  ask?.addEventListener("click", () => {
+    app.classList.add("prompt-open");
+    document.getElementById("ariInput")?.focus({preventScroll:true});
+  });
+  document.getElementById("closeComposer")?.addEventListener("click", dismiss);
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape" && !event.defaultPrevented && !document.getElementById("sideMenu")?.matches('[aria-hidden="false"]')) dismiss();
+  });
 }

@@ -1,4 +1,4 @@
-// Every homepage renders the canonical shared organism; never advances an account specimen.
+// Ari Life owns the rendering surface. Home retains only conversation feedback.
 (function(root){
   "use strict";
   const life=root.AriLifeRuntime,comm=root.AriCommunication;
@@ -23,10 +23,10 @@
     }}
   }
   function update(next){
-    state=next;if(!next){const caption=el("ariLifeCaption");if(caption)caption.textContent="ARI · CONNECTING";return;}const c=next.live.comm,sequence=canSignal()?comm.sequence(c):[],code=sequence[0]||0,pattern=sequence.join(" → "),glyph=sequence.length?root.AriSemiogenesis.display(root.AriSemiogenesis.token("g:"+sequence.join(""))):"",caption=el("ariLifeCaption"),hero=el("ariHero"),toggle=el("ariInteractToggle"),status=el("ariSignalStatus");
+    state=next;if(!el("ariHero"))return;if(!next){const caption=el("ariLifeCaption");if(caption)caption.textContent="Connecting to Ari…";return;}const c=next.live.comm,sequence=canSignal()?comm.sequence(c):[],code=sequence[0]||0,pattern=sequence.join(" → "),glyph=sequence.length?root.AriSemiogenesis.display(root.AriSemiogenesis.token("g:"+sequence.join(""))):"",caption=el("ariLifeCaption"),hero=el("ariHero"),toggle=el("ariInteractToggle"),status=el("ariSignalStatus");
     const mood=root.AriUnifiedView?.expression?.(next),readout=el("ariMood");
     if(readout&&mood)readout.textContent=mood.color+" · "+mood.label;
-    if(hero)hero.setAttribute("aria-label","Chat with Ari. "+(code?"Signal pattern "+pattern+".":next.live.body.rhythm?.t?.[8]===2?"Spontaneous motor practice.":next.lastAction==="rest"?"Resting.":"Exploring."));
+    if(hero)hero.setAttribute("aria-label","Shared Ari. "+(code?"Signal pattern "+pattern+".":next.live.body.rhythm?.t?.[8]===2?"Spontaneous motor practice.":next.lastAction==="rest"?"Resting.":"Exploring."));
     if(caption)caption.textContent=code?"ARI · SIGNAL "+glyph:next.live.body.rhythm?.t?.[8]===2?"ARI · MOTOR PRACTICE":next.lastAction==="rest"?"ARI · RESTING":"ARI · EXPLORING";
     if(toggle){toggle.textContent=code?"Ari signal "+glyph+" · Interact":"Interact with Ari";toggle.dataset.signaling=String(!!code);}
     if(status){const message=code?"Signal "+glyph+" ("+pattern+") · "+sequence.map(x=>comm.PATTERNS[x]).join(" then "):"Ari is quiet.";if(status.textContent!==message)status.textContent=message;}
@@ -54,6 +54,8 @@
   }
   function setup(){
     if(mounted)return;mounted=true;
+    watchAccount();
+    if(!el("ariHero"))return;
     signUI=root.AriSemiUI?.mount(el("ariSemiExchange"),()=>session,{community:true,available:()=>canSignal()&&!!session?.getState()});
     const form=el("ariFormCanvas"),raw=el("ariHeroCanvas"),button=el("ariFormSwitch");
     let cells=false,dispose=null;
@@ -69,27 +71,8 @@
       if(root.AriLife3D)dispose=root.AriLife3D.mount(el("ariHeroCanvas"),renderState,{habitat:true,fixed:true,surface:el("ariHero")});else dispose=root.AriLifeRenderer?.mount(el("ariHeroCanvas"),renderState,()=>mode,{habitat:true});
     }
     mountView();
-    button?.addEventListener("click",()=>{cells=!cells;mountView();showAge();});
-    function showAge(){
-      const hint=el("ariOrbitHint");
-      if(!hint||document.hidden)return;
-      hint.textContent=state?"Tap Ari to chat":"Connecting to shared Ari";
-    }
-    showAge();
-    root.setInterval?.(showAge,1000);
-    root.AriLifeRenderer?.mount(el("ariThinkingSequence"),renderState,()=>mode);
-    if(root.MutationObserver&&el("ariApp"))new root.MutationObserver(()=>{if(!canSignal()){panel(false);session?.suspendSignal();}update(state);}).observe(el("ariApp"),{attributes:true,attributeFilter:["class"]});
+    button?.addEventListener("click",()=>{cells=!cells;mountView();});
     const hero=el("ariHero");
-    const app=el("ariApp");
-    function dismissPrompt(){
-      if(!app?.classList.contains("welcome-mode")||!app.classList.contains("prompt-open"))return;
-      app.classList.remove("prompt-open");
-      hero?.focus({preventScroll:true});
-    }
-    el("closeComposer")?.addEventListener("click",dismissPrompt);
-    document.addEventListener?.("keydown",event=>{
-      if(event.key==="Escape"&&!event.defaultPrevented&&!el("sideMenu")?.matches('[aria-hidden="false"]'))dismissPrompt();
-    });
     let press=null,held=false;
     function cancelPress(){if(press)root.clearTimeout(press.timer);press=null;}
     hero?.addEventListener("pointerdown",e=>{
@@ -106,17 +89,9 @@
     for(const name of ["pointerup","pointercancel","pointerleave"])hero?.addEventListener(name,cancelPress);
     hero?.addEventListener("contextmenu",e=>{if(held||press)e.preventDefault();});
     el("ariInteractPanel")?.addEventListener("keydown",e=>{
-      if(e.key==="Escape"){panel(false);hero?.focus();}
+      if(e.key==="Escape"){panel(false);el("ariInteractToggle")?.focus();}
     });
-    hero?.addEventListener("click",event=>{
-      if(event.detail&&held){held=false;return;}
-      if(!el("ariInteractPanel")?.hidden&&el("ariInteractPanel")){panel(false);return;}
-      if(event.detail&&!cells&&form&&root.AriUnifiedView?.hitTest?.(form,event)===false)return;
-      panel(false);
-      respond(1);
-      app?.classList.add?.("prompt-open");
-      el("ariInput")?.focus({preventScroll:true});
-    });
+    hero?.addEventListener("click",()=>{if(!held)panel(false);held=false;});
     el("ariInteractToggle")?.addEventListener("click",()=>panel(el("ariInteractPanel")?.hidden));
     el("ariInteractClose")?.addEventListener("click",()=>{panel(false);el("ariInteractToggle")?.focus();});
     document.querySelectorAll("[data-ari-life-response]").forEach(b=>b.addEventListener("click",()=>respond(Number(b.dataset.ariLifeResponse))));
@@ -126,6 +101,8 @@
       const Constructor=root.AudioContext||root.webkitAudioContext;if(!Constructor){el("ariSoundToggle").textContent="Sound unavailable";return;}
       try{if(!audio)audio=new Constructor();await audio.resume();if(!session||audio.state!=="running")return;sound=true;el("ariSoundToggle").textContent="Signal sound on";el("ariSoundToggle").setAttribute("aria-pressed","true");}catch{el("ariSoundToggle").textContent="Sound unavailable";}
     });
+  }
+  function watchAccount(){
     root.calbuddySupabase?.auth?.onAuthStateChange?.((event,s)=>{
       if(event==="SIGNED_OUT")deactivate();
       else if(event==="SIGNED_IN"&&s?.user?.id&&s.user.id!==session?.id){
