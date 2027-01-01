@@ -26,6 +26,10 @@ document.addEventListener("DOMContentLoaded", async () => {
   if (!authorized) return;
   try {
     const session = await window.calbuddySupabase?.auth?.getSession();
+    window.AriFitnessAvatar?.bind(session?.data?.session?.user?.id || null);
+    window.calbuddySupabase?.auth?.onAuthStateChange?.((event, current) => {
+      if (event === "SIGNED_OUT" || event === "SIGNED_IN") window.AriFitnessAvatar?.bind(current?.user?.id || null);
+    });
     if (session?.data?.session?.user?.id) void window.AriLifeHome?.activate(session.data.session.user.id);
   } catch { /* The UI remains usable if organism persistence is unavailable. */ }
   await refreshHomeDashboard();
@@ -270,6 +274,7 @@ async function refreshHomeDashboard() {
 }
 
 function renderDashboard(context = {}) {
+  window.AriFitnessAvatar?.render(context);
   const goal = Number(context.dailyGoal || 2100);
   const consumed = Number(context.caloriesConsumed || 0);
   const burned = Number(context.caloriesBurned || 0);

@@ -181,6 +181,26 @@
           <p id="heightConversion" class="ari-field-note">Equivalent: &#8212;</p>
         </div>
 
+        <div class="ari-field" id="currentBuild" style="scroll-margin-top: 130px">
+          <label class="ari-label" for="avatarMuscularity">Current muscularity</label>
+          <select class="ari-select" id="avatarMuscularity">
+            <option value="">Use default (average)</option>
+            <option value="low">Low</option>
+            <option value="average">Average</option>
+            <option value="high">High</option>
+          </select>
+          <p class="ari-field-note">Choose your build today. This only changes your Home avatar.</p>
+        </div>
+        <div class="ari-field">
+          <label class="ari-label" for="avatarFrame">Current frame</label>
+          <select class="ari-select" id="avatarFrame">
+            <option value="">Use default (medium)</option>
+            <option value="small">Small</option>
+            <option value="medium">Medium</option>
+            <option value="large">Large</option>
+          </select>
+          <p class="ari-field-note">The illustration uses your current BMI and selected build. It does not measure body composition.</p>
+        </div>
         <div class="ari-field">
           <label class="ari-label" for="restingHeartRate">Resting Heart Rate</label>
           <div class="ari-input-with-unit">
@@ -490,6 +510,6 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="supabase-config.js?v=8"></script>
 <script src="js/auth.js"></script>
-<script src="js/goals.js?v=3.0.0"></script>
+<script src="js/goals.js?v=3.1.0"></script>
 </body>
 </html>

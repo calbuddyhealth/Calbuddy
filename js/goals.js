@@ -1,7 +1,7 @@
 // =====================================================
 // ARI REBIRTH
 // File: js/goals.js
-// Version: 3.0.0
+// Version: 3.1.0
 //
 // Purpose:
 //   Health-goals controller for goals.html.
@@ -20,7 +20,7 @@
 //   - Removes manual calories-burned logging from Goals.
 // =====================================================
 
-const GOALS_VERSION = "3.0.0";
+const GOALS_VERSION = "3.1.0";
 
 const STORAGE_KEYS = Object.freeze({
   goals: "calbuddyGoals",
@@ -47,6 +47,8 @@ const goalInputs = [
   "sex",
   "weight",
   "height",
+  "avatarMuscularity",
+  "avatarFrame",
   "restingHeartRate",
   "estimatedMaxHeartRate",
   "activity",
@@ -81,6 +83,7 @@ const MACRO_NUTRITION_STRATEGIES = Object.freeze({
 });
 
 let autoSaveTimer = null;
+let pendingGoalsSave = Promise.resolve();
 let isLoadingGoals = true;
 let saveRequestSequence = 0;
 let trainingSummaryRefresh = null;
@@ -141,6 +144,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       scheduleGoalsAutoSave();
     } else {
       window.clearTimeout(autoSaveTimer);
+      autoSaveTimer = null;
     }
   });
 
@@ -210,13 +214,14 @@ document.addEventListener("DOMContentLoaded", async () => {
    NAVIGATION
 ===================================================== */
 
-function goBack() {
-  window.location.replace("home.html?menu=open");
+async function leaveGoals(path) {
+  // A quick return to Home should not discard the last debounced change.
+  if (autoSaveTimer !== null) flushGoalsSave();
+  await Promise.race([pendingGoalsSave, new Promise(resolve => window.setTimeout(resolve, 3000))]);
+  window.location.replace(path);
 }
-
-function goHome() {
-  window.location.replace("home.html");
-}
+function goBack() { return leaveGoals("home.html?menu=open"); }
+function goHome() { return leaveGoals("home.html"); }
 
 function showHealthTab(tab) {
   const isGoals = tab === "goals";
@@ -577,7 +582,7 @@ function calculateGoals() {
   const heartRateProfile =
     updateHeartRateUI(age);
 
-  if (!age || !weightLbs || !heightInches || !activity) {
+  if (!age || !sex || !weightLbs || !heightInches || !activity) {
     setText("calorieGoal", "\u2014 kcal");
     setText("maintenanceBox", "\u2014");
     setText("bmiBox", "\u2014");
@@ -1152,10 +1157,16 @@ function scheduleGoalsAutoSave(delay = 700) {
 
   window.clearTimeout(autoSaveTimer);
 
-  autoSaveTimer =
-    window.setTimeout(() => {
-      persistGoals();
-    }, delay);
+  autoSaveTimer = window.setTimeout(flushGoalsSave, delay);
+}
+
+function flushGoalsSave() {
+  window.clearTimeout(autoSaveTimer);
+  autoSaveTimer = null;
+  pendingGoalsSave = pendingGoalsSave.then(persistGoals).catch(error => {
+    console.error("Goals save failed:", error.message);
+    setDailyCalorieGoalStatus("Could not sync changes. Please try again.", "error");
+  });
 }
 
 async function persistGoals() {
@@ -1179,6 +1190,8 @@ async function persistGoals() {
     sex: calculated.sex,
     weight: calculated.weightLbs,
     height: calculated.heightInches,
+    avatarMuscularity: document.getElementById("avatarMuscularity")?.value || null,
+    avatarFrame: document.getElementById("avatarFrame")?.value || null,
 
     restingHeartRate:
       calculated.restingHeartRate,
@@ -1269,6 +1282,8 @@ async function persistGoals() {
     sex: goals.sex,
     weight_lbs: Number(goals.weight),
     height_in: Number(goals.height),
+    avatar_muscularity: goals.avatarMuscularity,
+    avatar_frame: goals.avatarFrame,
     activity_level: String(goals.activity),
     goal: goals.goalMode,
     target_weight_lbs: Number(goals.targetWeight),
@@ -2326,6 +2341,8 @@ async function loadSavedGoals() {
 
         sex:
           data.sex,
+        avatarMuscularity: data.avatar_muscularity,
+        avatarFrame: data.avatar_frame,
 
         weight:
           data.weight_lbs,
@@ -2489,6 +2506,8 @@ function readLocalTrainingProfile() {
 }
 
 function applyGoals(goals = {}) {
+  setInputValue("avatarMuscularity", goals.avatarMuscularity || "");
+  setInputValue("avatarFrame", goals.avatarFrame || "");
   setInputValue(
     "age",
     goals.age || "34"
@@ -2496,17 +2515,17 @@ function applyGoals(goals = {}) {
 
   setInputValue(
     "sex",
-    goals.sex || "male"
+    goals.sex || ""
   );
 
   setInputValue(
     "weight",
-    goals.weight || "185.2"
+    goals.weight || ""
   );
 
   setInputValue(
     "height",
-    goals.height || "69.8"
+    goals.height || ""
   );
 
   setInputValue(
