@@ -1,4 +1,4 @@
-// ARI XP / Home v3.5.0 — independent chat entry and shared body feedback.
+// ARI XP / Home v3.10.0 — independent chat entry and shared body feedback.
 let ariChatHistory = [];
 let ariResetTimeout = null;
 let ariBusy = false;
@@ -13,6 +13,7 @@ const ARI_COMPOSER_PROMPT = "What are you working on?";
 
 document.addEventListener("DOMContentLoaded", async () => {
   setupAriPortrait();
+  setupThinkingMotion();
   openRequestedHomeMenu();
 
   window.AriLifeHome?.setup();
@@ -63,17 +64,58 @@ window.addEventListener("calbuddy:mood", (event) => {
   updateAriAvatarMood(event.detail?.mood || "idle");
 });
 
+// The browser interpolates the moving layers at display cadence. Timers only
+// choose poses. No per-frame canvas work or network requests during a turn.
+let thinkingMotion;
+function setupThinkingMotion() {
+  const stage = document.getElementById("ariThinkingBackdrop");
+  if (!stage || thinkingMotion) return;
+  const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+  let active = false, reveal, blink, release, glance;
+  function nextBlink() {
+    blink = setTimeout(() => {
+      stage.classList.add("eyes-shut");
+      release = setTimeout(() => stage.classList.remove("eyes-shut"), 105 + Math.random()*55);
+      nextBlink();
+    }, 2300 + Math.random()*3600);
+  }
+  function shiftGaze() {
+    stage.classList.toggle("looking-up");
+    glance = setTimeout(shiftGaze, 2400 + Math.random()*3100);
+  }
+  function sync() {
+    [reveal, blink, release, glance].forEach(id => clearTimeout(id));
+    stage.classList.remove("in-view", "eyes-shut", "looking-up");
+    if (!active || document.hidden) return;
+    // A fast answer should never flash a portrait or wait on an animation.
+    reveal = setTimeout(() => {
+      stage.classList.add("in-view");
+      if (reduced?.matches) return;
+      nextBlink();
+      glance = setTimeout(shiftGaze, 850);
+    }, 220);
+  }
+  document.addEventListener("visibilitychange", sync);
+  reduced?.addEventListener?.("change", sync);
+  thinkingMotion = {
+    start() { if (!active) { active = true; sync(); } },
+    stop() { if (active) { active = false; sync(); } }
+  };
+}
+
 // Names retained for home-resilience and latency-repair integrations.
 function startAriThinkingSequence() {
   showAriReaction("thinking");
   const backdrop = document.getElementById("ariThinkingBackdrop");
   backdrop?.classList.add("is-active");
+  thinkingMotion?.start();
   window.AriLifeHome?.setMode("thinking");
 }
 function finishAriThinkingSequence() {
   if (document.getElementById("ariApp")?.dataset.reaction === "thinking") showAriReaction("idle");
   const backdrop = document.getElementById("ariThinkingBackdrop");
   backdrop?.classList.remove("is-active", "is-settling");
+  thinkingMotion?.stop();
   window.AriLifeHome?.setMode("idle");
 }
 
@@ -183,7 +225,7 @@ function setupAriPortrait() {
   const app = document.getElementById("ariApp");
   const portrait = document.getElementById("ariPortrait");
   if (!app || !portrait) return;
-  const lids = portrait.querySelector(".ari-lids");
+  const lids = portrait.querySelector(".ari-lids img");
   const ready = () => { if (lids.naturalWidth) app.classList.add("blink-ready"); };
   if (lids.complete) ready();
   else lids.addEventListener("load", ready, {once:true});
@@ -450,12 +492,14 @@ function setAriComposerThinking(isThinking) {
   if (isThinking) {
     input.disabled = true;
     input.placeholder = "Ari is thinking...";
+    button.setAttribute("aria-label", "Stop Ari");
     button.textContent = "STOP";
     button.classList.add("ari-stop-btn");
     button.onclick = stopAriThinking;
   } else {
     input.disabled = false;
     setRotatingWelcomeQuestion();
+    button.setAttribute("aria-label", "Send message to Ari");
     button.textContent = "SEND";
     button.classList.remove("ari-stop-btn");
     button.onclick = sendAriMessage;

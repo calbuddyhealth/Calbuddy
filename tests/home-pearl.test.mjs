@@ -102,3 +102,82 @@ test('Original Ari reacts without a profile or chat request and clears thinking 
   assert.match(read('assets/css/home-pearl.css'),/prefers-reduced-motion:no-preference\)\{\s*\.blink-ready/);
   assert.equal(home.match(/ari-open.webp/g).length,2);
 });
+
+function motionHarness(){
+  const {env,doc,nodes}=surface(home);
+  const stage=new Set(), timers=new Map();
+  const pref=Object.assign(new EventTarget(),{matches:false});
+  let seq=0,now=0;
+  function classes(set=new Set()){
+    return {add:(...ks)=>ks.forEach(k=>set.add(k)),remove:(...ks)=>ks.forEach(k=>set.delete(k)),
+      toggle:(k,on=!set.has(k))=>on?set.add(k):set.delete(k)};
+  }
+  nodes.ariThinkingBackdrop.classList=classes(stage);
+  nodes.ariThinkingStatus.classList=classes();
+  nodes.ariSendBtn.classList=classes();
+  doc.querySelector=()=>null;
+  env.window.matchMedia=()=>pref;
+  env.clearTimeout=id=>timers.delete(id);
+  env.setTimeout=(fn,delay)=>{timers.set(++seq,{fn,at:now+delay});return seq};
+  function advance(ms){
+    const end=now+ms;
+    for(;;){
+      const next=[...timers].sort((a,b)=>a[1].at-b[1].at)[0];
+      if(!next || next[1].at>end)break;
+      now=next[1].at;timers.delete(next[0]);next[1].fn();
+    }
+    now=end;
+  }
+  const run=code=>vm.runInNewContext(code,env);
+  run(read('js/home.js')+'\nsetupThinkingMotion();enterAriConversationMode();setAriComposerThinking(true)');
+  return {advance,run,stage,timers,nodes,pref,doc};
+}
+test('Quick reply cancels reveal and does not hold the answer',()=>{
+  const {run,advance,stage,timers,nodes}=motionHarness();
+  advance(190);
+  assert(!stage.has('in-view'));
+  run('finishAriThinkingSequence();applyAriAfterResponseEmotion();setAriComposerThinking(false)');
+  assert.equal(nodes.ariApp.dataset.reaction,'reply');
+  assert(!nodes.ariInput.disabled);
+  advance(10000);
+  assert.equal(stage.size,0);
+  assert.equal(timers.size,0);
+});
+test('Long wait varies gaze, retries preserve timing, Stop restores the composer',()=>{
+  const {run,advance,stage,timers,nodes}=motionHarness();
+  advance(200);
+  run('setAriComposerThinking(true)');
+  advance(20);
+  assert(stage.has('in-view'));
+  advance(850);
+  assert(stage.has('looking-up'));
+  let blink=false;
+  for(let i=0;i<1200;i++){
+    advance(50);
+    blink ||= stage.has('eyes-shut');
+    assert(timers.size<=3);
+  }
+  assert(blink);
+  nodes.ariSendBtn.onclick();
+  assert(!nodes.ariInput.disabled);
+  assert.equal(nodes.ariSendBtn.textContent,'SEND');
+  assert.equal(timers.size,0);
+  assert.equal(stage.size,0);
+});
+test('Backgrounding pauses work, reduced motion keeps the still, errors clear it',()=>{
+  const {run,advance,stage,timers,doc,pref}=motionHarness();
+  advance(5000);
+  doc.hidden=true;doc.dispatchEvent(new Event('visibilitychange'));
+  assert.equal(timers.size,0);
+  assert(!stage.has('in-view'));
+  pref.matches=true;doc.hidden=false;doc.dispatchEvent(new Event('visibilitychange'));
+  advance(30000);
+  assert(stage.has('in-view'));
+  assert.equal(timers.size,0);
+  pref.matches=false;pref.dispatchEvent(new Event('change'));
+  advance(250);
+  assert.equal(timers.size,2);
+  run('finishAriThinkingSequence();setAriComposerThinking(false)');
+  assert.equal(timers.size,0);
+  assert.equal(stage.size,0);
+});

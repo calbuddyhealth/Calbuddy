@@ -126,3 +126,80 @@ body.ari-home-page, #ariApp {background:#fcfcfc}
 @keyframes ariNod {35%{transform:translateY(2%) rotate(3deg)}70%{transform:translateY(-.45%) rotate(-1deg)}}
 @keyframes ariSignal {from{opacity:.2}to{opacity:1}}
 @keyframes ariPulse {to{box-shadow:0 0 0 4px #75ddff,0 0 18px #31caff}}
+
+/* R88. One 600×1080 atlas includes the 600×900 thinking pose, the
+   original portrait blink and two independently timed eye positions. */
+.ari-art .ari-lids {position:absolute;inset:0;overflow:hidden}
+.ari-art .ari-lids img {
+ inset:auto;left:27.34375%;top:-54.6875%;width:78.125%;height:93.75%;
+ max-width:none;max-height:none;clip-path:inset(83.3333% 50% 0 0)
+}
+#ariApp #ariThinkingStatus {
+ position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden;
+ padding:0;border:0;animation:none;pointer-events:none
+}
+#ariThinkingStatus .ari-thinking-particles {display:none}
+#ariApp #ariThinkingBackdrop {
+ inset:0;align-items:center;opacity:0;transform:none;filter:none;
+ mask:none;-webkit-mask:none;transition:opacity .16s ease-out;
+ background:radial-gradient(ellipse closest-side,#dafaff88,transparent)
+}
+#ariThinkingBackdrop::before,#ariThinkingBackdrop::after {display:none}
+#ariApp.blink-ready #ariThinkingBackdrop.in-view {opacity:1;transition-duration:.26s}
+#ariApp.ari-system-thinking .ari-thread .ari-message {opacity:1;filter:none;transform:none}
+#ariApp.blink-ready #ariThinkingBackdrop.in-view ~ #ariMessages {opacity:0;pointer-events:none}
+#ariApp #ariMessages {transition:opacity .16s ease}
+.ari-study {
+ position:relative;height:min(100%,114vw,610px);aspect-ratio:5/6;flex:none;
+ overflow:hidden;mask-image:linear-gradient(black 78%,transparent 100%);
+ -webkit-mask-image:linear-gradient(black 78%,transparent 100%);
+ transform-origin:48% 40%;transform:translateY(2%) rotate(-1.4deg);
+ transition:transform .2s ease-in
+}
+.in-view .ari-study {transform:none;transition:transform .68s cubic-bezier(.2,.8,.25,1)}
+.ari-posture {
+ position:absolute;width:100%;height:125%;top:-16.6667%;transform-origin:48% 90%
+}
+.ari-shoulders,.ari-incline {
+ position:absolute;inset:0;background:url("../ari/ari-motion.webp") 0 0/100% 120% no-repeat
+}
+.ari-shoulders {
+ mask-image:linear-gradient(transparent 43%,black 44%);
+ -webkit-mask-image:linear-gradient(transparent 43%,black 44%)
+}
+.ari-incline {
+ transform-origin:40% 39%;
+ mask-image:linear-gradient(black 44%,transparent 47%);
+ -webkit-mask-image:linear-gradient(black 44%,transparent 47%)
+}
+.ari-glance,.ari-shut {
+ position:absolute;left:35.3333%;top:24.8889%;width:25%;height:10%;
+ background:url("../ari/ari-motion.webp") 66.6667% 100%/400% 1200% no-repeat;
+ --eyes:radial-gradient(ellipse 16% 20% at 24% 39%,black 59%,transparent),
+        radial-gradient(ellipse 22% 24% at 70% 58%,black 65%,transparent);
+ -webkit-mask-image:var(--eyes);mask-image:var(--eyes);opacity:0;transition:opacity .13s ease
+}
+.ari-shut {background-position-y:90.9091%;transition:opacity .064s ease-out}
+.looking-up .ari-glance,.eyes-shut .ari-shut {opacity:1}
+.ari-beacon {
+ position:absolute;left:65.5%;top:37%;width:15%;aspect-ratio:1;translate:-50% -50%;
+ background:radial-gradient(#ebffff 1%,#14eaff99 17%,#24cbff44 35%,transparent 70%);opacity:.5
+}
+@media(prefers-reduced-motion:no-preference){
+ .ari-posture {animation:ariInhale 4.7s ease-in-out infinite paused}
+ .ari-incline {animation:ariConsider 7.3s ease-in-out infinite paused}
+ .ari-beacon {animation:ariBeacon 1.65s ease-in-out infinite alternate paused}
+ .in-view :is(.ari-posture,.ari-incline,.ari-beacon) {animation-play-state:running}
+ #ariApp[data-reaction=thinking] .ari-mini {animation:none}
+}
+@keyframes ariInhale {50% {transform:translateY(-.42%) scale(1.004,1.009)}}
+@keyframes ariConsider {
+ 0%,100% {transform:rotate(0)}
+ 28% {transform:rotate(1.65deg)}
+ 63% {transform:rotate(.55deg)}
+ 85% {transform:rotate(-.45deg)}
+}
+@keyframes ariBeacon {from{opacity:.32;transform:scale(.84)}to{opacity:1;transform:scale(1.12)}}
+@media(prefers-reduced-motion:reduce){
+ #ariApp #ariThinkingBackdrop,#ariApp #ariMessages,.ari-study {transition:none;transform:none}
+}
