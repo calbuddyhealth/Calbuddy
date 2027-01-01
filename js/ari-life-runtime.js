@@ -374,10 +374,50 @@
     const v=raw?.v===1?raw:null;
     return {v:1,rows:Array.from({length:4},(_,i)=>{
       const r=v?.rows?.[i];
-      return [unit(r?.[0]),integer(r?.[1],255),bounded(r?.[2],-1,1,0),integer(r?.[3])];
+      const base=[unit(r?.[0]),integer(r?.[1],255),bounded(r?.[2],-1,1,0),integer(r?.[3])];
+      return Array.isArray(r)&&r.length===9?[...base,unit(r[4]),bounded(r[5],-1,1,0),
+        integer(r[6],2),integer(r[7],2),integer(r[8],255)]:base;
     }),expected:typeof v?.expected==="string"&&/^[A-Za-z0-9_-]{4}$/.test(v.expected)?v.expected:"",
     self:integer(v?.self,63),ambient:integer(v?.ambient,252),external:integer(v?.external,252),
     alternative:integer(v?.alternative,4),margin:bounded(v?.margin,-2,2,0)};
+  }
+  // R81. Compare the two predictions formed before seeing this outcome.
+  // Row extension: smoothed estimate, gain, mode, consecutive misses, switches.
+  function adaptForecast(r,cue,actual,ratio,t){
+    const old=r[6]??(r[1]>=5&&r[2]>.002?1:0),mean=r[4]??r[0];
+    const raw=Math.abs(actual-cue);
+    const fast=raw-Math.abs(actual-(.55*cue+.45*r[0]));
+    const slow=raw-Math.abs(actual-(.4*cue+.6*mean));
+    let gain=r[1]?round(.8*r[2]+.2*fast):0;
+    let smoothGain=r[1]?round(.8*(r[5]||0)+.2*slow):0;
+    const regret=old===2?-slow:old===1?-fast:0;
+    const misses=regret>.015?Math.min(2,(r[7]||0)+1):0;
+    let mode=0;
+    if(regret>.12||misses===2){
+      // A broken local model should not carry its old confidence into recovery.
+      gain=0;smoothGain=0;
+    }else if(r[1]>=4){
+      const best=smoothGain>gain?2:1;
+      const prior=old===2?smoothGain:gain;
+      if(old&&prior>.001&&Math.max(gain,smoothGain)-prior<.003)mode=old;
+      else if(Math.max(gain,smoothGain)>.002)mode=best;
+    }
+    const recent=round(clamp(actual*ratio));
+    const average=r[1]&&regret<=.12&&misses<2?round(clamp((.65*mean+.35*actual)*ratio)):recent;
+    return [recent,Math.min(255,r[1]+1),gain,t,average,smoothGain,mode,misses,
+      Math.min(255,(r[8]||0)+Number(old!==mode))];
+  }
+  const usesEstimate=r=>r[6]!==undefined?r[6]>0:r[1]>=5&&r[2]>.002;
+  function learningStatus(s){
+    const history=s.live.learning80;
+    return {revision:81,sectors:Array.from({length:4},(_,i)=>{
+      const r=history?.rows?.[i]||[0,0,0,0];
+      const mode=r[6]??(usesEstimate(r)?1:0);
+      const invalid=s.live.remaining||history?.expected!==s.live.eco||s.tick+1-r[3]>5;
+      return {sector:i+1,samples:r[1],switches:r[8]||0,recentGain:r[2],averageGain:r[5]||0,
+        strategy:!r[1]?"Awaiting evidence":invalid?"Evidence expired":r[1]<5?"Calibrating":
+          mode===2?"Running average":mode===1?"Recent observation":r[7]?"Sensory fallback":"Sensory cues"};
+    })};
   }
   function resourceChange(expected,observed){
     if(!expected)return 0;
@@ -399,7 +439,7 @@
       if(i===a)m.self=natural-after;
       const r=m.rows[i];
       if(m.external||environment!=="stable"||t-r[3]>5){
-        if(r[1]>=5&&r[2]>.002)pred[i]=[1,0];
+        if(usesEstimate(r))pred[i]=[1,0];
         m.rows[i]=[0,0,0,0];
       }
     }
@@ -407,12 +447,13 @@
     if(a===4||environment!=="stable")return m;
     const r=m.rows[a],cue=cues[a],stock=NAV_ALPHABET.indexOf(s.live.eco[a]);
     if(stock<8){m.rows[a]=[0,0,0,0];pred[a]=[1,0];return m;}
-    const advantage=r[1]?Math.abs(actual-cue)-Math.abs(actual-(.55*cue+.45*r[0])):0;
-    const gain=round(.8*r[2]+.2*advantage);
-    const estimate=round(clamp(actual*NAV_ALPHABET.indexOf(eco[a])/stock));
-    m.rows[a]=[estimate,Math.min(255,r[1]+1),gain,t];
-    // Deploy a conservative blend only after repeated prospective validation.
-    if(r[1]>=4)pred[a]=gain>.002?[.55,round(.45*estimate)]:[1,0];
+    const ratio=NAV_ALPHABET.indexOf(eco[a])/stock;
+    const row=adaptForecast(r,cue,actual,ratio,t);
+    m.rows[a]=row;
+    if(row[1]>=5){
+      const mode=row[6];
+      pred[a]=mode===2?[.4,round(.6*row[4])]:mode===1?[.55,round(.45*row[0])]:[1,0];
+    }
     return m;
   }
   function advanceEcology(s,action,harvest,dormant,environment="stable",locality=false,comparison=null){
@@ -1005,8 +1046,10 @@
   function step(s,{now=s.live.lastCycleAt+STEP_MS,dormant=false,thinking=false,signalAvailable=true,developmental=true,metabolic=true,circulation=true,endocrine=true,hepatic=true,renal=true,programmed=true,neural=true,immunity=true,sensory=true,integument=true,connective=true,cerebellar=true,spontaneous=true,bioelectric=true,locomotionAdaptive=true,improvements=null}={}){
     // Do not use a validated stock forecast after an outside intervention.
     const history=s.live.learning80;
-    if(history && (history.expected!==s.live.eco||s.live.remaining)){
-      const pred=s.live.pred.map((pair,i)=>history.rows[i][1]>=5&&history.rows[i][2]>.002?[1,0]:pair);
+    const changed=history&&(history.expected!==s.live.eco||s.live.remaining);
+    const expired=r=>usesEstimate(r)&&(changed||s.tick+1-r[3]>5);
+    if(history&&history.rows.some(expired)){
+      const pred=s.live.pred.map((pair,i)=>expired(history.rows[i])?[1,0]:pair);
       s={...s,live:{...s.live,pred}};
     }
     const l=s.live,t=s.tick+1,env=l.remaining>0?l.challenge:"stable",environment=dormant?"stable":env;
@@ -1297,5 +1340,5 @@
     }
     return rows;
   }
-  root.AriLifeRuntime=Object.freeze({vision,bite,DEVELOPMENT_RELEASE,developmentPolicy,economicsPolicy,economicsOutcome,regulationPolicy,survivalLoad,growthReady,bankSurplus,release36Policy,release37Policy,release38Policy,release39Policy,selectionExperimentPolicy,biomechanicsExperimentPolicy,intrinsicExperimentPolicy,jointExperimentPolicy,corridorExperimentPolicy,remodelExperimentPolicy,remodelGate,differentiationExperimentPolicy,developmentalMemoryPolicy,differentiationGate,differentiationProfileGate,differentiationHorizon,habitatStatus,habitatFor,setHabitat,metabolicStatus,autonomousNeeds,autonomousPlan,autonomousStatus,beginAutonomousReview,finishAutonomousReview,conversationEvidence,recordConversation,cognitiveSummary,cognitiveDemand,setCapacity,organProbe,field,ecology,advanceEcology,selectGait,region,receiveSign,revealSign,respond,communicationTrial,suspendCommunication,isolate,VERSION,STEP_MS,RESERVE_MAX,create,hydrate,step,catchUp,touch,thinkingSignal,challenge,drive,senses,physiology,act});
+  root.AriLifeRuntime=Object.freeze({learningStatus,vision,bite,DEVELOPMENT_RELEASE,developmentPolicy,economicsPolicy,economicsOutcome,regulationPolicy,survivalLoad,growthReady,bankSurplus,release36Policy,release37Policy,release38Policy,release39Policy,selectionExperimentPolicy,biomechanicsExperimentPolicy,intrinsicExperimentPolicy,jointExperimentPolicy,corridorExperimentPolicy,remodelExperimentPolicy,remodelGate,differentiationExperimentPolicy,developmentalMemoryPolicy,differentiationGate,differentiationProfileGate,differentiationHorizon,habitatStatus,habitatFor,setHabitat,metabolicStatus,autonomousNeeds,autonomousPlan,autonomousStatus,beginAutonomousReview,finishAutonomousReview,conversationEvidence,recordConversation,cognitiveSummary,cognitiveDemand,setCapacity,organProbe,field,ecology,advanceEcology,selectGait,region,receiveSign,revealSign,respond,communicationTrial,suspendCommunication,isolate,VERSION,STEP_MS,RESERVE_MAX,create,hydrate,step,catchUp,touch,thinkingSignal,challenge,drive,senses,physiology,act});
 })(globalThis);

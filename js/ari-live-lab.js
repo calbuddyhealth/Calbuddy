@@ -48,6 +48,9 @@
     for(const [id,value] of [["liveEnergy",s.energy],["liveReserve",l.reserve/window.AriLifeRuntime.RESERVE_MAX],["liveFatigue",l.fatigue],["liveDrive",l.drive],["livePrediction",l.forecastError],["liveMorphology",l.morphology]])el(id).textContent=pct(value);
     for(const [id,value] of [["liveTicks",s.tick],["liveActive",l.activeCycles],["liveUpdates",l.updates],["liveSignals",l.thinkingSignals],["liveThinking",l.thinkingCycles],["liveRest",l.restCycles],["liveExplore",l.forageCycles],["liveDormant",l.dormantCycles],["liveGenerations",l.adaptation.generation],["liveAccepted",l.adaptation.accepted],["liveRejected",l.adaptation.rejected]])el(id).textContent=String(value);
     el("liveAction").textContent=l.body.rhythm?.t?.[8]===2?"Spontaneous motor practice":s.lastAction==="explore"?"Foraging sector "+(s.direction+1):s.lastAction==="rest"?"Resting":"Contact";
+    const learning=window.AriLifeRuntime.learningStatus?.(s);
+    if(learning&&el("liveStrategy"))el("liveStrategy").textContent=learning.sectors.map(row=>
+      "Sector "+row.sector+" · "+row.strategy+" ("+row.samples+" samples, "+row.switches+" switches)").join("  |  ");
     const met=window.AriLifeRuntime.metabolicStatus(s);
     el("liveMetabolic").textContent=met.enabled?met.mode+" · Activity "+pct(met.activity)+" · "+met.needRegime+" need · "+met.cycles.toLocaleString()+" learned cycles · "+met.recoveries+" recoveries from critical energy · Last net "+(met.lastNetEnergy>=0?"+":"")+met.lastNetEnergy.toFixed(4)+" · Unmet energy "+met.lastUnmetDemand.toFixed(4):"Immature body · regulatory learning begins at 100 cells.";
     const circ=window.AriMorphogenesis.inspect(l.body).circulation;
