@@ -485,7 +485,13 @@ function setupAriKeyboardStability() {
   const input = document.getElementById("ariInput");
   if (!input) return;
 
-  input.addEventListener("focus", () => setAriTypingMode(true));
+  // Switch before the mobile viewport shrinks. Blur can precede Send,
+  // so keep the same thread mounted when the keyboard closes.
+  input.addEventListener("focus", () => {
+    enterAriConversationMode();
+    if (ariPresenceFocus) setAriPresenceFocus(false);
+    setAriTypingMode(true);
+  });
   input.addEventListener("blur", () => setAriTypingMode(false));
 }
 

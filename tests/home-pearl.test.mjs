@@ -27,18 +27,30 @@ test('Home keeps Nutrition and Training above the avatar without a BMI readout',
   assert.doesNotMatch(home,/ari-fitness-avatar|fitnessAvatar/);
   assert.match(read('assets/css/home-pearl.css'),/quick-actions \{\s*top:calc\(var\(--ari-header-top\) \+ var\(--ari-header-height\)/);
 });
-test('Home composer is available immediately and keeps drafts on blur',()=>{
+test('First focus opens chat directly and keeps the draft through keyboard changes',()=>{
   const {env,nodes,visibility}=surface(home);
   assert(!nodes.askAri && !nodes.closeComposer);
   assert.match(home,/id="ariSendBtn".*onclick="sendAriMessage\(\)"/);
   assert.match(read('assets/css/home-pearl.css'),/\.ari-bottom-input \{display:flex/);
   vm.runInNewContext(read('js/home.js')+'\nsetupAriKeyboardStability()',env);
+  assert(visibility.has('welcome-mode'));
+  nodes.ariInput.dispatchEvent(new Event('focus'));
+  assert(!visibility.has('welcome-mode'));
+  assert(visibility.has('conversation-mode'));
+  assert.equal(vm.runInNewContext('ariConversationStarted',env),false);
+  assert.equal(vm.runInNewContext('ariChatHistory.length',env),0);
   nodes.ariInput.value='draft';
+  nodes.ariInput.dispatchEvent(new Event('blur'));
+  assert(visibility.has('conversation-mode'));
   nodes.ariInput.dispatchEvent(new Event('focus'));
   assert(visibility.has('ari-keyboard-mode'));
   nodes.ariInput.dispatchEvent(new Event('blur'));
   assert(!visibility.has('ari-keyboard-mode'));
   assert.equal(nodes.ariInput.value,'draft');
+  vm.runInNewContext('enterAriConversationMode();applyAriAfterResponseEmotion()',Object.assign(env,{clearTimeout(){},setTimeout(){}}));
+  assert(visibility.has('conversation-mode'));
+  assert(!visibility.has('welcome-mode'));
+  assert.equal(nodes.ariApp.dataset.reaction,'reply');
 });
 test('Ari Life opens the authorized shared session, keeps controls, and never chats on tap',async()=>{
   const {env,nodes,visibility}=surface(life);
