@@ -3,13 +3,15 @@
 // outcome memories remain useful for experiences that predate the ledger.
 // Current objective evidence always outranks autobiographical outcome history.
 
-export const ARI_OUTCOME_LEARNING_VERSION = "1.1.1";
+export const ARI_OUTCOME_LEARNING_VERSION = "1.2.0";
 
 export function applyOutcomeLearning(scientificState = null, relevantMemory = "", experimentLedger = null) {
   if (!scientificState || !Array.isArray(scientificState?.hypotheses)) return scientificState;
 
-  const structured = parseStructuredExperiments(experimentLedger);
-  const remembered = parseOutcomes(relevantMemory);
+  const structured = distinct(parseStructuredExperiments(experimentLedger), item => item.experimentId);
+  // Estimate reliability per hypothesis from independent completed trials.
+  // Identical recollections cannot corroborate themselves.
+  const remembered = distinct(parseOutcomes(relevantMemory), item => item.text.toLowerCase().replace(/\s+/g, " "));
   const outcomes = [...structured, ...remembered].slice(0, 10);
 
   if (!outcomes.length) {
@@ -35,7 +37,7 @@ export function applyOutcomeLearning(scientificState = null, relevantMemory = ""
     // retrospective statements, but the total influence remains tightly capped.
     const delta = outcome.source === "experiment_ledger"
       ? structuredDelta(outcome.direction)
-      : rememberedDelta(outcome.direction);
+      : rememberedDelta(outcome.direction) * reliability(outcome, hypothesisId, structured, remembered);
     if (delta === 0) continue;
 
     const row = adjustments.get(hypothesisId) || { hypothesisId, delta: 0, evidence: [], structuredEvidenceCount: 0 };
@@ -99,6 +101,30 @@ export function applyOutcomeLearning(scientificState = null, relevantMemory = ""
       }))
     }
   };
+}
+
+function distinct(items, key) {
+  const seen = new Set();
+  return items.filter(item => {
+    const id = key(item);
+    if (!id) return true;
+    if (seen.has(id)) return false;
+    seen.add(id);
+    return true;
+  });
+}
+
+function reliability(memory, id, trials, memories) {
+  const contrary = direction => direction !== "mixed" && direction !== memory.direction;
+  const history = trials.filter(t => t.hypothesisId === id && t.direction !== "mixed");
+  if (history.length) {
+    const agreements = history.filter(t => t.direction === memory.direction).length;
+    return agreements / history.length;
+  }
+  // Unresolved conflicting accounts are not directional evidence.
+  if (memory.direction !== "mixed" && memories.some(m =>
+    contrary(m.direction) && mapOutcomeToHypothesis(m.text) === id)) return 0;
+  return 1;
 }
 
 function parseStructuredExperiments(ledger = null) {

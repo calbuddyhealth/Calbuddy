@@ -1,5 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "git": { "deploymentEnabled": { "ari-r80-validation": false } },
   "functions": {
     "api/ari-vnext.js": {
       "maxDuration": 300

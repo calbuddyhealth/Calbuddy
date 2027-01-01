@@ -286,6 +286,7 @@
     const s=base.hydrate(raw,seed,now),fresh=initial(s),v=raw?.seed===s.seed&&raw?.live?.v===VERSION?raw.live:null;
     if(!v)return {...s,live:{...fresh,morphology:s.growth}};
     const clean={...fresh,met:packMet(hydrateMet(v.met)),eco:typeof v.eco==="string"&&/^[A-Za-z0-9_-]{4}$/.test(v.eco)?v.eco:fresh.eco,nav:hydrateNav(v.nav),cx:hydrateCx(v.cx),body:body.hydrate(v.body),comm:communication.hydrate(v.comm),semi:signs.hydrate(v.semi)};
+    if(v.learning80?.v===1)clean.learning80=readLearning(v.learning80);
     const gait=v.gait51;
     if(gait?.v===51)clean.gait51={v:51,uses:integer(gait.uses),last:gait.last===true};
     if(v.hab?.v===1)clean.hab=hydrateHabitat(v.hab);
@@ -315,9 +316,12 @@
   function create(seed,now=Date.now()){return hydrate(base.create(seed,now),seed,now);}
   // Account-seeded, persistent ecology. No device browsing, real sensor or
   // location data. The substrate is independent of browser and device.
+  // Habitat and physiology need only these scalars, not four patch objects.
+  const ecologyPeriod=seed=>48+Math.floor(base.noise(seed,0,511)*48);
+  const ambientScale=seed=>round(.92+.16*base.noise(seed,0,512));
   function ecology(s){
-    const seed=s.seed,stock=s.live.eco||"____",period=48+Math.floor(base.noise(seed,0,511)*48);
-    return {period,ambientScale:round(.92+.16*base.noise(seed,0,512)),patches:Array.from({length:4},(_,i)=>({
+    const seed=s.seed,stock=s.live.eco||"____",period=ecologyPeriod(seed);
+    return {period,ambientScale:ambientScale(seed),patches:Array.from({length:4},(_,i)=>({
       patch:i+1,fertility:round(.75+.30*base.noise(seed,i,513)),regrowth:round(.023+.038*base.noise(seed,i,514)),phase:round(base.noise(seed,i,515)),available:Math.max(0,NAV_ALPHABET.indexOf(stock[i]))/63
     }))};
   }
@@ -331,7 +335,7 @@
   function habitatFor(s,t=s.tick,environment=s.live.remaining?s.live.challenge:"stable",sector=4){
     const balanced={pressure:0,ambientScale:1,resourceScale:1,regrowthScale:1,cost:0,recovery:false,season:"calm"};
     if(!s.live.hab?.enabled||environment!=="stable")return balanced;
-    const age=s.live.activeCycles+Math.max(0,t-s.tick),period=ecology(s).period,season=(1+Math.sin(2*Math.PI*(age/(period*2)+base.noise(s.seed,0,771))))/2,
+    const age=s.live.activeCycles+Math.max(0,t-s.tick),period=ecologyPeriod(s.seed),season=(1+Math.sin(2*Math.PI*(age/(period*2)+base.noise(s.seed,0,771))))/2,
       f=body.capabilities(s.live.body),position=sector===4?[f.x,f.y,f.z]:root.AriOrganogenesis.patchPositions[sector],
       spatial=.5+.5*Math.sin(.41*position[0]-.28*position[1]+.24*position[2]+2*Math.PI*age/(period*3)),
       maturity=clamp((f.n-10)/100),safety=clamp((s.energy+s.live.reserve-.46)/.35)*clamp((.78-s.live.fatigue)/.28),
@@ -358,17 +362,66 @@
     }
     return h;
   }
-  function field(s,t,environment,sector){
-    const eco=ecology(s),patch=eco.patches[sector],epoch=Math.floor(t/(environment==="shift"?12:eco.period)),favored=(s.seed+epoch)%4;
+  function field(s,t,environment,sector,eco=ecology(s)){
+    const patch=eco.patches[sector],epoch=Math.floor(t/(environment==="shift"?12:eco.period)),favored=(s.seed+epoch)%4;
     const seasonal=.94+.06*Math.sin(2*Math.PI*(t/eco.period+patch.phase));
     const baseline=(sector===favored?.83:.12+.13*base.noise(s.seed,epoch,sector+11))+.12*base.noise(s.seed,t,sector);
     return clamp(baseline*patch.fertility*seasonal*patch.available*(environment==="scarcity"?.48:1)*habitatFor(s,t,environment,sector).resourceScale);
   }
-  function advanceEcology(s,action,harvest,dormant,environment="stable",locality=false){
+  // Compact private state. Per patch: previous stock-adjusted estimate,
+  // observations, discounted advantage over raw cues, last observation tick.
+  function readLearning(raw){
+    const v=raw?.v===1?raw:null;
+    return {v:1,rows:Array.from({length:4},(_,i)=>{
+      const r=v?.rows?.[i];
+      return [unit(r?.[0]),integer(r?.[1],255),bounded(r?.[2],-1,1,0),integer(r?.[3])];
+    }),expected:typeof v?.expected==="string"&&/^[A-Za-z0-9_-]{4}$/.test(v.expected)?v.expected:"",
+    self:integer(v?.self,63),ambient:integer(v?.ambient,252),external:integer(v?.external,252),
+    alternative:integer(v?.alternative,4),margin:bounded(v?.margin,-2,2,0)};
+  }
+  function resourceChange(expected,observed){
+    if(!expected)return 0;
+    let delta=0;
+    for(let i=0;i<4;i++)delta+=Math.abs(NAV_ALPHABET.indexOf(expected[i])-NAV_ALPHABET.indexOf(observed[i]));
+    return delta;
+  }
+  // Score the previous estimate BEFORE fitting the next one. A changed
+  // environment or an unexplained stock change invalidates local evidence.
+  function learn80(s,choice,actual,cues,pred,eco,environment,freeStock){
+    const prev=s.live.learning80,a=choice.action,t=s.tick+1;
+    const m=prev?{v:1,rows:prev.rows.slice(),expected:prev.expected}:readLearning(null);
+    m.external=resourceChange(m.expected,s.live.eco);
+    m.expected=eco;m.self=0;m.ambient=0;
+    for(let i=0;i<4;i++){
+      const stock=NAV_ALPHABET.indexOf(s.live.eco[i]),after=NAV_ALPHABET.indexOf(eco[i]);
+      const natural=i===a?freeStock:after;
+      m.ambient+=natural-stock;
+      if(i===a)m.self=natural-after;
+      const r=m.rows[i];
+      if(m.external||environment!=="stable"||t-r[3]>5){
+        if(r[1]>=5&&r[2]>.002)pred[i]=[1,0];
+        m.rows[i]=[0,0,0,0];
+      }
+    }
+    m.alternative=choice.alternative;m.margin=choice.margin;
+    if(a===4||environment!=="stable")return m;
+    const r=m.rows[a],cue=cues[a],stock=NAV_ALPHABET.indexOf(s.live.eco[a]);
+    if(stock<8){m.rows[a]=[0,0,0,0];pred[a]=[1,0];return m;}
+    const advantage=r[1]?Math.abs(actual-cue)-Math.abs(actual-(.55*cue+.45*r[0])):0;
+    const gain=round(.8*r[2]+.2*advantage);
+    const estimate=round(clamp(actual*NAV_ALPHABET.indexOf(eco[a])/stock));
+    m.rows[a]=[estimate,Math.min(255,r[1]+1),gain,t];
+    // Deploy a conservative blend only after repeated prospective validation.
+    if(r[1]>=4)pred[a]=gain>.002?[.55,round(.45*estimate)]:[1,0];
+    return m;
+  }
+  function advanceEcology(s,action,harvest,dormant,environment="stable",locality=false,comparison=null){
     if(dormant)return s.live.eco||"____";
     return ecology(s).patches.map((patch,i)=>{
       const pressure=habitatFor(s,s.tick+1,environment,i);
       const regenerated=Math.min(1,patch.available+patch.regrowth*pressure.regrowthScale*(locality?1-.65*pressure.pressure*Number(locality):1));
+      // Same patch and regrowth, withholding only this harvest.
+      if(comparison&&action===i)comparison.freeStock=Math.round(regenerated*63);
       const consumed=action===i?Math.max(0,harvest)*1.05:0;
       return NAV_ALPHABET[Math.round(clamp(regenerated-consumed)*63)];
     }).join("");
@@ -405,7 +458,7 @@
     return {factor:1-portion+captured,aperture,captured};
   }
   function senses(s,t,environment,specialized=true,advance=false,centers=true,integument=true){
-    const b=s.live.body,f=body.capabilities(b),richness=Array.from({length:4},(_,i)=>field(s,t,environment,i));
+    const b=s.live.body,f=body.capabilities(b),eco=ecology(s),richness=Array.from({length:4},(_,i)=>field(s,t,environment,i,eco));
     const baseline=richness.map((v,i)=>clamp(v+(base.noise(s.seed,t,i+21)-.5)*.22*(1.2-.4*s.live.traits[2])*(1-.4*f.sensing)));
     const features=cues=>[s.energy,s.live.reserve/RESERVE_MAX,s.live.fatigue,...cues];
     if(!specialized||!f.counts[4]||(!advance&&!b.rec))return {cues:baseline,features:features(baseline)};
@@ -439,7 +492,7 @@
     if(stress&&action!==4)stress.resourceScale=habitatFor(s,t,environment,action).resourceScale;
     // Opt-in locality research: reduce diffuse intake under existing habitat pressure.
     const ecoPressure=locality&&stress?stress.pressure*Number(locality):0;
-    const ambient=(.019+.007*base.noise(s.seed,t,31))*ecology(s).ambientScale*(scarcity?.32:1)*(stress?.ambientScale??1)*(1-.35*ecoPressure);
+    const ambient=(.019+.007*base.noise(s.seed,t,31))*ambientScale(s.seed)*(scarcity?.32:1)*(stress?.ambientScale??1)*(1-.35*ecoPressure);
     const activity=mode===null?1:MET_ACTIVITY[mode];
     const pollution=locality&&!rest?unit(l.hab?.pollution?.[action])*Number(locality):0;
     const jaw=l.body.face&&!rest&&resource>0?bite(l.body,resource,habitat.access,habitat.proximity):null;
@@ -542,7 +595,10 @@
     if(l.body.unified===2&&!critical&&!thinking&&!goal&&!l.semi.h&&!l.semi.p&&
        !l.remaining&&!l.body.remaining&&l.fatigue>=.086&&s.energy+l.reserve>.65)
       chosen=candidates.find(x=>x.a===4);
-    return {action:chosen.a,...(intrinsic?{intrinsicChoice}:{}),forecasts,activation:neural.h.map(round),languageEligible:!critical&&candidates.some(x=>x.score!==x.baseline),languageChanged:!critical&&prior.a!==baseline,embodied:decision,predictedNet:chosen.predicted.net};
+    // Reuse the evaluated options; never execute a second simulation.
+    const other=candidates[0]===chosen?candidates[1]:candidates[0];
+    const stock=x=>x.predicted.energy+x.predicted.reserve;
+    return {action:chosen.a,alternative:other.a,margin:round(stock(chosen)-stock(other)),...(intrinsic?{intrinsicChoice}:{}),forecasts,activation:neural.h.map(round),languageEligible:!critical&&candidates.some(x=>x.score!==x.baseline),languageChanged:!critical&&prior.a!==baseline,embodied:decision,predictedNet:chosen.predicted.net};
   }
   // Small inherited trait variants are tried on actual lived cycles, not copied simulations.
   // This is bounded within-individual parameter selection, not population reproduction.
@@ -947,6 +1003,12 @@
     return {gate:"pass",horizonCycles:checked,...(record?{trace}:{})};
   }
   function step(s,{now=s.live.lastCycleAt+STEP_MS,dormant=false,thinking=false,signalAvailable=true,developmental=true,metabolic=true,circulation=true,endocrine=true,hepatic=true,renal=true,programmed=true,neural=true,immunity=true,sensory=true,integument=true,connective=true,cerebellar=true,spontaneous=true,bioelectric=true,locomotionAdaptive=true,improvements=null}={}){
+    // Do not use a validated stock forecast after an outside intervention.
+    const history=s.live.learning80;
+    if(history && (history.expected!==s.live.eco||s.live.remaining)){
+      const pred=s.live.pred.map((pair,i)=>history.rows[i][1]>=5&&history.rows[i][2]>.002?[1,0]:pair);
+      s={...s,live:{...s.live,pred}};
+    }
     const l=s.live,t=s.tick+1,env=l.remaining>0?l.challenge:"stable",environment=dormant?"stable":env;
     // Explicit improvement flags are experimental arms; omitted flags select
     // the live guard. This preserves true Release 35 matched controls.
@@ -1018,7 +1080,9 @@
     if(development&&l.body.face){
       development.body={...development.body,face:[...(sensed.gaze||[4,0,0,0,0]),...(p.jaw||[0,0])]};
     }
-    const live={...l,met:metPlan?learnMet(s,metPlan,p,choice.predictedNet):l.met,eco:advanceEcology(s,a,p.harvest,dormant,environment,locality),...(l.hab?{hab:recordHabitat(s,p,development,dormant,a,locality)}:{}),cx:advanceCx(working.live.cx,p.cognitive,dormant,choice.embodied,after),nav:development?updateNav(s,development,gait,a,p.harvest):l.nav,body:development?.body??l.body,comm:comm.comm,languageEffects:choice.languageEligible?[Math.min(1e7,l.languageEffects[0]+1),Math.min(1e7,l.languageEffects[1]+(choice.languageChanged?1:0))]:l.languageEffects,semi:signs.step(l.semi,s.seed,t,{dormant,available:signalAvailable&&!thinking}),lastCycleAt:now,reserve:p.reserve,fatigue:p.fatigue,drive:round(after),forecastError:error,
+    const comparison={},eco=advanceEcology(s,a,p.harvest,dormant,environment,locality,comparison);
+    const learning80=dormant?l.learning80:learn80(s,choice,actual,sensed.cues,pred,eco,environment,comparison.freeStock);
+    const live={...l,...(learning80?{learning80}:{}),met:metPlan?learnMet(s,metPlan,p,choice.predictedNet):l.met,eco,...(l.hab?{hab:recordHabitat(s,p,development,dormant,a,locality)}:{}),cx:advanceCx(working.live.cx,p.cognitive,dormant,choice.embodied,after),nav:development?updateNav(s,development,gait,a,p.harvest):l.nav,body:development?.body??l.body,comm:comm.comm,languageEffects:choice.languageEligible?[Math.min(1e7,l.languageEffects[0]+1),Math.min(1e7,l.languageEffects[1]+(choice.languageChanged?1:0))]:l.languageEffects,semi:signs.step(l.semi,s.seed,t,{dormant,available:signalAvailable&&!thinking}),lastCycleAt:now,reserve:p.reserve,fatigue:p.fatigue,drive:round(after),forecastError:error,
       activation:choice.activation,pred,lastChoice:a,lastAmbient:p.ambient,lastHarvest:p.harvest,lastCost:p.cost,
       dormantCycles:l.dormantCycles+(dormant?1:0),activeCycles:l.activeCycles+(dormant?0:1),thinkingCycles:l.thinkingCycles+(!dormant&&thinking?1:0),
       restCycles:l.restCycles+(!dormant&&rest?1:0),forageCycles:l.forageCycles+(!dormant&&!rest?1:0),remaining:dormant?l.remaining:Math.max(0,l.remaining-1)};
