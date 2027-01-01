@@ -13,7 +13,6 @@ const ARI_COMPOSER_PROMPT = "What are you working on?";
 
 document.addEventListener("DOMContentLoaded", async () => {
   openRequestedHomeMenu();
-  setupHomeChatEntry();
 
   window.AriLifeHome?.setup();
   setupAriPresenceConversation();
@@ -131,7 +130,7 @@ function setRotatingWelcomeQuestion() {
 }
 
 function enterAriWelcomeMode() {
-  document.getElementById("ariApp")?.classList.remove("conversation-mode","prompt-open");
+  document.getElementById("ariApp")?.classList.remove("conversation-mode");
   document.getElementById("ariApp")?.classList.add("welcome-mode");
 
   ariConversationStarted = false;
@@ -144,7 +143,7 @@ function enterAriConversationMode() {
   const app = document.getElementById("ariApp");
   if (!app || app.classList.contains("conversation-mode")) return;
 
-  app.classList.remove("welcome-mode","prompt-open");
+  app.classList.remove("welcome-mode");
   app.classList.add("conversation-mode");
 }
 
@@ -640,22 +639,4 @@ function cancelAriAction() {
   setAriPose("idleOpen");
   hidePendingAction();
   resetAriAfterDelay();
-}
-
-function setupHomeChatEntry() {
-  const app = document.getElementById("ariApp");
-  const ask = document.getElementById("askAri");
-  function dismiss() {
-    if (!app?.classList.contains("prompt-open")) return;
-    app.classList.remove("prompt-open");
-    ask?.focus({preventScroll:true});
-  }
-  ask?.addEventListener("click", () => {
-    app.classList.add("prompt-open");
-    document.getElementById("ariInput")?.focus({preventScroll:true});
-  });
-  document.getElementById("closeComposer")?.addEventListener("click", dismiss);
-  document.addEventListener("keydown", event => {
-    if (event.key === "Escape" && !event.defaultPrevented && !document.getElementById("sideMenu")?.matches('[aria-hidden="false"]')) dismiss();
-  });
 }

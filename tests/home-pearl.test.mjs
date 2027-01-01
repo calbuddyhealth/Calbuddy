@@ -8,7 +8,7 @@ function surface(html){
   const doc=new EventTarget(), visibility=new Set(['welcome-mode']);
   const nodes=Object.fromEntries([...html.matchAll(/ id="([^"]+)"/g)].map(([,id])=>
     [id,Object.assign(new EventTarget(),{dataset:{},setAttribute(){},matches(){return false},focus(){doc.activeElement=this;}})]));
-  nodes.ariApp.classList={contains:k=>visibility.has(k),add:k=>visibility.add(k),remove:k=>visibility.delete(k)};
+  nodes.ariApp.classList={toggle:(k,on)=>on?visibility.add(k):visibility.delete(k),contains:k=>visibility.has(k),add:k=>visibility.add(k),remove:k=>visibility.delete(k)};
   doc.getElementById=id=>nodes[id];doc.querySelectorAll=()=>[];
   const env={document:doc,Event,window:new EventTarget()};
   return {env,doc,nodes,visibility};
@@ -19,16 +19,26 @@ test('Home offers Ari Life after Goals, without an organism or renderer',()=>{
   assert.match(life,/href="home.html"/);
   assert.doesNotMatch(life,/ariInput|Chat with Ari|Tap Ari|src="js\/home\.js/);
 });
-test('independent Ask Ari opens and closes without losing a draft',()=>{
-  const {env,doc,nodes,visibility}=surface(home);
-  vm.runInNewContext(read('js/home.js')+'\nsetupHomeChatEntry()',env);
+test('Home keeps Nutrition and Training above the avatar without a BMI readout',()=>{
+  const nav=home.split('<nav class="ari-home-quick-actions"')[1].split('</nav>')[0];
+  assert.deepEqual([...nav.matchAll(/href="([^"]+)"/g)].map(m=>m[1]),
+    ['nutrition.html#manualEntrySection','ari-training.html']);
+  assert.doesNotMatch(home,/Edit build|\bBMI\b/i);
+  assert.doesNotMatch(read('js/ari-fitness-avatar.js'),/Edit build|BMI /);
+  assert.match(read('assets/css/home-pearl.css'),/quick-actions \{\s*top:calc\(var\(--ari-header-top\) \+ var\(--ari-header-height\)/);
+});
+test('Home composer is available immediately and keeps drafts on blur',()=>{
+  const {env,nodes,visibility}=surface(home);
+  assert(!nodes.askAri && !nodes.closeComposer);
+  assert.match(home,/id="ariSendBtn".*onclick="sendAriMessage\(\)"/);
+  assert.match(read('assets/css/home-pearl.css'),/\.ari-bottom-input \{display:flex/);
+  vm.runInNewContext(read('js/home.js')+'\nsetupAriKeyboardStability()',env);
   nodes.ariInput.value='draft';
-  nodes.askAri.dispatchEvent(new Event('click'));
-  assert(visibility.has('prompt-open'));assert.equal(doc.activeElement,nodes.ariInput);
-  nodes.closeComposer.dispatchEvent(new Event('click'));assert(!visibility.has('prompt-open'));
-  nodes.askAri.dispatchEvent(new Event('click'));
-  doc.dispatchEvent(Object.assign(new Event('keydown'),{key:'Escape'}));
-  assert(!visibility.has('prompt-open'));assert.equal(nodes.ariInput.value,'draft');
+  nodes.ariInput.dispatchEvent(new Event('focus'));
+  assert(visibility.has('ari-keyboard-mode'));
+  nodes.ariInput.dispatchEvent(new Event('blur'));
+  assert(!visibility.has('ari-keyboard-mode'));
+  assert.equal(nodes.ariInput.value,'draft');
 });
 test('Ari Life opens the authorized shared session, keeps controls, and never chats on tap',async()=>{
   const {env,nodes,visibility}=surface(life);

@@ -1,10 +1,8 @@
-/* R78. Reserve room for the bubbles and the phone's bottom inset. */
+/* R85. Keep the two shortcuts below the header and the composer above the safe area. */
 body.ari-home-page, #ariApp {background:#fcfcfc}
 #ariApp {
  --ink:#071b61;
- --orb:clamp(52px,min(20vw,11dvh),84px);
- --dip:min(6dvh,56px);
- --row:min(75%,calc(100% - var(--dip) - var(--orb)/2 - 42px - env(safe-area-inset-bottom,0px)));
+ --orb:clamp(46px,min(16vw,8.5dvh),70px);
  --ari-header-height:clamp(54px,10dvh,86px);
 }
 #ariApp .ari-header {
@@ -17,7 +15,7 @@ body.ari-home-page, #ariApp {background:#fcfcfc}
 #ariApp .ari-brand-subtitle {margin-top:0;font-size:clamp(10px,min(3.7vw,2dvh),16px);color:var(--ink)}
 #ariCommunicate {position:relative;inset:auto;justify-self:end}
 #ariInteractPanel {top:calc(100% + 9px);bottom:auto;right:-6px;max-height:calc(100dvh - 145px - env(safe-area-inset-top,0px))}
-#ariMenuToggle,#ariInteractToggle,#closeComposer {
+#ariMenuToggle,#ariInteractToggle {
  width:clamp(44px,14vw,60px);height:clamp(44px,14vw,60px);
  display:grid;place-items:center;border-radius:50%;border:0;
  background:#fff;box-shadow:inset 0 -3px 9px #c5cbe644,0 6px 12px #18265524;
@@ -28,17 +26,18 @@ body.ari-home-page, #ariApp {background:#fcfcfc}
  content:"";height:47%;width:47%;
  background:center/contain no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3 8V3H8 M16 3H21V8 M21 16V21H16 M8 21H3V16' fill='none' stroke='%23071b61' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 }
-#ariApp #ariWelcome {top:calc(var(--ari-header-top) + var(--ari-header-height));bottom:calc(100% - var(--row) + var(--orb)/2 + 8px)}
+#ariApp #ariWelcome {top:calc(var(--ari-header-top) + var(--ari-header-height));bottom:calc(env(safe-area-inset-bottom,0px) + 88px)}
 #ariOrbitHint {clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
 #ariApp .ari-home-quick-actions {
- top:calc(var(--row) - var(--orb)/2);width:min(93%,570px);left:50%;right:auto;
+ top:calc(var(--ari-header-top) + var(--ari-header-height) + 10px);
+ width:min(96%,650px);left:50%;right:auto;justify-content:space-between;
  transform:translateX(-50%);height:auto;align-items:flex-start;
 }
 #ariApp .ari-home-quick-action {
- flex:0 0 30%;height:auto;gap:8px;color:var(--ink);text-decoration:none;
- font:650 clamp(15px,4.3vw,18px)/1.15 system-ui,sans-serif;
+ flex:0 0 24%;height:auto;gap:8px;color:var(--ink);text-decoration:none;
+ font:650 clamp(13px,3.7vw,17px)/1.15 system-ui,sans-serif;
 }
-#ariApp .ari-home-quick-action--circle {margin-top:var(--dip)}
+
 #ariApp .ari-home-quick-action .ari-home-quick-orb {
  backdrop-filter:none;-webkit-backdrop-filter:none;
  width:var(--orb);height:var(--orb);border-radius:50%;
@@ -56,13 +55,12 @@ body.ari-home-page, #ariApp {background:#fcfcfc}
   animation:pearlFloat 3.2s ease-in-out var(--quick-pulse-delay) infinite alternate;
  }
 }
-#ariApp.welcome-mode:not(.prompt-open) .ari-bottom-input,
-#ariApp:not(.welcome-mode.prompt-open) #closeComposer {display:none}
-#ariApp.prompt-open .ari-home-quick-actions {opacity:0;visibility:hidden;pointer-events:none}
-#ariApp.prompt-open #ariWelcome {opacity:1;transform:none}
-#ariApp #closeComposer {pointer-events:auto;position:absolute;right:max(12px,calc((100% - var(--bar))/2));bottom:calc(100% + 10px);width:44px;height:44px;font:400 26px system-ui}
+#ariApp.ari-keyboard-mode .ari-home-quick-actions {visibility:hidden;pointer-events:none}
+#ariApp .ari-composer-meta {justify-content:flex-end;margin-bottom:0}
+#ariApp .ari-composer-meta:has(#ariDailyQuotaPill[hidden]) {display:none}
+#ariApp .ari-bottom-input {display:flex}
 @media(max-height:500px){
- #ariApp {--dip:10px;--ari-header-top:calc(3px + env(safe-area-inset-top,0px))}
+ #ariApp {--ari-header-top:calc(3px + env(safe-area-inset-top,0px))}
  #ariMenuToggle,#ariInteractToggle {width:44px;height:44px}
  #ariApp .ari-home-quick-action {gap:3px;font-size:14px}
 }
@@ -70,9 +68,6 @@ body.ari-home-page, #ariApp {background:#fcfcfc}
 /* Independent Home entry and full-height Ari Life surface. */
 .ari-home-intro {align-self:center;text-align:center;color:var(--ink)}
 .ari-home-intro h1 {font:700 clamp(28px,min(10vw,6.4dvh),58px)/1.08 system-ui,sans-serif;letter-spacing:-.045em;margin:0 0 clamp(12px,3.5dvh,32px)}
-#askAri {pointer-events:auto;display:inline-flex;align-items:center;justify-content:center;gap:20px;min-height:50px;padding:0 26px;border:0;border-radius:30px;background:#174ad9;color:white;font:650 17px system-ui;box-shadow:0 7px 20px #174ad926;cursor:pointer}
-#askAri:hover {background:#113aae}
-#ariApp.prompt-open .ari-home-intro {visibility:hidden}
 .ari-life-page #ariApp #ariWelcome {bottom:calc(52px + env(safe-area-inset-bottom,0px))}
 .ari-life-page #ariHero {cursor:default}
 .ari-life-page #ariLifeCaption {display:block;position:fixed;margin:0;bottom:calc(24px + env(safe-area-inset-bottom,0px));font:600 12px system-ui;letter-spacing:.13em;color:#334987}
@@ -95,11 +90,9 @@ body.ari-home-page, #ariApp {background:#fcfcfc}
  display:block;flex:1 1 0%;min-height:0;width:100%;max-height:550px;object-fit:contain;
  mix-blend-mode:multiply;pointer-events:none;
 }
-#fitnessIntro #askAri {flex:none;min-height:44px}
-@media(max-height:520px) {
- #fitnessIntro.has-avatar {display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:1fr 1fr;justify-items:center;max-width:440px;padding:0 12px}
- #fitnessIntro.has-avatar #fitnessAvatar {grid-row:1/3;height:100%;width:100%}
- #fitnessIntro.has-avatar .build-link {align-self:end}
- #fitnessIntro.has-avatar #askAri {align-self:start}
+#fitnessIntro.has-avatar .build-link {display:none}
+#fitnessIntro:not(.has-avatar) {padding-top:calc(var(--orb) + 32px)}
+@media(max-height:480px){
  #fitnessIntro:not(.has-avatar) h1 {display:none}
+ #fitnessIntro:not(.has-avatar) {padding-top:0}
 }

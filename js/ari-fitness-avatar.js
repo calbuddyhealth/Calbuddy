@@ -98,8 +98,6 @@
     const canvas=document.getElementById('fitnessAvatar');
     if(canvas){canvas.hidden=true;canvas.width=620;canvas.removeAttribute('aria-label');}
     document.getElementById('fitnessIntro')?.classList.remove('has-avatar');
-    const label=document.getElementById('buildLabel');
-    if(label)label.textContent='Set up your avatar in My Goals';
   }
   function bind(id){
     if(id!==userId){userId=id;reset();}
@@ -114,14 +112,11 @@
     if(next===key)return;
     key=next;
     const canvas=document.getElementById('fitnessAvatar');
-    const label=document.getElementById('buildLabel');
     const display=()=>{
-      if(next!==key||userId!==context.userId||!canvas||!label)return;
+      if(next!==key||userId!==context.userId||!canvas)return;
       try{
         draw(canvas,image,model);
-        const bmi=model.bmi.toFixed(1);
-        canvas.setAttribute('aria-label','Illustrative '+model.sex+' fitness avatar, current BMI '+bmi);
-        label.textContent='BMI '+bmi+' · '+(model.defaults?'Estimated build · Edit':'Edit build');
+        canvas.setAttribute('aria-label','Athletic Ari fitness avatar');
         canvas.hidden=false;
         document.getElementById('fitnessIntro').classList.add('has-avatar');
       }catch{reset();}
