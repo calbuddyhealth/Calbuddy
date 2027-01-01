@@ -24,7 +24,7 @@ test('Home keeps Nutrition and Training above the avatar without a BMI readout',
   assert.deepEqual([...nav.matchAll(/href="([^"]+)"/g)].map(m=>m[1]),
     ['nutrition.html#manualEntrySection','ari-training.html']);
   assert.doesNotMatch(home,/Edit build|\bBMI\b/i);
-  assert.doesNotMatch(read('js/ari-fitness-avatar.js'),/Edit build|BMI /);
+  assert.doesNotMatch(home,/ari-fitness-avatar|fitnessAvatar/);
   assert.match(read('assets/css/home-pearl.css'),/quick-actions \{\s*top:calc\(var\(--ari-header-top\) \+ var\(--ari-header-height\)/);
 });
 test('Home composer is available immediately and keeps drafts on blur',()=>{
@@ -64,4 +64,29 @@ test('no shared session starts without a signed-in account',async()=>{
   env.window.AriLifeHome={setup(){started=true;}};
   await vm.runInNewContext(read('js/ari-life-page.js'),env);
   assert.equal(started,false);
+});
+test('Original Ari reacts without a profile or chat request and clears thinking on stop',()=>{
+  const {env,nodes,visibility}=surface(home);
+  const timers=new Map();
+  env.clearTimeout=id=>timers.delete(id);
+  env.setTimeout=(fn,ms)=>{timers.set(ms,fn);return ms;};
+  nodes.ariPortrait.querySelector=()=>({complete:true,naturalWidth:768});
+  nodes.ariThinkingBackdrop.classList={add(){},remove(){}};
+  const run=code=>vm.runInNewContext(code,env);
+  run(read('js/home.js')+'\nsetupAriPortrait()');
+  assert(visibility.has('blink-ready'));
+  const state=()=>nodes.ariApp.dataset.reaction;
+  nodes.ariPortrait.dispatchEvent(new Event('click'));
+  assert.equal(state(),'hello');
+  run('startAriThinkingSequence()');
+  assert.equal(state(),'thinking');
+  assert.equal(timers.size,0);
+  run('finishAriThinkingSequence()');
+  assert.equal(state(),'idle');
+  run('startAriThinkingSequence();finishAriThinkingSequence();applyAriAfterResponseEmotion();finishAriThinkingSequence()');
+  assert.equal(state(),'reply');
+  timers.get(1700)();
+  assert.equal(state(),'idle');
+  assert.match(read('assets/css/home-pearl.css'),/prefers-reduced-motion:no-preference\)\{\s*\.blink-ready/);
+  assert.equal(home.match(/ari-open.webp/g).length,2);
 });

@@ -12,6 +12,7 @@ let ariActionInFlight = false;
 const ARI_COMPOSER_PROMPT = "What are you working on?";
 
 document.addEventListener("DOMContentLoaded", async () => {
+  setupAriPortrait();
   openRequestedHomeMenu();
 
   window.AriLifeHome?.setup();
@@ -25,10 +26,6 @@ document.addEventListener("DOMContentLoaded", async () => {
   if (!authorized) return;
   try {
     const session = await window.calbuddySupabase?.auth?.getSession();
-    window.AriFitnessAvatar?.bind(session?.data?.session?.user?.id || null);
-    window.calbuddySupabase?.auth?.onAuthStateChange?.((event, current) => {
-      if (event === "SIGNED_OUT" || event === "SIGNED_IN") window.AriFitnessAvatar?.bind(current?.user?.id || null);
-    });
     if (session?.data?.session?.user?.id) void window.AriLifeHome?.activate(session.data.session.user.id);
   } catch { /* The UI remains usable if organism persistence is unavailable. */ }
   await refreshHomeDashboard();
@@ -68,11 +65,13 @@ window.addEventListener("calbuddy:mood", (event) => {
 
 // Names retained for home-resilience and latency-repair integrations.
 function startAriThinkingSequence() {
+  showAriReaction("thinking");
   const backdrop = document.getElementById("ariThinkingBackdrop");
   backdrop?.classList.add("is-active");
   window.AriLifeHome?.setMode("thinking");
 }
 function finishAriThinkingSequence() {
+  if (document.getElementById("ariApp")?.dataset.reaction === "thinking") showAriReaction("idle");
   const backdrop = document.getElementById("ariThinkingBackdrop");
   backdrop?.classList.remove("is-active", "is-settling");
   window.AriLifeHome?.setMode("idle");
@@ -171,13 +170,34 @@ function resetAriAfterDelay(delay = 120000) {
   }, delay);
 }
 
-function chooseAriReaction(message = "") {
-  return { pose: "idleOpen" };
+let ariReactionTimer;
+function showAriReaction(reaction, duration = 0) {
+  const app = document.getElementById("ariApp");
+  if (!app) return;
+  clearTimeout(ariReactionTimer);
+  app.dataset.reaction = reaction;
+  if (duration) ariReactionTimer = setTimeout(() => showAriReaction("idle"), duration);
 }
 
-function applyAriAfterResponseEmotion(message = "", reply = "") {
+function setupAriPortrait() {
+  const app = document.getElementById("ariApp");
+  const portrait = document.getElementById("ariPortrait");
+  if (!app || !portrait) return;
+  const lids = portrait.querySelector(".ari-lids");
+  const ready = () => { if (lids.naturalWidth) app.classList.add("blink-ready"); };
+  if (lids.complete) ready();
+  else lids.addEventListener("load", ready, {once:true});
+  portrait.addEventListener("click", () => {
+    if (app.dataset.reaction === "thinking") return;
+    showAriReaction("hello", 1200);
+    const status = document.getElementById("ariGesture");
+    if (status) status.textContent = "Ari greets you.";
+  });
+}
+
+function applyAriAfterResponseEmotion() {
   ariBusy = false;
-  setAriHero("heroOpen");
+  showAriReaction("reply", 1700);
 }
 
 function toggleMenu() {
@@ -273,7 +293,6 @@ async function refreshHomeDashboard() {
 }
 
 function renderDashboard(context = {}) {
-  window.AriFitnessAvatar?.render(context);
   const goal = Number(context.dailyGoal || 2100);
   const consumed = Number(context.caloriesConsumed || 0);
   const burned = Number(context.caloriesBurned || 0);
@@ -607,6 +626,7 @@ async function confirmAriAction() {
       : result?.message || result?.result?.message || result?.result?.reply || result?.reply || "I couldn't confirm that change was saved.";
     addAriMessage(reply, "ari");
     rememberAriActionOutcome(message, reply);
+    if (succeeded) showAriReaction("saved", 1800);
     const remaining = CalBuddy.getPendingAction?.();
     if (remaining) showPendingAction(remaining);
     else hidePendingAction();

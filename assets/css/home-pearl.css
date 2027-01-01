@@ -66,33 +66,60 @@ body.ari-home-page, #ariApp {background:#fcfcfc}
 }
 
 /* Independent Home entry and full-height Ari Life surface. */
-.ari-home-intro {align-self:center;text-align:center;color:var(--ink)}
-.ari-home-intro h1 {font:700 clamp(28px,min(10vw,6.4dvh),58px)/1.08 system-ui,sans-serif;letter-spacing:-.045em;margin:0 0 clamp(12px,3.5dvh,32px)}
 .ari-life-page #ariApp #ariWelcome {bottom:calc(52px + env(safe-area-inset-bottom,0px))}
 .ari-life-page #ariHero {cursor:default}
 .ari-life-page #ariLifeCaption {display:block;position:fixed;margin:0;bottom:calc(24px + env(safe-area-inset-bottom,0px));font:600 12px system-ui;letter-spacing:.13em;color:#334987}
 .ari-life-page #ariCommunicate {right:auto;bottom:auto}
 .ari-life-page #ariInteractPanel {max-height:calc(100dvh - var(--ari-header-height) - var(--ari-header-top) - 24px - env(safe-area-inset-bottom,0px))}
 
-/* Home keeps the chat entry and quick actions separate from the illustration. */
-#fitnessIntro {
- display:flex;flex-direction:column;align-items:center;justify-content:center;
- width:min(100%,560px);height:100%;min-height:0;gap:clamp(3px,.65dvh,8px)
+/* Original paired poses. Both the full portrait and chat use the same frames. */
+#ariApp.welcome-mode #ariWelcome {align-items:center;opacity:1;transform:none}
+#ariPortrait {
+ display:block;position:relative;height:100%;max-height:min(132vw,670px);aspect-ratio:4/5;
+ max-width:100%;padding:0;border:0;background:transparent;box-shadow:none;
+ overflow:hidden;cursor:pointer;pointer-events:auto;touch-action:manipulation;
+ -webkit-tap-highlight-color:transparent
 }
-#fitnessIntro .build-link {
- pointer-events:auto;display:inline-flex;flex:none;gap:5px;align-items:center;justify-content:center;
- min-height:40px;padding:0 12px;text-decoration:none;border-radius:22px;
- color:#324e88;font:600 clamp(13px,1.75dvh,16px)/1.2 system-ui,sans-serif
+#ariPortrait:focus-visible {outline:2px solid #345acf;outline-offset:-3px}
+#ariApp.conversation-mode #ariPortrait {pointer-events:none}
+.ari-art {
+ display:block;position:absolute;left:50%;top:-6%;height:120%;aspect-ratio:2/3;
+ translate:-50% 0;transform-origin:50% 70%;
 }
-#fitnessIntro .build-link:hover {background:#edf3ff}
-#fitnessIntro.has-avatar h1,#fitnessAvatar[hidden] {display:none}
-#fitnessAvatar {
- display:block;flex:1 1 0%;min-height:0;width:100%;max-height:550px;object-fit:contain;
- mix-blend-mode:multiply;pointer-events:none;
+#ariPortrait .ari-art {
+ mask-image:linear-gradient(black 72%,transparent 88%);
+ -webkit-mask-image:linear-gradient(black 72%,transparent 88%)
 }
-#fitnessIntro.has-avatar .build-link {display:none}
-#fitnessIntro:not(.has-avatar) {padding-top:calc(var(--orb) + 32px)}
-@media(max-height:480px){
- #fitnessIntro:not(.has-avatar) h1 {display:none}
- #fitnessIntro:not(.has-avatar) {padding-top:0}
+.ari-art img {position:absolute;inset:0;display:block;width:100%;height:100%;pointer-events:none}
+.ari-lids {opacity:0;clip-path:polygon(31% 30%,59% 25%,60% 34%,32% 38%)}
+.ari-ear-light {
+ position:absolute;left:65.5%;top:29%;width:12%;aspect-ratio:1;translate:-50% -50%;
+ border-radius:50%;background:radial-gradient(#d3ffff,#27dfff66 40%,transparent 70%);opacity:0
 }
+.ari-mini {
+ display:none;position:relative;justify-self:end;overflow:hidden;border-radius:50%;
+ width:clamp(38px,min(13vw,8dvh),62px);aspect-ratio:1;background:#eef6ff;
+ box-shadow:0 0 0 2px white,0 3px 12px #142d5926
+}
+.ari-mini .ari-art {height:243%;top:-12%;left:53%}
+#ariApp.conversation-mode .ari-mini {display:block}
+#ariApp.ari-keyboard-mode .ari-ear-light {opacity:.72}
+#ariApp[data-reaction=thinking] .ari-mini {box-shadow:0 0 0 2px #27c5fa,0 0 14px #00cfff77}
+#ariApp[data-reaction=reply] .ari-mini {box-shadow:0 0 0 2px #7973ff,0 0 16px #8179ffaa}
+#ariApp[data-reaction=saved] .ari-mini {box-shadow:0 0 0 2px #13be99,0 0 14px #13be9977}
+#ariApp[data-reaction=hello] .ari-ear-light {opacity:1;box-shadow:0 0 20px #27c5fa}
+@media(prefers-reduced-motion:no-preference){
+ .blink-ready .ari-lids {animation:ariBlink 10.8s steps(1,end) infinite}
+ #ariPortrait .ari-art {animation:ariBreath 5s ease-in-out infinite}
+ #ariApp.ari-keyboard-mode .ari-art {animation:ariListen .45s ease-out both}
+ #ariApp[data-reaction=hello] .ari-art {animation:ariNod .85s ease-in-out}
+ #ariApp[data-reaction=thinking] .ari-ear-light {animation:ariSignal 1.2s ease-in-out infinite alternate}
+ #ariApp[data-reaction=thinking] .ari-mini {animation:ariPulse 1.2s ease-in-out infinite alternate}
+ #ariApp:is([data-reaction=reply],[data-reaction=saved]) .ari-mini .ari-art {animation:ariNod .72s ease-in-out}
+}
+@keyframes ariBlink {0%,26%,64%,68%,100%{opacity:0}25%,63%,67%{opacity:1}}
+@keyframes ariBreath {50%{transform:translateY(-.45%) scale(1.008)}}
+@keyframes ariListen {to{transform:rotate(-2deg) scale(1.025)}}
+@keyframes ariNod {35%{transform:translateY(2%) rotate(3deg)}70%{transform:translateY(-.45%) rotate(-1deg)}}
+@keyframes ariSignal {from{opacity:.2}to{opacity:1}}
+@keyframes ariPulse {to{box-shadow:0 0 0 4px #75ddff,0 0 18px #31caff}}
