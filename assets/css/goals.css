@@ -1940,3 +1940,12 @@ body::after {
     transition: none !important;
   }
 }
+
+.ari-tone-row,.ari-identity-actions {display:flex;align-items:center;gap:10px}
+.ari-tone-row select {min-width:0;flex:1}
+#toneSample {flex:0 0 32px;height:32px;border-radius:50%;background:#d39c80;box-shadow:0 0 0 3px white,0 0 0 4px #d9e3f6}
+.ari-identity-actions {margin-top:10px}
+.ari-identity-actions button {font:600 14px system-ui;min-height:44px;padding:0 20px;border-radius:16px;background:white;color:#174ad9;border:1px solid #c6d4ef;cursor:pointer}
+#saveEthnicity {background:#174ad9;border-color:#174ad9;color:white}
+.ari-identity-actions button:disabled {opacity:.55;cursor:default}
+#identityStatus:empty {display:none}

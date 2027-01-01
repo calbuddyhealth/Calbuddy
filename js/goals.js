@@ -1,7 +1,7 @@
 // =====================================================
 // ARI REBIRTH
 // File: js/goals.js
-// Version: 3.1.0
+// Version: 3.2.0
 //
 // Purpose:
 //   Health-goals controller for goals.html.
@@ -20,7 +20,7 @@
 //   - Removes manual calories-burned logging from Goals.
 // =====================================================
 
-const GOALS_VERSION = "3.1.0";
+const GOALS_VERSION = "3.2.0";
 
 const STORAGE_KEYS = Object.freeze({
   goals: "calbuddyGoals",
@@ -49,6 +49,7 @@ const goalInputs = [
   "height",
   "avatarMuscularity",
   "avatarFrame",
+  "avatarTone",
   "restingHeartRate",
   "estimatedMaxHeartRate",
   "activity",
@@ -101,6 +102,7 @@ let trainingTodaySummary = {
 ===================================================== */
 
 document.addEventListener("DOMContentLoaded", async () => {
+  document.getElementById("avatarTone")?.addEventListener("change", updateToneSample);
   goalInputs.forEach((id) => {
     const element = document.getElementById(id);
     if (!element) return;
@@ -1191,6 +1193,7 @@ async function persistGoals() {
     weight: calculated.weightLbs,
     height: calculated.heightInches,
     avatarMuscularity: document.getElementById("avatarMuscularity")?.value || null,
+    avatarTone: Number(document.getElementById("avatarTone")?.value) || null,
     avatarFrame: document.getElementById("avatarFrame")?.value || null,
 
     restingHeartRate:
@@ -1284,6 +1287,7 @@ async function persistGoals() {
     height_in: Number(goals.height),
     avatar_muscularity: goals.avatarMuscularity,
     avatar_frame: goals.avatarFrame,
+    avatar_tone: goals.avatarTone,
     activity_level: String(goals.activity),
     goal: goals.goalMode,
     target_weight_lbs: Number(goals.targetWeight),
@@ -2312,6 +2316,44 @@ async function trySaveOptionalHealthFields(
     goals.macroNutritionStrategy || "balance";
 }
 
+function updateToneSample() {
+  const sample = document.getElementById("toneSample");
+  const colors = ["#d39c80","#f5d0b8","#e1ad91","#c78d69","#a6694b","#7c4b37","#553227"];
+  if (sample) sample.style.backgroundColor = colors[Number(getValue("avatarTone"))] || colors[0];
+}
+
+// This field never enters the goals cache, auto-save payload or chat profile.
+function setupIdentity(userId, value) {
+  const input = document.getElementById("ethnicity");
+  const save = document.getElementById("saveEthnicity");
+  const clear = document.getElementById("clearEthnicity");
+  if (!input || !save || !clear) return;
+  input.value = value || "";
+  const lock = busy => { input.disabled = save.disabled = clear.disabled = busy; };
+  lock(false);
+  const change = async remove => {
+    const ethnicity = input.value.trim();
+    if (!remove && !ethnicity) {
+      setText("identityStatus","Enter a description or select Clear.");
+      return;
+    }
+    lock(true);
+    setText("identityStatus",remove ? "Clearing…" : "Saving…");
+    try {
+      const table = window.calbuddySupabase.from("ari_identity_preferences");
+      const result = remove ? await table.delete().eq("user_id",userId)
+        : await table.upsert({user_id:userId,ethnicity},{onConflict:"user_id"});
+      if (result.error) throw result.error;
+      input.value = remove ? "" : ethnicity;
+      setText("identityStatus",remove ? "Cleared." : "Saved.");
+    } catch {
+      setText("identityStatus","Could not sync this change. Please try again.");
+    } finally { lock(false); }
+  };
+  save.onclick = () => change(false);
+  clear.onclick = () => change(true);
+}
+
 async function loadSavedGoals() {
   const locallySavedStrategy =
     resolveMacroNutritionStrategy(
@@ -2327,12 +2369,17 @@ async function loadSavedGoals() {
     await getCurrentUser();
 
   if (user) {
-    const { data, error } =
-      await window.calbuddySupabase
-        .from("profiles")
-        .select("*")
-        .eq("id", user.id)
-        .maybeSingle();
+    const readProfile = fields => window.calbuddySupabase
+      .from("profiles").select(fields).eq("id", user.id).maybeSingle();
+    let { data, error } = await readProfile("*,ari_identity_preferences(ethnicity)");
+    if (error) {
+      // A missing relationship should never prevent the existing profile loading.
+      ({data,error} = await readProfile("*"));
+      setText("identityStatus","Ethnicity is unavailable. Reload to try again.");
+    } else if (data) {
+      const identity = data.ari_identity_preferences;
+      setupIdentity(user.id, (Array.isArray(identity) ? identity[0] : identity)?.ethnicity);
+    }
 
     if (!error && data) {
       applyGoals({
@@ -2343,6 +2390,7 @@ async function loadSavedGoals() {
           data.sex,
         avatarMuscularity: data.avatar_muscularity,
         avatarFrame: data.avatar_frame,
+        avatarTone: data.avatar_tone,
 
         weight:
           data.weight_lbs,
@@ -2508,6 +2556,8 @@ function readLocalTrainingProfile() {
 function applyGoals(goals = {}) {
   setInputValue("avatarMuscularity", goals.avatarMuscularity || "");
   setInputValue("avatarFrame", goals.avatarFrame || "");
+  setInputValue("avatarTone", goals.avatarTone || "");
+  updateToneSample();
   setInputValue(
     "age",
     goals.age || "34"

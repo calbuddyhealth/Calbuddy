@@ -12,7 +12,7 @@
 
   <link rel="stylesheet" href="assets/css/base.css?v=16">
   <link rel="stylesheet" href="assets/css/animations.css?v=16">
-  <link rel="stylesheet" href="assets/css/goals.css?v=4.0.0">
+  <link rel="stylesheet" href="assets/css/goals.css?v=4.1.0">
 </head>
 
 <body>
@@ -200,6 +200,32 @@
             <option value="large">Large</option>
           </select>
           <p class="ari-field-note">The illustration uses your current BMI and selected build. It does not measure body composition.</p>
+        </div>
+        <div class="ari-field">
+          <label class="ari-label" for="avatarTone">Avatar skin tone</label>
+          <div class="ari-tone-row">
+            <span id="toneSample" aria-hidden="true"></span>
+            <select class="ari-select" id="avatarTone" aria-describedby="toneHelp">
+              <option value="">Original Ari</option>
+              <option value="1">Fair</option>
+              <option value="2">Light</option>
+              <option value="3">Medium</option>
+              <option value="4">Tan</option>
+              <option value="5">Deep</option>
+              <option value="6">Rich deep</option>
+            </select>
+          </div>
+          <p class="ari-field-note" id="toneHelp">Choose the shade for your Home avatar independently of ethnicity.</p>
+        </div>
+        <div class="ari-field">
+          <label class="ari-label" for="ethnicity">Ethnicity (optional)</label>
+          <input id="ethnicity" class="ari-input" type="text" maxlength="100" autocomplete="off" placeholder="Describe in your own words" disabled aria-describedby="identityHelp">
+          <p class="ari-field-note" id="identityHelp">Saved privately to your account only when you select Save. Does not affect your avatar or health calculations.</p>
+          <div class="ari-identity-actions">
+            <button type="button" id="saveEthnicity" disabled>Save</button>
+            <button type="button" id="clearEthnicity" disabled>Clear</button>
+          </div>
+          <p class="ari-field-note" id="identityStatus" role="status"></p>
         </div>
         <div class="ari-field">
           <label class="ari-label" for="restingHeartRate">Resting Heart Rate</label>
@@ -510,6 +536,6 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="supabase-config.js?v=8"></script>
 <script src="js/auth.js"></script>
-<script src="js/goals.js?v=3.1.0"></script>
+<script src="js/goals.js?v=3.2.0"></script>
 </body>
 </html>
