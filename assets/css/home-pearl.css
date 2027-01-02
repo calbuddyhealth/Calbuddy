@@ -127,8 +127,8 @@ body.ari-home-page, #ariApp {background:#fcfcfc}
 @keyframes ariSignal {from{opacity:.2}to{opacity:1}}
 @keyframes ariPulse {to{box-shadow:0 0 0 4px #75ddff,0 0 18px #31caff}}
 
-/* R88. One 600×1080 atlas includes the 600×900 thinking pose, the
-   original portrait blink and two independently timed eye positions. */
+/* R89. One 600×1080 atlas includes the 600×900 thinking pose, the
+   original portrait blink, thinking blink and three hand layers. */
 .ari-art .ari-lids {position:absolute;inset:0;overflow:hidden}
 .ari-art .ari-lids img {
  inset:auto;left:27.34375%;top:-54.6875%;width:78.125%;height:93.75%;
@@ -161,7 +161,7 @@ body.ari-home-page, #ariApp {background:#fcfcfc}
  position:absolute;width:100%;height:125%;top:-16.6667%;transform-origin:48% 90%
 }
 .ari-shoulders,.ari-incline {
- position:absolute;inset:0;background:url("../ari/ari-motion.webp") 0 0/100% 120% no-repeat
+ position:absolute;inset:0;background:url("../ari/ari-gesture.webp") 0 0/100% 120% no-repeat
 }
 .ari-shoulders {
  mask-image:linear-gradient(transparent 43%,black 44%);
@@ -172,20 +172,53 @@ body.ari-home-page, #ariApp {background:#fcfcfc}
  mask-image:linear-gradient(black 44%,transparent 47%);
  -webkit-mask-image:linear-gradient(black 44%,transparent 47%)
 }
-.ari-glance,.ari-shut {
+/* Both gaze directions sample the SAME irises in the neutral portrait.
+   Only the eyelids use the separate closed-eye drawing. */
+.ari-glance {
+ position:absolute;inset:0;background:url("../ari/ari-gesture.webp") 0 0/100% 120% no-repeat;
+ --iris:radial-gradient(ellipse 2.1% 1.2% at 41.7% 28.65%,black 65%,transparent),
+        radial-gradient(ellipse 2.6% 1.45% at 52.75% 30.55%,black 68%,transparent);
+ -webkit-mask-image:var(--iris);mask-image:var(--iris)
+}
+.ari-shut {
  position:absolute;left:35.3333%;top:24.8889%;width:25%;height:10%;
- background:url("../ari/ari-motion.webp") 66.6667% 100%/400% 1200% no-repeat;
+ background:url("../ari/ari-gesture.webp") 66.6667% 90.9091%/400% 1200% no-repeat;
  --eyes:radial-gradient(ellipse 16% 20% at 24% 39%,black 59%,transparent),
         radial-gradient(ellipse 22% 24% at 70% 58%,black 65%,transparent);
- -webkit-mask-image:var(--eyes);mask-image:var(--eyes);opacity:0;transition:opacity .13s ease
+ -webkit-mask-image:var(--eyes);mask-image:var(--eyes);opacity:0;transition:opacity .064s ease-out
 }
-.ari-shut {background-position-y:90.9091%;transition:opacity .064s ease-out}
-.looking-up .ari-glance,.eyes-shut .ari-shut {opacity:1}
+.eyes-shut .ari-shut {opacity:1}
+
+/* Joint pivots are in the pose's 600×900 space. The wrist carries the
+   knuckles, so the joints stay connected as the fingers flex. */
+.ari-wrist,.ari-wrist > div {position:absolute;inset:0}
+.ari-wrist {transform-origin:29.3333% 56.3333%}
+.ari-index {transform-origin:32.8333% 44.6667%}
+.ari-curl {transform-origin:33.1667% 46.5556%}
+.ari-wrist > div::before {
+ content:"";position:absolute;
+ left:calc(var(--x) * 100% / 600);top:calc(var(--y) * 100% / 900);
+ width:calc(var(--w) * 100% / 600);height:calc(var(--h) * 100% / 900);
+ background-image:url("../ari/ari-gesture.webp");background-repeat:no-repeat;
+ background-size:calc(60000% / var(--w)) calc(108000% / var(--h));
+ background-position:calc(var(--u) * 100% / (600 - var(--w))) calc(var(--v) * 100% / (1080 - var(--h)))
+}
+.ari-index {--x:182;--y:331;--w:64;--h:86;--u:302;--v:992}
+.ari-palm {--x:132;--y:371;--w:146;--h:176;--u:452;--v:902}
+.ari-curl {--x:182;--y:386;--w:78;--h:86;--u:370;--v:992}
 .ari-beacon {
  position:absolute;left:65.5%;top:37%;width:15%;aspect-ratio:1;translate:-50% -50%;
  background:radial-gradient(#ebffff 1%,#14eaff99 17%,#24cbff44 35%,transparent 70%);opacity:.5
 }
 @media(prefers-reduced-motion:no-preference){
+ .ari-glance {transition:transform .12s ease-out}
+ .looking-up .ari-glance {transform:translate(-.32%,-.16%)}
+ .ari-wrist {animation:ariWristRest 8.9s ease-in-out infinite paused}
+ .ari-index {animation:ariChinTouch 8.9s ease-in-out infinite paused}
+ .ari-curl {animation:ariFingerFlex 5.9s ease-in-out infinite paused}
+ .in-view .ari-wrist,.in-view .ari-index,.in-view .ari-curl {animation-play-state:running}
+ .ari-wrist {transition:translate .72s cubic-bezier(.25,.65,.24,1)}
+ .looking-up .ari-wrist {translate:-.26% -.36%}
  .ari-posture {animation:ariInhale 4.7s ease-in-out infinite paused}
  .ari-incline {animation:ariConsider 7.3s ease-in-out infinite paused}
  .ari-beacon {animation:ariBeacon 1.65s ease-in-out infinite alternate paused}
@@ -202,4 +235,31 @@ body.ari-home-page, #ariApp {background:#fcfcfc}
 @keyframes ariBeacon {from{opacity:.32;transform:scale(.84)}to{opacity:1;transform:scale(1.12)}}
 @media(prefers-reduced-motion:reduce){
  #ariApp #ariThinkingBackdrop,#ariApp #ariMessages,.ari-study {transition:none;transform:none}
+}
+@keyframes ariWristRest {
+ 0%,100% {transform:rotate(-2.8deg)}
+ 11%,23% {transform:rotate(.6deg)}
+ 32% {transform:rotate(-1.2deg)}
+ 40%,54% {transform:rotate(1.6deg)}
+ 70% {transform:rotate(-3.5deg)}
+ 82%,91% {transform:rotate(-.3deg)}
+}
+@keyframes ariChinTouch {
+ 0%,100% {transform:rotate(-4deg)}
+ 9% {transform:rotate(6deg)}
+ 14%,23% {transform:rotate(3deg)}
+ 30% {transform:rotate(-3deg)}
+ 37%,46% {transform:rotate(10deg)}
+ 50% {transform:rotate(5deg)}
+ 54% {transform:rotate(8deg)}
+ 69% {transform:rotate(-4deg)}
+ 79%,88% {transform:rotate(2deg)}
+}
+@keyframes ariFingerFlex {
+ 0%,100% {transform:rotate(0)}
+ 12% {transform:rotate(-5.5deg)}
+ 21%,42% {transform:rotate(-1deg)}
+ 53% {transform:rotate(2deg)}
+ 64% {transform:rotate(-6deg)}
+ 71%,86% {transform:rotate(-2deg)}
 }

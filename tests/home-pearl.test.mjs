@@ -181,3 +181,23 @@ test('Backgrounding pauses work, reduced motion keeps the still, errors clear it
   assert.equal(timers.size,0);
   assert.equal(stage.size,0);
 });
+test('Thinking uses the original irises and independently timed hand joints',()=>{
+  const css=read('assets/css/home-pearl.css');
+  assert.match(css,/\.ari-glance\s*\{[^}]*ari-gesture\.webp"\) 0 0\/100% 120%/);
+  assert.match(css,/\.looking-up \.ari-glance\s*\{\s*transform:translate\([^)]*\)\s*\}/);
+  assert.doesNotMatch(home+css,/ari-motion\.webp/);
+  const sheet=fs.readFileSync(new URL('../assets/ari/ari-gesture.webp',import.meta.url));
+  assert.equal(sheet.toString('ascii',8,12),'WEBP');
+  assert.equal(sheet.readUIntLE(24,3)+1,600);
+  assert.equal(sheet.readUIntLE(27,3)+1,1080);
+  const joints=[...css.matchAll(/\.ari-(index|palm|curl) \{--x:(\d+);--y:(\d+);--w:(\d+);--h:(\d+);--u:(\d+);--v:(\d+)/g)];
+  assert.equal(joints.length,3);
+  for(const [,name,x,y,w,h,u,v] of joints){
+    assert(home.includes('class="ari-'+name+'"'));
+    assert(+x + +w<=600 && +y + +h<=900 && +u + +w<=600 && +v + +h<=1080);
+  }
+  for(const name of ['ariWristRest','ariChinTouch','ariFingerFlex']){
+    assert(css.includes('animation:'+name));
+    assert(css.includes('@keyframes '+name));
+  }
+});
