@@ -1,3 +1,5 @@
+import { extractPreferenceStatements } from "./_lib/ari-vnext/preference-records.js";
+import { composeHandoff, historicalStatus } from "./_lib/ari-vnext/handoff.js";
 import { ownerTurnHydration } from "./_lib/ari-vnext/owner-ultra.js";
 import { extractOpenAIUsage, recordOpenAIUsage } from "./_lib/ai-provider-usage.js";
 import { loadAccountEntitlements } from "./_lib/ari-vnext/account-entitlements.js";
@@ -251,7 +253,10 @@ export default async function handler(req, res) {
     const hydrationPolicy = ownerTurnHydration({ entitlement: intelligenceEntitlement, route: routePreview, casualConversation, message: turn.message });
     const recallRequested = isConversationRecallRequest(turn.message, turn.history);
 
+    let privacyRead = false;
+    const worldRead = loadUserWorldModel({userId:auth.userId,onRead:()=>{privacyRead=true;}});
     const shouldHydrateRecentConversation = Boolean(
+      turn.conversationId ||
       cognitiveLoopEnabled ||
       (!casualConversation && (recallRequested || shouldRecoverRecentConversation(turn)))
     );
@@ -261,7 +266,7 @@ export default async function handler(req, res) {
           conversationId: turn.conversationId,
           history: turn.history,
           limitPairs: hydrationPolicy.continuityPairs,
-          force: recallRequested
+          withHandoff: true, force: recallRequested
         })
       : { history: turn.history, hydratedPairs: 0 };
     turn.history = recentContinuity.history;
@@ -337,9 +342,7 @@ export default async function handler(req, res) {
       fitnessRoute
         ? listUserExperiments({ userId: auth.userId, statuses: ["active", "completed"], limit: 8 })
         : Promise.resolve([]),
-      casualConversation && !cognitiveLoopEnabled
-        ? Promise.resolve(null)
-        : loadUserWorldModel({ userId: auth.userId }),
+      worldRead,
       shouldLoadDecisionHistory
         ? listRecentDecisions({ userId: auth.userId, limit: cognitiveLoopEnabled ? 20 : 12 })
         : Promise.resolve([]),
@@ -383,7 +386,7 @@ export default async function handler(req, res) {
       );
     }
 
-    const conversationRecall = recallRequested
+    const conversationRecall = privacyRead && recallRequested
       ? await searchUserConversationHistory({
           userId: auth.userId,
           message: turn.message,
@@ -418,7 +421,16 @@ export default async function handler(req, res) {
       lifecycleChanges: []
     };
 
-    const retrieved = filterMemoryResultForPrivacy(retrievedRaw, persistedWorldModel?.privacyControls || null);
+    // Only server-resolved rows enter the model-neutral handoff. Keep this
+    // outside turn.context so clients cannot supply a trusted packet.
+    const blocked = persistedWorldModel?.privacyControls?.blockedCategories || [];
+    turn.ariHandoff = privacyRead && composeHandoff({
+      rows: blocked.length ? [] : recentContinuity.rows,
+      history: blocked.length ? [] : turn.history,
+      model: persistedWorldModel, blocked, episode: conversationRecall.summary
+    });
+
+    const retrieved = filterMemoryResultForPrivacy(privacyRead ? retrievedRaw : { memories:[], summary:"" }, persistedWorldModel?.privacyControls || null);
     const retrievedMemoryCount = retrieved.memories.length;
     if (retrieved.summary) {
       turn.memory = [turn.memory, retrieved.summary].filter(Boolean).join("\n").slice(0, 6000);
@@ -783,7 +795,10 @@ export default async function handler(req, res) {
       });
     }
 
-    const runtimeWorldModel = casualConversation && !cognitiveLoopEnabled
+    const updatePreference = !routePreview.creativeConversation && !blocked.includes("preferences") &&
+      extractPreferenceStatements(turn.message).length>0;
+    const skipWorldWrite = casualConversation && !cognitiveLoopEnabled && !updatePreference;
+    const runtimeWorldModel = skipWorldWrite
       ? persistedWorldModel
       : deriveUserWorldModel({
           persisted: persistedWorldModel,
@@ -1133,6 +1148,7 @@ export default async function handler(req, res) {
           conversationId: turn.conversationId,
           message: turn.message,
           reply: result.reply,
+          historicalReport: historicalStatus(result),
           surface: turn.surface
         })
       : Promise.resolve(false);
@@ -1146,8 +1162,8 @@ export default async function handler(req, res) {
           failedCount: explicitMemoryAction.failedCount,
           status: explicitMemoryAction.status
         })
-      : casualConversation
-        ? Promise.resolve({ stored: false, reason: "casual_fast_path" })
+      : !privacyRead || (casualConversation && !/\b(?:i prefer|i like|my preference|my goal|i no longer|i changed my mind)\b/i.test(turn.message))
+        ? Promise.resolve({ stored: false, reason: privacyRead ? "casual_fast_path" : "privacy_unavailable" })
         : persistDurableMemory({
             userId: auth.userId,
             message: turn.message,
@@ -1156,7 +1172,7 @@ export default async function handler(req, res) {
             privacyControls: runtimeWorldModel?.privacyControls || persistedWorldModel?.privacyControls || null
           });
 
-    const worldModelTask = (casualConversation && !cognitiveLoopEnabled) || !runtimeWorldModel
+    const worldModelTask = !privacyRead || skipWorldWrite || !runtimeWorldModel
       ? Promise.resolve(false)
       : persistUserWorldModel({ userId: auth.userId, model: runtimeWorldModel });
     const cognitiveStatePersistenceEligible = nextCognitiveState
@@ -1492,6 +1508,8 @@ export default async function handler(req, res) {
       continuityTurnStored,
       continuity: {
         serverAuthoritative: true,
+        handoffVersion: 90,
+        handoffLoaded: Boolean(turn.ariHandoff),
         turnStored: continuityTurnStored,
         conversationId: turn.conversationId || null
       },

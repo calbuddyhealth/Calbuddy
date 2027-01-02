@@ -10,18 +10,22 @@ export const ARI_USER_WORLD_MODEL_VERSION = "1.2.0";
 const TABLE = "ari_vnext_user_models";
 const PRIVACY_CATEGORIES = new Set(["identity", "preferences", "goals", "constraints", "behavior", "fitness_outcomes", "relationship"]);
 
-export async function loadUserWorldModel({ userId } = {}) {
+export async function loadUserWorldModel({ userId, onRead } = {}) {
   const config = supabaseConfig();
   const id = clean(userId, 200);
   if (!config || !id) return null;
   try {
     const params = new URLSearchParams({ user_id: `eq.${id}`, limit: "1" });
     const response = await fetch(`${config.url}/rest/v1/${TABLE}?${params.toString()}`, {
-      headers: serverHeaders(config.key)
+      headers: serverHeaders(config.key),
+      signal: AbortSignal.timeout(1600)
     });
     if (!response.ok) return null;
-    const rows = await response.json().catch(() => []);
-    return normalizeModel(Array.isArray(rows) ? rows[0] : rows);
+    const rows = await response.json();
+    if (!Array.isArray(rows)) return null;
+    const model=normalizeModel(rows[0]);
+    onRead?.();
+    return model;
   } catch {
     return null;
   }

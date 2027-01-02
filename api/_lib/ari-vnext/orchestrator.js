@@ -2539,6 +2539,7 @@ function resolveProviderReasoningContinuity({
       reasoning: { effort: effectiveEffort }
     });
   }
+  if (turn.ariHandoff) continuationInput.push({role:"assistant",content:turn.ariHandoff});
   continuationInput.push({ role: "user", content: currentMessage });
 
   return {

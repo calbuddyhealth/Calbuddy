@@ -4,7 +4,7 @@
 
   if (window.AriConversationSessions?.version) return;
 
-  const VERSION = "1.1.0";
+  const VERSION = "1.2.0";
   const ACTIVE_KEY = "arixp_active_conversation_v2";
   const LEGACY_SESSION_KEY = "ari_conversation_id";
   const REASONING_PREFIX = "ari_vnext_reasoning_continuity";
@@ -16,7 +16,10 @@
     window.crypto?.randomUUID?.() ||
     `ari-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 
-  function readActive() {
+  // Pin the visible thread to this page. Another tab may update the resume pointer.
+  let pinned = null;
+  let account = null;
+  function storedActive() {
     try {
       return JSON.parse(localStorage.getItem(ACTIVE_KEY) || "null");
     } catch {
@@ -24,13 +27,25 @@
     }
   }
 
+  function readActive() {
+    if (pinned) return pinned;
+    const saved = storedActive();
+    if (saved?.userId && account && saved.userId!==account) return null;
+    if (saved?.id) pinned = saved;
+    return pinned;
+  }
+
   function writeActive(value) {
+    if (account) value.userId = account;
+    pinned = value;
     localStorage.setItem(ACTIVE_KEY, JSON.stringify(value));
     return value;
   }
 
   function clearActive() {
-    localStorage.removeItem(ACTIVE_KEY);
+    const shared = storedActive();
+    if (!shared || shared.id===pinned?.id) localStorage.removeItem(ACTIVE_KEY);
+    pinned = null;
   }
 
   function makeTitle(message) {
@@ -90,7 +105,7 @@
 
     active.title = title;
     active.lastActivityAt = stamp;
-    writeActive(active);
+    if (pinned?.id===active.id && storedActive()?.id===active.id) writeActive(active);
     return true;
   }
 
@@ -166,17 +181,18 @@
       .select("user_message,assistant_message,created_at")
       .eq("user_id", user.id)
       .eq("conversation_id", conversationId)
-      .order("created_at", { ascending: true })
+      .gt("expires_at", nowIso())
+      .order("created_at", { ascending: false })
       .limit(250);
 
-    return error ? [] : data || [];
+    return error ? [] : (data || []).reverse();
   }
 
   async function restoreVisibleThread(active) {
     if (!active?.id || typeof window.addAriMessage !== "function") return;
 
     const turns = await loadTurns(active.id);
-    if (!turns.length) return;
+    if (!turns.length || pinned?.id!==active.id) return;
 
     const thread = document.getElementById("ariMessages");
     if (!thread || thread.children.length) return;
@@ -287,6 +303,7 @@
     }
 
     clearActive();
+    writeActive({id:newId(),lastActivityAt:nowIso(),title:""});
     location.href = "home.html";
   }
 
@@ -317,11 +334,26 @@
     installMenu();
     installNewConversationControl();
 
+    const {user} = await clientAndUser();
+    account = user?.id || null;
+    if (pinned?.userId && account && pinned.userId!==account) pinned=null;
+    window.calbuddySupabase?.auth?.onAuthStateChange?.((event,session)=>{
+      if(event!=="SIGNED_OUT" && event!=="SIGNED_IN")return;
+      const next=session?.user?.id || null;
+      if(account && account!==next){
+        pinned=null;
+        const thread=document.getElementById("ariMessages");
+        if(thread) thread.replaceChildren();
+        location.replace("home.html");
+      }
+      account=next;
+    });
     let active = await reopenFromQuery();
     if (!active) active = readActive();
 
     if (active) {
       await restoreVisibleThread(active);
+      if (account && !active.userId && storedActive()?.id===active.id) writeActive(active);
     }
   }
 

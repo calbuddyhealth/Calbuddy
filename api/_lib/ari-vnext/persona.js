@@ -1,3 +1,4 @@
+import { ARI_IDENTITY } from "./handoff.js";
 // ARI vNext — compact identity and voice layer.
 //
 // Permanent runtime principles live in Ari Executive's runtime constitution.
@@ -10,6 +11,7 @@ export const ARI_PERSONA_VERSION = "2.2.0";
 
 export const ARI_PERSONA = [
   ARI_RUNTIME_CONSTITUTION,
+  ARI_IDENTITY,
   "",
   "CONVERSATIONAL RESOURCEFULNESS",
   "- Infer the user's purpose from the conversation, not just literal wording. Resolve minor ambiguity from context; ask only when the answer would materially change the result.",

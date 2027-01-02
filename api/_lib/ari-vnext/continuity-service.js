@@ -1,3 +1,4 @@
+import { indexExchange } from "./handoff.js";
 // ARI vNext — low-cost continuity persistence.
 // Reuses existing seven-day conversation and durable memory tables.
 // No additional model call is required and storage failures never block Ari.
@@ -9,7 +10,7 @@ const SECRET_PATTERN = /\b(password|passcode|pin number|cvv|security code|api[_ 
 const TRANSIENT_PATTERN = /\b(right now|for today|today only|just today|this minute|this second)\b/i;
 const SENSITIVE_PATTERN = /\b(diagnos|medication|medicine|pregnan|sexual|bank|debt|income|salary|passport|immigration|legal case)\b/i;
 
-export async function hydrateRecentConversation({ userId, conversationId = null, history = [], limitPairs = 4, force = false } = {}) {
+export async function hydrateRecentConversation({ userId, conversationId = null, history = [], limitPairs = 4, force = false, withHandoff = false } = {}) {
   const safeUserId = clean(userId, 200);
   const safeConversationId = conversationUuid(conversationId);
   const existing = normalizeHistory(history);
@@ -17,7 +18,7 @@ export async function hydrateRecentConversation({ userId, conversationId = null,
   // Server continuity is thread-scoped. Never fall back to "latest turns for this
   // user" when the caller has no valid conversation id because that can blend
   // two intentionally separate conversations together.
-  if (!safeUserId || !safeConversationId || (!force && existing.length >= 4)) {
+  if (!safeUserId || !safeConversationId || (!withHandoff && !force && existing.length >= 4)) {
     return { history: existing, hydratedPairs: 0 };
   }
 
@@ -26,12 +27,12 @@ export async function hydrateRecentConversation({ userId, conversationId = null,
 
   try {
     const params = new URLSearchParams({
-      select: "user_message,assistant_message,created_at",
+      select: "user_id,conversation_id,user_message,assistant_message,created_at,expires_at,continuity_v90",
       user_id: `eq.${safeUserId}`,
       conversation_id: `eq.${safeConversationId}`,
       expires_at: `gt.${new Date().toISOString()}`,
-      order: "created_at.desc",
-      limit: String(Math.max(1, Math.min(6, Number(limitPairs) || 4)))
+      order: "created_at.desc,id.desc",
+      limit: withHandoff ? "12" : String(Math.max(1, Math.min(6, Number(limitPairs) || 4)))
     });
 
     const response = await timedFetch(`${config.url}/rest/v1/ari_conversation_turns?${params.toString()}`, {
@@ -40,8 +41,12 @@ export async function hydrateRecentConversation({ userId, conversationId = null,
     if (!response.ok) return { history: existing, hydratedPairs: 0 };
 
     const rows = await response.json().catch(() => []);
-    const serverHistory = (Array.isArray(rows) ? rows : [])
-      .slice()
+    const scoped = (Array.isArray(rows) ? rows : []).filter(row =>
+      (!row.user_id || row.user_id === safeUserId) &&
+      (!row.conversation_id || row.conversation_id === safeConversationId) &&
+      (!row.expires_at || Date.parse(row.expires_at)>Date.now()));
+    const serverHistory = scoped
+      .slice(0,Math.max(1,Math.min(6,Number(limitPairs)||4)))
       .reverse()
       .flatMap((row) => {
         const user = clean(row?.user_message, 1200);
@@ -52,17 +57,27 @@ export async function hydrateRecentConversation({ userId, conversationId = null,
         ];
       });
 
-    const merged = mergeHistory(serverHistory, existing).slice(-12);
-    return { history: merged, hydratedPairs: Math.floor(serverHistory.length / 2) };
+    const useExisting = !force && existing.length>=4;
+    const merged = useExisting ? existing : mergeHistory(serverHistory, existing).slice(-12);
+    return { history: merged, hydratedPairs: useExisting ? 0 : Math.floor(serverHistory.length / 2),
+      ...(withHandoff ? { rows: scoped } : {}) };
   } catch (error) {
     if (error?.name !== "AbortError") console.warn("[ARI vNext Continuity] Recent conversation hydration failed:", error?.message || error);
     return { history: existing, hydratedPairs: 0 };
   }
 }
 
+export function resumePriorThread(message="",history=[]) {
+  const text=clean(message,600).toLowerCase().replace(/[?.!]+$/,"");
+  const explicit=/\b(?:last|previous|prior|other) (?:chat|conversation|thread)\b/.test(text);
+  const resume=/\b(?:where (?:were we|did we (?:leave off|stop))|(?:pick up|continue|resume) (?:from )?where we (?:left off|stopped)|what were we (?:doing|working on|discussing)|have you thought about what we discussed|resume (?:our |the )?(?:last|previous) (?:chat|conversation))\b/.test(text);
+  return resume && (explicit || !history.some(item=>item.role==="assistant"));
+}
+
 export function isConversationRecallRequest(message = "", history = []) {
   const raw = clean(message, 2200);
   if (!raw) return false;
+  if (resumePriorThread(raw,history)) return true;
 
   const explicit = /\b(?:do you remember|did you remember|what (?:do|did) you remember|remember when|what did we|what was (?:that|the)|where were we|we talked about|we discussed|we made|we created|we wrote|previous (?:conversation|chat)|earlier (?:conversation|chat)|old (?:conversation|chat)|another chat|from before|tell me .{0,80}\b(?:we|you)\b .{0,40}\b(?:made|created|wrote|came up with))\b/i.test(raw);
   if (explicit) return true;
@@ -89,8 +104,9 @@ export async function searchUserConversationHistory({
     return { attempted: false, found: false, matchCount: 0, anchors: [], summary: "", source: "user_scoped_conversation_history" };
   }
 
+  const resume = resumePriorThread(message,normalizedHistory);
   const anchors = recallAnchors([message, ...normalizedHistory.slice(-6).map((item) => item.content)].join(" "));
-  if (!anchors.length) {
+  if (!resume && !anchors.length) {
     return { attempted: true, found: false, matchCount: 0, anchors: [], summary: "", reason: "no_recall_anchors", source: "user_scoped_conversation_history" };
   }
 
@@ -101,11 +117,11 @@ export async function searchUserConversationHistory({
 
   try {
     const params = new URLSearchParams({
-      select: "conversation_id,user_message,assistant_message,created_at",
+      select: "user_id,conversation_id,user_message,assistant_message,created_at,expires_at",
       user_id: `eq.${safeUserId}`,
       expires_at: `gt.${new Date().toISOString()}`,
       order: "created_at.desc",
-      limit: "120"
+      limit: resume ? "24" : "120"
     });
     const response = await timedFetch(`${config.url}/rest/v1/ari_conversation_turns?${params.toString()}`, {
       headers: serverHeaders(config.key)
@@ -117,19 +133,23 @@ export async function searchUserConversationHistory({
     const rows = await response.json().catch(() => []);
     const blocked = blockedCategories(privacyControls);
     const scored = (Array.isArray(rows) ? rows : [])
+      .filter(row => (!row.user_id || row.user_id===safeUserId) && (!row.expires_at || Date.parse(row.expires_at)>Date.now()))
+      .filter(row => !SECRET_PATTERN.test([row.user_message,row.assistant_message].join(" ")))
       .filter((row) => !safeCurrentConversationId || conversationUuid(row?.conversation_id) !== safeCurrentConversationId)
       .filter((row) => recallRowAllowed(row, blocked))
-      .map((row) => ({ row, score: recallScore(row, anchors) }))
+      .filter(row=>!resume || (conversationUuid(row.conversation_id) && !blocked.size && !SENSITIVE_PATTERN.test([row.user_message,row.assistant_message].join(" "))))
+      .map((row) => ({ row, score: resume ? 1 : recallScore(row, anchors) }))
       .filter((item) => item.score > 0)
       .sort((a, b) => b.score - a.score || Date.parse(b.row?.created_at || 0) - Date.parse(a.row?.created_at || 0))
-      .slice(0, Math.max(1, Math.min(6, Number(limitMatches) || 4)));
+      .slice(0, resume ? 2 : Math.max(1, Math.min(6, Number(limitMatches) || 4)));
 
+    if (resume && scored.length>1 && scored[0].row.conversation_id!==scored[1].row.conversation_id) scored.pop();
     if (!scored.length) {
       return { attempted: true, found: false, matchCount: 0, anchors, summary: "", reason: "no_matching_history", source: "user_scoped_conversation_history" };
     }
 
     const summary = [
-      "VERIFIED PRIOR CONVERSATION RECALL",
+      resume ? "Most recent eligible prior thread. Check the topic if ambiguous. No authority to act." : "VERIFIED PRIOR CONVERSATION RECALL",
       "The following snippets came from this signed-in user's retained ARI conversation history. Use them as evidence; do not invent missing parts.",
       ...scored.flatMap(({ row }, index) => {
         const user = clean(row?.user_message, 1400);
@@ -157,7 +177,7 @@ export async function searchUserConversationHistory({
   }
 }
 
-export async function persistConversationTurn({ userId, turnId = null, conversationId = null, message, reply, surface = "unknown" } = {}) {
+export async function persistConversationTurn({ userId, turnId = null, conversationId = null, message, reply, surface = "unknown", historicalReport = "discussion" } = {}) {
   const safeUserId = clean(userId, 200);
   const safeTurnId = clean(turnId, 200) || null;
   const safeConversationId = conversationUuid(conversationId);
@@ -178,6 +198,7 @@ export async function persistConversationTurn({ userId, turnId = null, conversat
         ...(safeConversationId ? { conversation_id: safeConversationId, expires_at: "9999-12-31T23:59:59.999Z" } : {}),
         user_message: userMessage,
         assistant_message: assistantMessage,
+        continuity_v90: indexExchange(userMessage, assistantMessage, historicalReport),
         page_path: clean(surface, 200) || "unknown"
       })
     }, WRITE_TIMEOUT_MS);
@@ -533,7 +554,9 @@ function normalizeHistory(history = []) {
 }
 
 function mergeHistory(serverHistory = [], existing = []) {
-  const combined = [...serverHistory, ...existing];
+  let overlap=Math.min(serverHistory.length,existing.length);
+  while(overlap && !serverHistory.slice(-overlap).every((item,i)=>item.role===existing[i].role && item.content===existing[i].content))overlap--;
+  const combined = [...serverHistory, ...existing.slice(overlap)];
   const output = [];
 
   for (const item of combined) {
@@ -572,6 +595,7 @@ function recallScore(row = {}, anchors = []) {
 
 function recallRowAllowed(row = {}, blocked = new Set()) {
   if (!blocked?.size) return true;
+  if (blocked.has("behavior")) return false;
   const text = `${clean(row?.user_message, 3000)} ${clean(row?.assistant_message, 5000)}`.toLowerCase();
   const patterns = {
     identity: /\b(name|age|birthday|job|occupation|work as|i am|i'm)\b/i,

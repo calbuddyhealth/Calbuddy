@@ -1,3 +1,6 @@
+import { ARI_IDENTITY, composeHandoff } from "./_lib/ari-vnext/handoff.js";
+import { hydrateRecentConversation, persistConversationTurn, searchUserConversationHistory, isConversationRecallRequest } from "./_lib/ari-vnext/continuity-service.js";
+import { loadUserWorldModel } from "./_lib/ari-vnext/user-world-model.js";
 import { recordOpenAIUsage } from "./_lib/ai-provider-usage.js";
 
 // =====================================================
@@ -115,7 +118,22 @@ export default async function handler(req, res) {
     const context = normalizeContext(body.context);
     context.user = { ...(context.user || {}), id: authentication.userId };
     const coachMemorySummary = cleanText(body.coachMemorySummary, 2400);
-    const messages = buildMessages({ message, history, context, coachMemorySummary });
+    const userId = authentication.userId;
+    const conversationId = body.conversationId || context.conversationId;
+    let readable=false;
+    const [recent, model] = await Promise.all([
+      hydrateRecentConversation({userId,conversationId,history,withHandoff:true}),
+      loadUserWorldModel({userId,onRead:()=>{readable=true;}})
+    ]);
+    const restoredRisk = shouldEscalate({message,history:recent.history});
+    if(restoredRisk.deep) return res.status(409).json({success:false,route:"deep",reason:restoredRisk.reason,source:"ari_conversation_api"});
+    const blocked=model?.privacyControls?.blockedCategories || [];
+    const episode = readable && isConversationRecallRequest(message,recent.history)
+      ? await searchUserConversationHistory({userId,message,history:recent.history,
+          currentConversationId:conversationId, privacyControls:model?.privacyControls}) : null;
+    const handoff=readable && composeHandoff({rows:blocked.length ? [] : recent.rows,
+      history:blocked.length ? [] : history, model, blocked, episode:episode?.summary});
+    const messages = buildMessages({ message, history:recent.history, context, coachMemorySummary, handoff });
 
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), FAST_TIMEOUT_MS);
@@ -192,8 +210,12 @@ export default async function handler(req, res) {
       });
     }
 
+    const turnStored = Boolean(conversationId && body.turnId && await persistConversationTurn({
+      userId,conversationId,turnId:body.turnId,message,reply,surface:"fast_conversation"
+    }));
     return res.status(200).json({
       success: true,
+      continuity:{handoffVersion:90,turnStored,serverAuthoritative:turnStored},
       ready: true,
       reply,
       emotion: inferEmotion(reply),
@@ -219,9 +241,9 @@ export default async function handler(req, res) {
   }
 }
 
-function buildMessages({ message, history = [], context = {}, coachMemorySummary = "" } = {}) {
+function buildMessages({ message, history = [], context = {}, coachMemorySummary = "", handoff } = {}) {
   const system = [
-    "You are Ari, the conversational intelligence inside ARI Experience.",
+    ARI_IDENTITY,
     "Your first job is to have a natural, sharp, useful conversation with the user.",
     "Answer the user's latest message directly. Do not make them wait through a template.",
     "Do not force headings, bullet lists, summaries, disclaimers, or a follow-up question unless they genuinely improve the answer.",
@@ -247,6 +269,7 @@ function buildMessages({ message, history = [], context = {}, coachMemorySummary
     });
   }
 
+  if(handoff) contextualMessages.push({role:"assistant",content:handoff});
   for (const turn of history.slice(-12)) contextualMessages.push(turn);
   contextualMessages.push({ role: "user", content: message });
   return contextualMessages;

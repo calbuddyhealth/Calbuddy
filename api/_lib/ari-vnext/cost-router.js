@@ -277,8 +277,9 @@ export function compileConversationInputWithManifest(turn = {}) {
     .filter((item) => item.content);
   const selected = [];
   let usedChars = 0;
-  const foldReserve = requestedRestore ? 0 : 440;
-  const selectionBudget = Math.max(800, maxHistoryChars - foldReserve);
+  const foldReserve = 440;
+  const handoff = typeof turn.ariHandoff==="string" && turn.ariHandoff.length<=1150 ? turn.ariHandoff : "";
+  const selectionBudget = Math.max(400, maxHistoryChars - foldReserve - handoff.length);
 
   for (let index = normalized.length - 1; index >= 0 && selected.length < maxHistoryMessages; index -= 1) {
     const item = normalized[index];
@@ -298,6 +299,7 @@ export function compileConversationInputWithManifest(turn = {}) {
   const fold = omitted.length ? buildContextFold(omitted, { requestedRestore }) : null;
   const input = [
     ...(fold ? [{ role: "developer", content: fold.note }] : []),
+    ...(handoff ? [{ role:"assistant", content:handoff }] : []),
     ...selected.map(({ role, content }) => ({ role, content })),
     {
     role: "user",
@@ -316,7 +318,8 @@ export function compileConversationInputWithManifest(turn = {}) {
       sourceMessageCount: normalized.length,
       renderedMessageCount: selected.length,
       foldedMessageCount: omitted.length,
-      renderedHistoryChars: usedChars + (fold?.note.length || 0),
+      handoffChars: handoff.length,
+      renderedHistoryChars: usedChars + handoff.length + (fold?.note.length || 0),
       sourceHistoryChars: normalized.reduce((sum, item) => sum + item.content.length, 0),
       fold: fold ? {
         id: fold.id,

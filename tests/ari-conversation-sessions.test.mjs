@@ -26,7 +26,7 @@ test("Home exposes an explicit new-conversation refresh control", () => {
   assert.match(sessions, /ariNewConversationBtn/);
   assert.match(sessions, /aria-label", "Start a new conversation"/);
   assert.match(sessions, /startNewConversation\(\)/);
-  assert.match(home, /ari-conversation-sessions\.js\?v=1\.1\.0/);
+  assert.match(home, /ari-conversation-sessions\.js\?v=1\.2\.0/);
 });
 
 test("named Ari conversation turns are durable instead of seven-day-only", () => {

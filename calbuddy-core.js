@@ -2643,6 +2643,7 @@ CalBuddy.loadRecentConversationHistory = async function () {
       .from("ari_conversation_turns")
       .select("user_message,assistant_message,created_at")
       .eq("user_id", session.user.id)
+      .eq("conversation_id", CalBuddy.getConversationId())
       .gt("expires_at", new Date().toISOString())
       .order("created_at", { ascending: false })
       .limit(10);

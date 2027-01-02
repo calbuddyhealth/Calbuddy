@@ -182,9 +182,16 @@
     return awaitWithSignal(runtimeControllerPromise, signal);
   }
 
+  // Preserve retries across reloads without letting another thread consume them.
+  function pendingKey() {
+    const active = window.AriConversationSessions?.readActive?.();
+    return active?.id && active.userId ? [PENDING_KEY, active.userId, active.id].join(":") : null;
+  }
   function readPendingTurn() {
     try {
-      const saved = JSON.parse(localStorage.getItem(PENDING_KEY) || "null");
+      const key = pendingKey();
+      if (!key) return null;
+      const saved = JSON.parse(localStorage.getItem(key) || "null");
       if (!saved?.id || !saved?.message || !saved?.startedAt) return null;
       return saved;
     } catch {
@@ -193,12 +200,12 @@
   }
 
   function writePendingTurn(turn) {
-    try { localStorage.setItem(PENDING_KEY, JSON.stringify(turn)); } catch {}
+    try { const key=pendingKey(); if (key) localStorage.setItem(key, JSON.stringify(turn)); } catch {}
     return turn;
   }
 
   function clearPendingTurn() {
-    try { localStorage.removeItem(PENDING_KEY); } catch {}
+    try { const key=pendingKey(); if (key) localStorage.removeItem(key); } catch {}
   }
 
   function createPendingTurn(message) {
@@ -206,6 +213,7 @@
       id: typeof window.crypto?.randomUUID === "function"
         ? window.crypto.randomUUID()
         : `ari-${Date.now()}-${Math.random().toString(16).slice(2)}`,
+      conversationId: window.CalBuddy?.getConversationId?.(),
       message: cleanText(message),
       startedAt: new Date().toISOString(),
       retries: 0,
@@ -305,6 +313,7 @@
       await loadRuntimeController({ signal });
       const response = await CalBuddy.askAri({
         turnId: pending.id,
+        conversationId: pending.conversationId,
         message: pending.message,
         history: ariChatHistory,
         debugTiming: true,
@@ -367,6 +376,10 @@
     if (document.visibilityState !== "visible" || requestInFlight) return;
     const pending = readPendingTurn();
     if (!pending) return;
+    const session = await window.CalBuddy?.getCurrentSession?.();
+    if (!session?.user?.id || session.user.id!==window.AriConversationSessions?.readActive?.()?.userId ||
+        pending.conversationId!==window.AriConversationSessions?.readActive?.()?.id ||
+        pending.id!==readPendingTurn()?.id || requestInFlight) return;
 
     const savedTurn = await findSavedCompletedTurn(pending);
     if (savedTurn?.assistant_message) {

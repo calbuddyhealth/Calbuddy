@@ -1,3 +1,4 @@
+import { ARI_IDENTITY, composeHandoff } from "../ari-vnext/handoff.js";
 import { recordOpenAIUsage } from "../ai-provider-usage.js";
 
 // Internal legacy CalBuddy OpenAI knowledge client.
@@ -42,6 +43,7 @@ export default async function handler(req, res) {
     });
 
     const recentHistory = normalizeHistory(history);
+    const handoff = aiInstruction ? "" : composeHandoff({history:recentHistory});
     const requestedModel = process.env.OPENAI_MODEL || "gpt-4o-mini";
     const defaultMaxTokens = Number(process.env.OPENAI_MAX_TOKENS || 1200);
     const requestedMaxTokens = Number(maxTokens);
@@ -61,7 +63,8 @@ export default async function handler(req, res) {
       body: JSON.stringify({
         model: requestedModel,
         messages: [
-          { role: "system", content: instruction },
+          { role: "system", content: ARI_IDENTITY + "\n" + instruction },
+          ...(handoff ? [{role:"assistant",content:handoff}] : []),
           ...recentHistory,
           { role: "user", content: cleanMessage || "Continue from the provided instruction." }
         ],
